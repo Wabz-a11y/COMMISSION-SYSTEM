@@ -56,10 +56,15 @@ async function requestJson<T>(path: string, token?: string | null, options?: Req
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
-    headers
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      headers
+    });
+  } catch {
+    throw new Error('Unable to reach the ACC backend API. Please ensure the Django server is running.');
+  }
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({}));
     throw new Error(errBody.error || `Commission API error (${res.status})`);
@@ -74,6 +79,19 @@ export async function commissionLoginApi(
   return requestJson('/commission/auth/login', null, {
     method: 'POST',
     body: JSON.stringify({ email, password })
+  });
+}
+
+export async function commissionRegisterApi(payload: {
+  name: string;
+  email: string;
+  role: string;
+  department: string;
+  password: string;
+}): Promise<{ token: string; staff: CommissionStaff }> {
+  return requestJson('/commission/auth/register', null, {
+    method: 'POST',
+    body: JSON.stringify(payload)
   });
 }
 

@@ -1,5 +1,6 @@
 import base64
 import json
+import re
 import time
 import uuid
 from datetime import datetime, timezone
@@ -12,7 +13,7 @@ from .agent_service import (
     process_juri_chat_query,
     run_juri_triage,
 )
-from .auth_utils import create_commission_jwt, extract_bearer_user, verify_password
+from .auth_utils import create_commission_jwt, extract_bearer_user, hash_password, verify_password
 from .mongo import get_commission_db, get_db, get_storage_mode, strip_mongo_id
 from .seed_data import ACC_GAZETTE_BENCHMARKS, CASE_STAGES, INITIAL_CITIZEN_PROFILE
 
@@ -574,6 +575,9 @@ def citizen_profile_view(request):
     return JsonResponse({'error': 'Method not allowed'}, status=405)
 
 
+EMAIL_REGEX = re.compile(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$')
+
+
 # ==============================================================================
 # 6. COMMISSION PORTAL AUTHENTICATION, ANALYTICS & AUDIT LOGS
 # ==============================================================================
@@ -585,6 +589,11 @@ def commission_login_view(request):
     body = _json_body(request)
     email = (body.get('email') or '').strip().lower()
     password = (body.get('password') or '').strip()
+
+    if not email or not EMAIL_REGEX.match(email):
+        return JsonResponse({'error': 'Please enter a valid email address.'}, status=400)
+    if not password:
+        return JsonResponse({'error': 'Password is required.'}, status=400)
 
     comm_db = get_commission_db()
     staff = strip_mongo_id(comm_db.staff.find_one({'email': email}))
@@ -601,6 +610,56 @@ def commission_login_view(request):
         summary=f"{public_staff['name']} signed in to the ACC Commission Portal.",
     )
     return JsonResponse({'token': token, 'staff': public_staff})
+
+
+@csrf_exempt
+def commission_register_view(request):
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+    body = _json_body(request)
+    name = (body.get('name') or '').strip()
+    email = (body.get('email') or '').strip().lower()
+    role = (body.get('role') or 'State Counsel').strip() or 'State Counsel'
+    department = (body.get('department') or 'Complaints & Investigations').strip() or 'Complaints & Investigations'
+    password = (body.get('password') or '').strip()
+
+    if len(name) < 2:
+        return JsonResponse({'error': 'Full name must be at least 2 characters.'}, status=400)
+    if not email or not EMAIL_REGEX.match(email):
+        return JsonResponse({'error': 'Please enter a valid email address.'}, status=400)
+    if len(password) < 8 or not re.search(r'[A-Za-z]', password) or not re.search(r'\d', password):
+        return JsonResponse(
+            {'error': 'Password must be at least 8 characters and include both letters and numbers.'},
+            status=400,
+        )
+
+    comm_db = get_commission_db()
+    existing = comm_db.staff.find_one({'email': email})
+    if existing:
+        return JsonResponse({'error': 'An account with this email is already registered.'}, status=409)
+
+    staff_doc = {
+        'id': f'staff-{uuid.uuid4().hex[:8]}',
+        'email': email,
+        'name': name,
+        'role': role,
+        'department': department,
+        'password_hash': hash_password(password),
+        'createdAt': _now_iso(),
+    }
+    comm_db.staff.insert_one(staff_doc)
+
+    public_staff = {k: v for k, v in staff_doc.items() if k not in ('password_hash', '_id')}
+    token = create_commission_jwt(public_staff)
+
+    _record_audit(
+        actor=public_staff['name'],
+        portal='commission',
+        action='STAFF_REGISTER',
+        summary=f"New Commission staff account registered: {public_staff['name']} ({public_staff['role']}).",
+    )
+    return JsonResponse({'token': token, 'staff': public_staff}, status=201)
 
 
 def commission_me_view(request):

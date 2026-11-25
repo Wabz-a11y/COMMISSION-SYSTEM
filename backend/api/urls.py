@@ -16,6 +16,7 @@ urlpatterns = [
     path('notifications/<str:notif_id>', views.notification_detail_view),
     path('profile', views.citizen_profile_view),
     path('commission/auth/login', views.commission_login_view),
+    path('commission/auth/register', views.commission_register_view),
     path('commission/auth/me', views.commission_me_view),
     path('commission/analytics', views.commission_analytics_view),
     path('agent/chat', views.agent_chat_view),
