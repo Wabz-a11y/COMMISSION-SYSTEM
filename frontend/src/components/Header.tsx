@@ -1,0 +1,673 @@
+import React, { useState, useRef, useEffect } from 'react';
+import ReactDOM from 'react-dom';
+import { ComplaintCase, NavTab, SystemNotification } from '../types';
+import { formatDateTime, formatRelativeTime } from '../utils/triageEngine';
+import { AccLogo } from './AccLogo';
+
+interface HeaderProps {
+  currentTab: NavTab;
+  activeCasesCount: number;
+  complaints: ComplaintCase[];
+  notifications: SystemNotification[];
+  onOpenCaseDetail: (c: ComplaintCase, editMode?: boolean) => void;
+  onOpenVoiceAgent: () => void;
+  onNavigateTab: (tab: NavTab) => void;
+  onMarkAllRead: () => void;
+  onClearNotifications: () => void;
+  onToggleNotificationRead: (id: string) => void;
+  onDeleteNotification: (id: string) => void;
+}
+
+export const Header: React.FC<HeaderProps> = ({
+  currentTab,
+  activeCasesCount,
+  complaints,
+  notifications,
+  onOpenCaseDetail,
+  onOpenVoiceAgent,
+  onNavigateTab,
+  onMarkAllRead,
+  onClearNotifications,
+  onToggleNotificationRead,
+  onDeleteNotification
+}) => {
+  const [showNotifDropdown, setShowNotifDropdown] = useState(false);
+  const [notifFilter, setNotifFilter] = useState<'all' | 'unread'>('all');
+  const [selectedNotif, setSelectedNotif] = useState<SystemNotification | null>(null);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const notifContainerRef = useRef<HTMLDivElement>(null);
+
+  const unreadCount = notifications.filter((n) => !n.read).length;
+  const filteredNotifications = notifications.filter((n) => (notifFilter === 'unread' ? !n.read : true));
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (notifContainerRef.current && !notifContainerRef.current.contains(e.target as Node)) {
+        setShowNotifDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
+
+  const handleNavSelect = (tab: NavTab) => {
+    onNavigateTab(tab);
+    setMobileNavOpen(false);
+  };
+
+  return (
+    <header className="acc-header-shell">
+      {/* Row 1: Official ACC Coat of Arms Logo + Secretariat Info + Juri Voice & Notifications */}
+      <div className="acc-header-brand-row">
+        <AccLogo size="lg" onClick={() => handleNavSelect('dashboard')} />
+
+        {/* Official ACC Header Info Pills (mirrors ACC Reference Screenshot) */}
+        <div className="acc-header-info-pills">
+          <div className="acc-header-info-item">
+            <div className="acc-header-info-icon">
+              <i className="fa-regular fa-clock"></i>
+            </div>
+            <div>
+              <div style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--text-main)', lineHeight: 1.2 }}>
+                Mon to Fri 8:00-5:00
+              </div>
+              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Working hours</div>
+            </div>
+          </div>
+
+          <div className="acc-header-info-item">
+            <div className="acc-header-info-icon">
+              <i className="fa-solid fa-location-dot"></i>
+            </div>
+            <div>
+              <div style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--text-main)', lineHeight: 1.2 }}>
+                Coop Bank Hse, 20th Floor
+              </div>
+              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Location</div>
+            </div>
+          </div>
+        </div>
+
+        {/* Right Controls: Juri Voice & Notifications (Search & File Complaint removed per specification) */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
+          <button
+            type="button"
+            onClick={onOpenVoiceAgent}
+            style={{
+              height: '38px',
+              padding: '0 14px',
+              borderRadius: '10px',
+              background: 'var(--acc-mahogany-soft)',
+              border: '1px solid var(--acc-mahogany-border)',
+              color: 'var(--acc-mahogany-text)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              cursor: 'pointer',
+              fontWeight: 700,
+              fontSize: '0.8rem'
+            }}
+            title="Launch Juri Voice Assistant"
+          >
+            <i className="fa-solid fa-microphone-lines" style={{ color: 'var(--acc-accent)' }}></i>
+            <span>Juri Voice</span>
+          </button>
+
+          {/* Notification Bell */}
+          <div ref={notifContainerRef} style={{ position: 'relative' }}>
+            <button
+              type="button"
+              onClick={() => setShowNotifDropdown(!showNotifDropdown)}
+              style={{
+                width: '38px',
+                height: '38px',
+                borderRadius: '10px',
+                background: 'var(--header-btn-bg)',
+                border: '1px solid var(--header-btn-border)',
+                color: 'var(--text-main)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                position: 'relative'
+              }}
+              title="Case Progress Notifications"
+            >
+              <i
+                className="fa-solid fa-bell"
+                style={{ color: unreadCount > 0 ? 'var(--acc-accent)' : 'var(--text-dim)' }}
+              ></i>
+              {unreadCount > 0 && (
+                <span
+                  style={{
+                    position: 'absolute',
+                    top: '6px',
+                    right: '6px',
+                    width: '8px',
+                    height: '8px',
+                    borderRadius: '50%',
+                    background: '#94510d',
+                    boxShadow: '0 0 6px rgba(148, 81, 13, 0.7)'
+                  }}
+                />
+              )}
+            </button>
+
+            {showNotifDropdown && (
+              <div
+                className="notification-dropdown glass-card"
+                style={{
+                  position: 'absolute',
+                  top: 'calc(100% + 10px)',
+                  right: 0,
+                  width: '390px',
+                  maxWidth: '92vw',
+                  maxHeight: '480px',
+                  background: 'var(--dropdown-bg)',
+                  border: '1px solid var(--dropdown-border)',
+                  borderRadius: '16px',
+                  padding: '16px',
+                  boxShadow: 'var(--dropdown-shadow)',
+                  zIndex: 1200,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '12px'
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    borderBottom: '1px solid var(--header-border)',
+                    paddingBottom: '10px'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <h4 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 700, color: 'var(--acc-brand-heading)' }}>
+                      Notifications
+                    </h4>
+                    {unreadCount > 0 && <span className="pill-tag cyan">{unreadCount} UNREAD</span>}
+                  </div>
+                  <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                    {unreadCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={onMarkAllRead}
+                        style={{
+                          background: 'transparent',
+                          color: 'var(--acc-accent)',
+                          fontSize: '0.75rem',
+                          cursor: 'pointer',
+                          fontWeight: 700
+                        }}
+                      >
+                        Mark read
+                      </button>
+                    )}
+                    {notifications.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={onClearNotifications}
+                        style={{
+                          background: 'transparent',
+                          color: 'var(--acc-red-text)',
+                          fontSize: '0.75rem',
+                          cursor: 'pointer',
+                          fontWeight: 700
+                        }}
+                      >
+                        Clear all
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowNotifDropdown(false)}
+                      style={{
+                        width: '26px',
+                        height: '26px',
+                        borderRadius: '6px',
+                        background: 'var(--subtle-surface)',
+                        border: '1px solid var(--subtle-border)',
+                        color: 'var(--text-muted)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer',
+                        fontSize: '0.85rem'
+                      }}
+                      title="Close Notifications"
+                    >
+                      <i className="fa-solid fa-xmark"></i>
+                    </button>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setNotifFilter('all')}
+                    style={{
+                      flex: 1,
+                      padding: '5px',
+                      fontSize: '0.75rem',
+                      fontWeight: 700,
+                      borderRadius: '6px',
+                      background: notifFilter === 'all' ? 'var(--acc-accent-soft)' : 'transparent',
+                      color: notifFilter === 'all' ? 'var(--acc-accent)' : 'var(--text-muted)',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    All ({notifications.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNotifFilter('unread')}
+                    style={{
+                      flex: 1,
+                      padding: '5px',
+                      fontSize: '0.75rem',
+                      fontWeight: 700,
+                      borderRadius: '6px',
+                      background: notifFilter === 'unread' ? 'var(--acc-accent-soft)' : 'transparent',
+                      color: notifFilter === 'unread' ? 'var(--acc-accent)' : 'var(--text-muted)',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Unread ({unreadCount})
+                  </button>
+                </div>
+
+                <div
+                  style={{
+                    overflowY: 'auto',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px',
+                    maxHeight: '290px'
+                  }}
+                >
+                  {filteredNotifications.length === 0 ? (
+                    <div style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.84rem' }}>
+                      No notifications to display.
+                    </div>
+                  ) : (
+                    filteredNotifications.map((n) => (
+                      <div
+                        key={n.id}
+                        onClick={() => {
+                          if (!n.read) onToggleNotificationRead(n.id);
+                          setSelectedNotif({ ...n, read: true });
+                          setShowNotifDropdown(false);
+                        }}
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: '10px',
+                          background: n.read ? 'var(--notif-read-bg)' : 'var(--notif-unread-bg)',
+                          border: n.read
+                            ? '1px solid var(--header-border)'
+                            : '1px solid var(--acc-accent-border)',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          gap: '10px',
+                          alignItems: 'flex-start'
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: '28px',
+                            height: '28px',
+                            borderRadius: '8px',
+                            background:
+                              n.type === 'warning'
+                                ? 'var(--acc-red-soft)'
+                                : n.type === 'success'
+                                ? 'var(--acc-green-soft)'
+                                : 'var(--acc-accent-soft)',
+                            color:
+                              n.type === 'warning'
+                                ? 'var(--acc-red-text)'
+                                : n.type === 'success'
+                                ? 'var(--acc-green-text)'
+                                : 'var(--acc-accent)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontSize: '0.8rem',
+                            flexShrink: 0,
+                            marginTop: '2px'
+                          }}
+                        >
+                          <i
+                            className={
+                              n.type === 'warning'
+                                ? 'fa-solid fa-triangle-exclamation'
+                                : n.type === 'success'
+                                ? 'fa-solid fa-circle-check'
+                                : 'fa-solid fa-scale-balanced'
+                            }
+                          ></i>
+                        </div>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', alignItems: 'center' }}>
+                            <span
+                              style={{
+                                fontSize: '0.8rem',
+                                fontWeight: 700,
+                                color: 'var(--text-main)',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap'
+                              }}
+                            >
+                              {n.title}
+                            </span>
+                            <span style={{ fontSize: '0.65rem', color: 'var(--text-dim)', fontFamily: 'JetBrains Mono', whiteSpace: 'nowrap' }}>
+                              {formatRelativeTime(n.time)}
+                            </span>
+                          </div>
+                          <p
+                            style={{
+                              fontSize: '0.76rem',
+                              color: 'var(--text-muted)',
+                              marginTop: '4px',
+                              lineHeight: 1.35,
+                              display: '-webkit-box',
+                              WebkitLineClamp: 2,
+                              WebkitBoxOrient: 'vertical',
+                              overflow: 'hidden'
+                            }}
+                          >
+                            {n.message}
+                          </p>
+                        </div>
+                        <div
+                          style={{ display: 'flex', gap: '4px', flexShrink: 0 }}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => onToggleNotificationRead(n.id)}
+                            style={{
+                              background: 'transparent',
+                              color: 'var(--acc-accent)',
+                              cursor: 'pointer',
+                              fontSize: '0.75rem',
+                              padding: '2px 4px'
+                            }}
+                            title={n.read ? 'Mark as unread' : 'Mark as read'}
+                          >
+                            <i className={n.read ? 'fa-regular fa-envelope-open' : 'fa-solid fa-envelope'}></i>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onDeleteNotification(n.id);
+                              if (selectedNotif?.id === n.id) setSelectedNotif(null);
+                            }}
+                            style={{
+                              background: 'transparent',
+                              color: 'var(--acc-red-text)',
+                              cursor: 'pointer',
+                              fontSize: '0.75rem',
+                              padding: '2px 4px'
+                            }}
+                            title="Delete notification"
+                          >
+                            <i className="fa-solid fa-trash-can"></i>
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Row 2: Official ACC Bronze Navigation Bar (#94510d) */}
+      <nav className="acc-header-navbar" aria-label="Citizen Portal Navigation">
+        <button
+          type="button"
+          className="mobile-nav-toggle"
+          onClick={() => setMobileNavOpen(!mobileNavOpen)}
+        >
+          <i className={`fa-solid ${mobileNavOpen ? 'fa-xmark' : 'fa-bars'}`}></i>
+          <span>Portal Navigation Menu</span>
+        </button>
+
+        <div className={`acc-nav-links ${mobileNavOpen ? 'mobile-open' : ''}`}>
+          <button
+            type="button"
+            className={`acc-top-nav-btn ${currentTab === 'dashboard' ? 'active' : ''}`}
+            onClick={() => handleNavSelect('dashboard')}
+          >
+            <i className="fa-solid fa-gauge-high"></i>
+            <span>Dashboard & Progress</span>
+          </button>
+
+          <button
+            type="button"
+            className={`acc-top-nav-btn ${currentTab === 'submit' ? 'active' : ''}`}
+            onClick={() => handleNavSelect('submit')}
+          >
+            <i className="fa-solid fa-file-circle-plus"></i>
+            <span>Submit Complaint</span>
+          </button>
+
+          <button
+            type="button"
+            className={`acc-top-nav-btn ${currentTab === 'cases' ? 'active' : ''}`}
+            onClick={() => handleNavSelect('cases')}
+          >
+            <i className="fa-solid fa-folder-open"></i>
+            <span>My Complaints</span>
+            <span
+              style={{
+                fontSize: '0.68rem',
+                background: currentTab === 'cases' ? '#94510d' : 'rgba(255, 255, 255, 0.22)',
+                color: '#ffffff',
+                padding: '1px 7px',
+                borderRadius: '999px',
+                fontWeight: 700,
+                fontFamily: 'JetBrains Mono'
+              }}
+            >
+              {activeCasesCount}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className={`acc-top-nav-btn ${currentTab === 'advocates' ? 'active' : ''}`}
+            onClick={() => handleNavSelect('advocates')}
+          >
+            <i className="fa-solid fa-user-shield"></i>
+            <span>Verify Advocate (LSK)</span>
+          </button>
+
+          <button
+            type="button"
+            className={`acc-top-nav-btn ${currentTab === 'settings' ? 'active' : ''}`}
+            onClick={() => handleNavSelect('settings')}
+          >
+            <i className="fa-solid fa-sliders"></i>
+            <span>Delivery & Settings</span>
+          </button>
+        </div>
+      </nav>
+
+      {/* NOTIFICATION MESSAGE VIEWER MODAL */}
+      {selectedNotif &&
+        ReactDOM.createPortal(
+          <div
+            className="modal-overlay"
+            onClick={() => setSelectedNotif(null)}
+            style={{ zIndex: 3000 }}
+          >
+            <div
+              className="glass-card"
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: '480px',
+                maxWidth: '94vw',
+                background: 'var(--dropdown-bg)',
+                border: '1px solid var(--acc-accent-border)',
+                borderRadius: '18px',
+                boxShadow: 'var(--dropdown-shadow)',
+                padding: '20px 22px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '14px',
+                position: 'relative'
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '12px',
+                  borderBottom: '1px solid var(--header-border)',
+                  paddingBottom: '12px'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <span
+                    className={`pill-tag ${
+                      selectedNotif.type === 'warning'
+                        ? 'danger'
+                        : selectedNotif.type === 'success'
+                        ? 'green'
+                        : 'cyan'
+                    }`}
+                  >
+                    {selectedNotif.type.toUpperCase()}
+                  </span>
+                  <span
+                    style={{
+                      fontSize: '0.75rem',
+                      fontFamily: 'JetBrains Mono',
+                      color: 'var(--text-dim)'
+                    }}
+                  >
+                    {formatDateTime(selectedNotif.time)}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedNotif(null)}
+                  title="Close Message"
+                  style={{
+                    width: '32px',
+                    height: '32px',
+                    borderRadius: '8px',
+                    background: 'var(--subtle-surface)',
+                    border: '1px solid var(--subtle-border)',
+                    color: 'var(--text-main)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                    fontSize: '0.95rem',
+                    flexShrink: 0
+                  }}
+                >
+                  <i className="fa-solid fa-xmark"></i>
+                </button>
+              </div>
+
+              <div>
+                <h3
+                  style={{
+                    fontSize: '1.1rem',
+                    fontWeight: 800,
+                    color: 'var(--acc-brand-heading)',
+                    fontFamily: 'Plus Jakarta Sans',
+                    margin: '0 0 10px 0',
+                    lineHeight: 1.35
+                  }}
+                >
+                  {selectedNotif.title}
+                </h3>
+
+                <div
+                  style={{
+                    fontSize: '0.88rem',
+                    color: 'var(--text-main)',
+                    lineHeight: 1.6,
+                    background: 'var(--modal-msg-bg)',
+                    border: '1px solid var(--modal-msg-border)',
+                    padding: '14px 16px',
+                    borderRadius: '12px'
+                  }}
+                >
+                  {selectedNotif.message}
+                </div>
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '10px',
+                  paddingTop: '10px',
+                  borderTop: '1px solid var(--header-border)'
+                }}
+              >
+                <button
+                  type="button"
+                  className="action-btn-secondary"
+                  onClick={() => {
+                    onDeleteNotification(selectedNotif.id);
+                    setSelectedNotif(null);
+                  }}
+                  style={{
+                    color: 'var(--acc-red-text)',
+                    borderColor: 'var(--acc-red-border)',
+                    padding: '8px 14px',
+                    fontSize: '0.82rem'
+                  }}
+                >
+                  <i className="fa-solid fa-trash-can"></i>
+                  <span>Delete</span>
+                </button>
+
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  {selectedNotif.caseId && (
+                    <button
+                      type="button"
+                      className="action-btn-secondary"
+                      onClick={() => {
+                        const found = complaints.find((c) => c.id === selectedNotif.caseId);
+                        setSelectedNotif(null);
+                        if (found) onOpenCaseDetail(found, false);
+                      }}
+                      style={{ padding: '8px 14px', fontSize: '0.82rem' }}
+                    >
+                      <i className="fa-solid fa-folder-open" style={{ color: 'var(--acc-accent)' }}></i>
+                      <span>View Case</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    className="action-btn-primary"
+                    onClick={() => setSelectedNotif(null)}
+                    style={{ padding: '8px 18px', fontSize: '0.82rem' }}
+                  >
+                    <span>Close</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+    </header>
+  );
+};

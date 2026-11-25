@@ -1,0 +1,151 @@
+import {
+  AdvocateRecord,
+  CitizenProfile,
+  ComplaintCase,
+  DeliveryChannelSettings,
+  DocumentExhibitCategory,
+  EvidenceAttachment,
+  SystemNotification,
+  ToolExecutionRecord
+} from '../types';
+
+export const API_BASE_URL = (
+  ((import.meta as any).env?.VITE_API_URL as string) || 'http://localhost:8000/api'
+).replace(/\/+$/, '');
+
+async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(options?.headers || {})
+    }
+  });
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error(errBody.error || `API request failed (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function fetchAllPortalData(): Promise<{
+  complaints: ComplaintCase[];
+  advocates: AdvocateRecord[];
+  notifications: SystemNotification[];
+  profile: CitizenProfile;
+}> {
+  const [compRes, advRes, notifRes, profRes] = await Promise.all([
+    requestJson<{ complaints: ComplaintCase[] }>('/complaints'),
+    requestJson<{ advocates: AdvocateRecord[] }>('/advocates'),
+    requestJson<{ notifications: SystemNotification[] }>('/notifications'),
+    requestJson<{ profile: CitizenProfile }>('/profile')
+  ]);
+  return {
+    complaints: compRes.complaints,
+    advocates: advRes.advocates,
+    notifications: notifRes.notifications,
+    profile: profRes.profile
+  };
+}
+
+export async function createComplaintApi(
+  payload: Partial<ComplaintCase>
+): Promise<{ complaint: ComplaintCase; notification: SystemNotification }> {
+  return requestJson('/complaints', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function updateComplaintApi(
+  caseId: string,
+  payload: Partial<ComplaintCase> & { notifyReason?: string; portal?: 'citizen' | 'commission' }
+): Promise<{ complaint: ComplaintCase; notification: SystemNotification }> {
+  return requestJson(`/complaints/${encodeURIComponent(caseId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function uploadEvidenceFileApi(
+  file: File,
+  documentCategory: DocumentExhibitCategory
+): Promise<EvidenceAttachment> {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('documentCategory', documentCategory);
+
+  const res = await fetch(`${API_BASE_URL}/complaints/upload`, {
+    method: 'POST',
+    body: formData
+  });
+  if (!res.ok) {
+    throw new Error('Failed to upload evidence exhibit to backend');
+  }
+  const data = await res.json();
+  return data.attachment as EvidenceAttachment;
+}
+
+export async function updateCitizenProfileApi(profile: CitizenProfile): Promise<CitizenProfile> {
+  const data = await requestJson<{ profile: CitizenProfile }>('/profile', {
+    method: 'PUT',
+    body: JSON.stringify(profile)
+  });
+  return data.profile;
+}
+
+export async function toggleNotificationReadApi(id: string, read?: boolean): Promise<SystemNotification> {
+  const data = await requestJson<{ notification: SystemNotification }>(
+    `/notifications/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(read !== undefined ? { read } : {})
+    }
+  );
+  return data.notification;
+}
+
+export async function deleteNotificationApi(id: string): Promise<void> {
+  await requestJson(`/notifications/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export async function markAllNotificationsReadApi(): Promise<void> {
+  await requestJson('/notifications/mark-all-read', { method: 'POST' });
+}
+
+export async function clearAllNotificationsApi(): Promise<void> {
+  await requestJson('/notifications/clear', { method: 'DELETE' });
+}
+
+export async function dispatchTestNotificationApi(
+  settings: DeliveryChannelSettings
+): Promise<SystemNotification> {
+  const data = await requestJson<{ notification: SystemNotification }>('/notifications/test', {
+    method: 'POST',
+    body: JSON.stringify({ settings })
+  });
+  return data.notification;
+}
+
+export async function askJuriAgentApi(
+  query: string,
+  portal: 'citizen' | 'commission' = 'citizen'
+): Promise<{
+  answer: string;
+  toolsUsed: ToolExecutionRecord[];
+  suggestions: string[];
+}> {
+  return requestJson('/agent/chat', {
+    method: 'POST',
+    body: JSON.stringify({ query, portal })
+  });
+}
+
+export async function fetchJuriVoiceSessionApi(): Promise<{
+  configured: boolean;
+  signedUrl: string | null;
+  agentId: string | null;
+  error?: string;
+}> {
+  return requestJson('/agent/voice-session');
+}

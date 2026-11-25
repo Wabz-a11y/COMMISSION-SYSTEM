@@ -1,0 +1,41 @@
+services:
+  - type: web
+    name: acc-dejury-backend
+    env: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn acc_backend.asgi:application --host 0.0.0.0 --port $PORT
+    plan: free
+    envVars:
+      - key: MONGODB_URL
+        sync: false
+      - key: MONGODB_DB
+        value: acc_dejury
+      - key: COMMISSION_DB_NAME
+        value: acc_dejury_commission
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DEBUG
+        value: "False"
+      - key: COMMISSION_JWT_SECRET
+        generateValue: true
+      - key: COMMISSION_TOKEN_EXPIRE_HOURS
+        value: "24"
+      - key: COMMISSION_ADMIN_EMAIL
+        value: counsel@ag.go.ke
+      - key: COMMISSION_ADMIN_PASSWORD
+        sync: false
+      - key: COMMISSION_ADMIN_NAME
+        value: Lydia Ochako (ACC Deputy Chief State Counsel)
+      - key: ELEVENLABS_AGENT_ID
+        sync: false
+      - key: ELEVENLABS_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: COMMISSION_URL
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false

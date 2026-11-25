@@ -1,0 +1,269 @@
+import React, { useState } from 'react';
+import { AdvocateRecord } from '../types';
+import {
+  CommissionStaff,
+  commissionCreateAdvocateApi,
+  commissionUpdateAdvocateApi
+} from '../api/client';
+
+interface AdvocateRegistryAdminPageProps {
+  advocates: AdvocateRecord[];
+  token: string;
+  staff: CommissionStaff;
+  onAdvocateSaved: (adv: AdvocateRecord, isNew: boolean) => void;
+}
+
+export const AdvocateRegistryAdminPage: React.FC<AdvocateRegistryAdminPageProps> = ({
+  advocates,
+  token,
+  staff,
+  onAdvocateSaved
+}) => {
+  const [search, setSearch] = useState('');
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newLsk, setNewLsk] = useState('LSK/2026/');
+  const [newFirm, setNewFirm] = useState('');
+  const [newCounty, setNewCounty] = useState('Nairobi');
+  const [savingId, setSavingId] = useState<string | null>(null);
+
+  const q = search.trim().toLowerCase();
+  const filtered = advocates.filter(
+    (a) =>
+      !q ||
+      a.name.toLowerCase().includes(q) ||
+      a.lskNumber.toLowerCase().includes(q) ||
+      a.lawFirm.toLowerCase().includes(q) ||
+      a.county.toLowerCase().includes(q)
+  );
+
+  const handleStatusChange = async (
+    adv: AdvocateRecord,
+    practisingStatus: AdvocateRecord['practisingStatus']
+  ) => {
+    setSavingId(adv.id);
+    try {
+      const riskLevel: AdvocateRecord['riskLevel'] =
+        practisingStatus === 'Suspended' || practisingStatus === 'Under ACC Investigation'
+          ? 'High Risk (Pattern Detected)'
+          : adv.repeatOffenderFlag
+          ? 'High Risk (Pattern Detected)'
+          : 'Low';
+      const updated = await commissionUpdateAdvocateApi(token, adv.id, {
+        practisingStatus,
+        riskLevel
+      });
+      onAdvocateSaved(updated, false);
+    } catch (err: any) {
+      alert(err?.message || 'Failed to update LSK standing.');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const handleToggleRepeatFlag = async (adv: AdvocateRecord) => {
+    setSavingId(adv.id);
+    try {
+      const nextFlag = !adv.repeatOffenderFlag;
+      const updated = await commissionUpdateAdvocateApi(token, adv.id, {
+        repeatOffenderFlag: nextFlag,
+        riskLevel: nextFlag ? 'High Risk (Pattern Detected)' : 'Moderate'
+      });
+      onAdvocateSaved(updated, false);
+    } catch (err: any) {
+      alert(err?.message || 'Failed to update repeat offender flag.');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const handleCreateAdvocate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newName.trim() || !newLsk.trim()) return;
+    setSavingId('NEW');
+    try {
+      const created = await commissionCreateAdvocateApi(token, {
+        name: newName.trim(),
+        lskNumber: newLsk.trim(),
+        lawFirm: newFirm.trim() || 'Independent Practice',
+        county: newCounty.trim() || 'Nairobi',
+        practisingStatus: 'Valid 2026',
+        admissionYear: 2018,
+        specialties: ['Civil Litigation', 'Conveyancing'],
+        actor: `${staff.name} (${staff.role})`
+      });
+      onAdvocateSaved(created, true);
+      setNewName('');
+      setNewLsk('LSK/2026/');
+      setNewFirm('');
+      setShowAddForm(false);
+    } catch (err: any) {
+      alert(err?.message || 'Failed to enroll advocate.');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  return (
+    <div className="tab-view active">
+      <div className="glass-card" style={{ padding: '20px 24px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
+          <div>
+            <h2 style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--acc-brand-heading)', margin: 0 }}>
+              LSK & ACC Advocate Standing Registry ({filtered.length})
+            </h2>
+            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+              Changes made here synchronize immediately with the Citizen Advocate Verification Portal
+            </p>
+          </div>
+          <button
+            type="button"
+            className="action-btn-primary"
+            onClick={() => setShowAddForm(!showAddForm)}
+          >
+            <i className={`fa-solid ${showAddForm ? 'fa-xmark' : 'fa-user-plus'}`}></i>
+            <span>{showAddForm ? 'Cancel' : 'Register Advocate'}</span>
+          </button>
+        </div>
+
+        {showAddForm && (
+          <form
+            onSubmit={handleCreateAdvocate}
+            style={{
+              padding: '16px',
+              marginBottom: '16px',
+              borderRadius: '12px',
+              background: 'var(--subtle-surface)',
+              border: '1px solid var(--acc-accent-border)'
+            }}
+          >
+            <div className="form-grid-2">
+              <div>
+                <label className="form-label">Advocate Full Name *</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="Adv. Jane Wambui, Esq."
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  required
+                />
+              </div>
+              <div>
+                <label className="form-label">LSK Practising Number *</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={newLsk}
+                  onChange={(e) => setNewLsk(e.target.value)}
+                  required
+                />
+              </div>
+              <div>
+                <label className="form-label">Law Firm / Chambers *</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="Wambui & Associates Advocates"
+                  value={newFirm}
+                  onChange={(e) => setNewFirm(e.target.value)}
+                  required
+                />
+              </div>
+              <div>
+                <label className="form-label">Primary County *</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={newCounty}
+                  onChange={(e) => setNewCounty(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+            <div style={{ marginTop: '12px', display: 'flex', justifyContent: 'flex-end' }}>
+              <button type="submit" className="action-btn-primary" disabled={savingId === 'NEW'}>
+                <i className="fa-solid fa-floppy-disk"></i>
+                <span>{savingId === 'NEW' ? 'Saving...' : 'Save to LSK/ACC Registry'}</span>
+              </button>
+            </div>
+          </form>
+        )}
+
+        <input
+          type="text"
+          className="form-input"
+          placeholder="Search advocate by name, LSK number, law firm, or county..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          style={{ marginBottom: '16px' }}
+        />
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          {filtered.map((adv) => (
+            <div
+              key={adv.id}
+              className="glass-card"
+              style={{
+                padding: '16px 18px',
+                borderLeft: adv.repeatOffenderFlag ? '4px solid #b91c1c' : '4px solid #94510d',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '16px',
+                flexWrap: 'wrap'
+              }}
+            >
+              <div style={{ flex: '1 1 340px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <strong style={{ fontSize: '0.98rem', color: 'var(--acc-brand-heading)' }}>{adv.name}</strong>
+                  <span className="pill-tag bronze">{adv.lskNumber}</span>
+                  {adv.repeatOffenderFlag && (
+                    <span className="pill-tag danger">
+                      <i className="fa-solid fa-triangle-exclamation"></i> Repeat Pattern Flag
+                    </span>
+                  )}
+                </div>
+                <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                  {adv.lawFirm} • {adv.county} County • Admitted {adv.admissionYear}
+                </div>
+                <div style={{ fontSize: '0.78rem', marginTop: '4px', color: 'var(--text-main)' }}>
+                  Active ACC Files: <strong>{adv.activeComplaintsCount}</strong> • Resolved: <strong>{adv.resolvedComplaintsCount}</strong>
+                  {adv.patternNote ? ` • Note: ${adv.patternNote}` : ''}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <select
+                  className="form-select"
+                  value={adv.practisingStatus}
+                  disabled={savingId === adv.id}
+                  onChange={(e) =>
+                    handleStatusChange(adv, e.target.value as AdvocateRecord['practisingStatus'])
+                  }
+                  style={{ width: 'auto', minWidth: '210px', fontSize: '0.8rem' }}
+                >
+                  <option value="Valid 2026">Valid 2026</option>
+                  <option value="Under ACC Investigation">Under ACC Investigation</option>
+                  <option value="Suspended">Suspended</option>
+                  <option value="Inactive / Expired">Inactive / Expired</option>
+                </select>
+
+                <button
+                  type="button"
+                  className="action-btn-secondary"
+                  disabled={savingId === adv.id}
+                  onClick={() => handleToggleRepeatFlag(adv)}
+                  style={{ padding: '8px 12px', fontSize: '0.76rem' }}
+                >
+                  <i className="fa-solid fa-flag" style={{ color: adv.repeatOffenderFlag ? 'var(--acc-red-text)' : 'var(--acc-accent)' }}></i>
+                  <span>{adv.repeatOffenderFlag ? 'Clear Watchlist' : 'Flag Watchlist'}</span>
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};

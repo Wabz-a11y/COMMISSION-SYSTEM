@@ -1,0 +1,302 @@
+export type NavTab =
+  | 'dashboard'
+  | 'submit'
+  | 'cases'
+  | 'advocates'
+  | 'settings';
+
+export type MisconductCategory =
+  | 'Withholding Client Funds'
+  | 'Failure to Account'
+  | 'Professional Negligence'
+  | 'Acting Without Instructions'
+  | 'Overcharging / Fee Dispute'
+  | 'Dishonoring Professional Undertaking';
+
+export type LegalMatterType =
+  | 'Insurance Payout / Personal Injury'
+  | 'Conveyancing / Land Sale Proceeds'
+  | 'Probate & Succession Estate'
+  | 'Commercial / Civil Litigation'
+  | 'Employment / Labor Award'
+  | 'Matrimonial / Family Property';
+
+export type CaseStageIndex = 0 | 1 | 2 | 3 | 4;
+
+export type CaseStatusLabel =
+  | 'Intake & OCR Triage'
+  | 'Preliminary Assessment'
+  | 'ADR Routing & Advocate Response'
+  | 'Investigation & Tribunal Hearing'
+  | 'Resolved / Funds Recovered';
+
+export type UrgencyLevel = 'Critical' | 'High' | 'Medium' | 'Standard';
+
+export type DocumentExhibitCategory =
+  | 'Sworn Affidavit'
+  | 'Fee Agreement'
+  | 'Bank / M-Pesa Receipt'
+  | 'Demand Letter / Court Order'
+  | 'Written Authorization'
+  | 'Correspondence Copy'
+  | 'Police Abstract'
+  | 'Video / Audio Recording'
+  | 'Supporting Exhibit';
+
+export interface EvidenceAttachment {
+  id: string;
+  name: string;
+  type: 'pdf' | 'image' | 'video';
+  mimeType: string;
+  sizeBytes: number;
+  uploadedAt: string;
+  url: string;
+  documentCategory: DocumentExhibitCategory;
+  ocrVerified: boolean;
+  ocrExtractedSummary?: string;
+}
+
+export interface CaseTimelineEvent {
+  id: string;
+  stageIndex: number;
+  title: string;
+  description: string;
+  timestamp: string;
+  actor: string;
+  channelNotified?: string[];
+}
+
+export interface AITriageAnalysis {
+  suggestedCategory: MisconductCategory;
+  urgency: UrgencyLevel;
+  confidenceScore: number;
+  adrEligible: boolean;
+  adrReason: string;
+  executiveBrief: string;
+  repeatOffenderFlag: boolean;
+  priorComplaintsAgainstAdvocate: number;
+  estimatedResolutionDays: number;
+}
+
+/**
+ * Structured data captured from the Official ACC Help Form (Questions 1–23 + Declaration)
+ */
+export interface AccHelpFormDetails {
+  // Section 1: Personal Details
+  titlePrefix: string;
+  surname: string;
+  firstName: string;
+  otherNames: string;
+  idOrPassportNumber: string;
+  postalAddress: string;
+  physicalAddress: string;
+  town: string;
+  county: string;
+  subCounty: string;
+  division: string;
+  location: string;
+  subLocation: string;
+  mobilePhone: string;
+  officePhone: string;
+  homePhone: string;
+  email: string;
+  onBehalfOfAnother: boolean;
+  representedPersonNameAndPostal?: string;
+  reasonForComplainingOnBehalf?: string;
+  authorisedOnBehalf?: 'Yes' | 'No';
+
+  // Section 2: Advocate & Prior Raising / Fees / New Advocate
+  advocateSurname: string;
+  advocateFirstName: string;
+  advocateOtherName: string;
+  advocateFirmSize: 'Sole Practitioner' | '2-10' | 'Above 11' | 'Unknown';
+  advocatePostalAddress: string;
+  advocatePostcode: string;
+  advocateTown: string;
+  advocateBuilding: string;
+  advocateStreet: string;
+  advocatePhysicalTown: string;
+  advocateOfficePhone: string;
+  advocateMobilePhone: string;
+  advocateEmail: string;
+  relationshipToAdvocate:
+    | 'I am a client'
+    | 'I am a former client'
+    | 'I am an opposing party'
+    | 'I am an opposing advocate'
+    | 'Other';
+  relationshipOtherText?: string;
+  firstContactDate?: string;
+  lastContactDate?: string;
+  raisedInWriting: boolean;
+  raisedWithWhom?: string;
+  correspondenceStatus?: 'Enclosed' | 'Not Enclosed';
+  reasonNotRaisedInWriting?: string;
+  advocateFileRefNumber?: string;
+  dateFirstRaisedComplaint?: string;
+  advocateCeasedActing: boolean;
+  lastContactDetailsAndOccurrence?: string;
+  receivedFeeNote: boolean;
+  hadWrittenFeeAgreement: boolean;
+  feeUnderstandingExplanation?: string;
+  paidAnyFee: boolean;
+  amountFeePaidKes?: number;
+  issuedWithReceipts?: boolean;
+  suedForUnpaidFees: 'Yes' | 'No' | 'I do not know';
+  suedCommencementDate?: string;
+  instructedNewAdvocate: boolean;
+  newAdvocateFullName?: string;
+  newAdvocateFirm?: string;
+  newAdvocateContacts?: string;
+  newAdvocateInstructedDate?: string;
+  canContactNewAdvocate?: boolean;
+
+  // Section 3: Kind of Work Involved
+  workInstructedDescription: string;
+  workStatusSoFar: string;
+  suitParticulars?: string;
+
+  // Section 4: Estate / Road Accident Further Information
+  involvesDeceasedEstate: boolean;
+  deceasedName?: string;
+  dateOfDeath?: string;
+  estateAdministratorsDetails?: string;
+  isEstateBeneficiary?: boolean;
+  otherBeneficiariesDetails?: string;
+
+  involvesRoadAccident: boolean;
+  injuredOrKilledDetails?: string;
+  insuredDefendantDetails?: string;
+  insurerDetails?: string;
+  insurancePolicyNumber?: string;
+  insuranceClaimNumber?: string;
+  compensationAwardedKes?: number;
+  amountPaidToComplainantKes?: number;
+
+  // Section 5 & 6: Dissatisfaction & Remedies Sought
+  dissatisfactionDetails: string;
+  remediesSought: string[];
+  documentsToBeReturned?: string;
+  otherRemedySpecification?: string;
+
+  // Declaration
+  signatureName: string;
+  signatureDate: string;
+}
+
+export interface ComplaintCase {
+  id: string; // e.g., ACC-2026-4161
+  title: string;
+  complainantName: string;
+  complainantIdNumber: string;
+  complainantPhone: string;
+  complainantEmail: string;
+  complainantCounty: string;
+  advocateName: string;
+  advocateLskNumber: string;
+  lawFirmName: string;
+  legalMatterType: LegalMatterType;
+  category: MisconductCategory;
+  claimedAmountKes: number;
+  recoveredAmountKes: number;
+  incidentDate: string;
+  submittedAt: string;
+  updatedAt: string;
+  stageIndex: CaseStageIndex;
+  status: CaseStatusLabel;
+  urgency: UrgencyLevel;
+  assignedCounsel: string;
+  narrative: string;
+  adrEligible: boolean;
+  adrStatus: 'Recommended for Early ADR' | 'In ADR Mediation' | 'Formal Investigation Required' | 'ADR Settlement Reached';
+  aiSummaryBrief: string;
+  evidence: EvidenceAttachment[];
+  timeline: CaseTimelineEvent[];
+  helpFormDetails?: AccHelpFormDetails;
+}
+
+export interface AdvocateRecord {
+  id: string;
+  name: string;
+  lskNumber: string;
+  lawFirm: string;
+  county: string;
+  practisingStatus: 'Valid 2026' | 'Suspended' | 'Inactive / Expired' | 'Under ACC Investigation';
+  admissionYear: number;
+  specialties: string[];
+  activeComplaintsCount: number;
+  resolvedComplaintsCount: number;
+  repeatOffenderFlag: boolean;
+  riskLevel: 'Low' | 'Moderate' | 'High Risk (Pattern Detected)';
+  patternNote?: string;
+}
+
+export interface DeliveryChannelSettings {
+  enabled: boolean;
+  channels: {
+    in_app: boolean;
+    sms: boolean;
+    email: boolean;
+    whatsapp: boolean;
+    ussd: boolean;
+  };
+  phone_number: string;
+  whatsapp_number: string;
+  email_mode: 'profile' | 'custom';
+  custom_email: string;
+  ussd_code: string;
+  language: 'English' | 'Kiswahili' | 'Bilingual (EN + SW)';
+  frequency: 'instant' | 'daily_digest' | 'weekly_summary';
+  triggers: {
+    stage_change: boolean;
+    advocate_response: boolean;
+    adr_hearing: boolean;
+    ocr_verification: boolean;
+    funds_recovery: boolean;
+  };
+}
+
+export interface CitizenProfile {
+  user_id: string;
+  name: string;
+  national_id: string;
+  email: string;
+  phone: string;
+  county: string;
+  role: string;
+  theme: 'dark' | 'light' | 'system';
+  notification_settings: DeliveryChannelSettings;
+}
+
+export interface SystemNotification {
+  id: string;
+  title: string;
+  message: string;
+  time: string;
+  type: 'warning' | 'success' | 'info';
+  read: boolean;
+  caseId?: string;
+  channelsDispatched?: string[];
+}
+
+export interface ToolExecutionRecord {
+  toolName: string;
+  args: Record<string, any>;
+  resultSummary: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  sender: 'user' | 'ai';
+  text: string;
+  timestamp: string;
+  suggestions?: string[];
+  toolsUsed?: ToolExecutionRecord[];
+}
+
+export interface ChatSession {
+  id: string;
+  title: string;
+  timestamp: string;
+  messages: ChatMessage[];
+}
