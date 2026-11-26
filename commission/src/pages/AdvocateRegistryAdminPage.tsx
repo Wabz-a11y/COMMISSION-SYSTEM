@@ -2,8 +2,10 @@ import React, { useState } from 'react';
 import { AdvocateRecord } from '../types';
 import {
   CommissionStaff,
+  LskLiveAdvocate,
   commissionCreateAdvocateApi,
-  commissionUpdateAdvocateApi
+  commissionUpdateAdvocateApi,
+  searchLskAdvocatesApi
 } from '../api/client';
 import { ConfirmDialog, ConfirmDialogState } from '../components/ConfirmDialog';
 
@@ -28,6 +30,34 @@ export const AdvocateRegistryAdminPage: React.FC<AdvocateRegistryAdminPageProps>
   const [newCounty, setNewCounty] = useState('Nairobi');
   const [savingId, setSavingId] = useState<string | null>(null);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
+  const [lskQuery, setLskQuery] = useState('');
+  const [lskLoading, setLskLoading] = useState(false);
+  const [lskError, setLskError] = useState<string | null>(null);
+  const [lskResults, setLskResults] = useState<LskLiveAdvocate[]>([]);
+  const [lskTotal, setLskTotal] = useState(0);
+  const [lskSearched, setLskSearched] = useState(false);
+
+  const handleLskLiveSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const qStr = lskQuery.trim();
+    if (qStr.length < 2) {
+      setLskError('Enter at least 2 characters to search the live LSK directory.');
+      return;
+    }
+    setLskLoading(true);
+    setLskError(null);
+    setLskSearched(true);
+    try {
+      const res = await searchLskAdvocatesApi(qStr, 1);
+      setLskResults(res.advocates || []);
+      setLskTotal(res.total || 0);
+    } catch (err: any) {
+      setLskResults([]);
+      setLskError(err?.message || 'Unable to query live LSK directory.');
+    } finally {
+      setLskLoading(false);
+    }
+  };
 
   const q = search.trim().toLowerCase();
   const filtered = advocates.filter(
@@ -135,6 +165,105 @@ export const AdvocateRegistryAdminPage: React.FC<AdvocateRegistryAdminPageProps>
 
   return (
     <div className="tab-view active">
+      {/* Live LSK Directory Search-On-Demand Card */}
+      <div className="glass-card" style={{ padding: '20px 24px', marginBottom: '18px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+          <div>
+            <h2 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--acc-brand-heading)', margin: 0 }}>
+              Live LSK Roll of Advocates Lookup (online.lsk.or.ke)
+            </h2>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+              Query real-time practising certificates directly from LSK, cross-referenced with ACC complaint counts.
+            </p>
+          </div>
+          <span className="pill-tag green" style={{ fontSize: '0.7rem' }}>
+            <i className="fa-solid fa-satellite-dish"></i> Live LSK Feed
+          </span>
+        </div>
+
+        <form onSubmit={handleLskLiveSearch} style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <input
+            type="text"
+            className="form-input"
+            placeholder="Search live LSK by advocate name, P.105/..., or practice number..."
+            value={lskQuery}
+            onChange={(e) => setLskQuery(e.target.value)}
+            style={{ flex: '1 1 260px' }}
+          />
+          <button type="submit" className="action-btn-primary" disabled={lskLoading}>
+            <i className={`fa-solid ${lskLoading ? 'fa-spinner fa-spin' : 'fa-magnifying-glass'}`}></i>
+            <span>{lskLoading ? 'Searching LSK...' : 'Search LSK Live'}</span>
+          </button>
+          {lskSearched && (
+            <button
+              type="button"
+              className="action-btn-secondary"
+              onClick={() => {
+                setLskQuery('');
+                setLskResults([]);
+                setLskSearched(false);
+                setLskError(null);
+              }}
+            >
+              Clear
+            </button>
+          )}
+        </form>
+
+        {lskError && (
+          <div style={{ marginTop: '10px', color: 'var(--acc-red-text)', fontSize: '0.8rem', fontWeight: 600 }}>
+            {lskError}
+          </div>
+        )}
+
+        {lskSearched && !lskLoading && lskResults.length > 0 && (
+          <div style={{ marginTop: '14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+              Showing top <strong>{lskResults.length}</strong> of <strong>{lskTotal.toLocaleString()}</strong> live LSK matches:
+            </div>
+            {lskResults.slice(0, 6).map((adv) => (
+              <div
+                key={adv.id}
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '12px',
+                  flexWrap: 'wrap',
+                  padding: '10px 14px',
+                  borderRadius: '10px',
+                  background: 'var(--subtle-surface)',
+                  border: '1px solid var(--subtle-border)',
+                  fontSize: '0.82rem'
+                }}
+              >
+                <div>
+                  <strong style={{ color: 'var(--acc-brand-heading)' }}>{adv.name}</strong>{' '}
+                  <span style={{ fontFamily: 'JetBrains Mono', fontSize: '0.74rem', color: 'var(--acc-accent)' }}>
+                    ({adv.p105Number} • {adv.practiceNumber})
+                  </span>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                    {adv.lawFirm} • {adv.town} • ACC Active Complaints: <strong>{adv.accActiveComplaints}</strong>
+                  </div>
+                </div>
+                <span
+                  className={`pill-tag ${
+                    adv.practicingStatus.toLowerCase() === 'active'
+                      ? 'green'
+                      : adv.practicingStatus.toLowerCase() === 'suspended' ||
+                          adv.practicingStatus.toLowerCase() === 'struck off'
+                        ? 'danger'
+                        : 'warning'
+                  }`}
+                >
+                  {adv.practicingStatus} ({adv.practicingYear})
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       <div className="glass-card" style={{ padding: '20px 24px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
           <div>

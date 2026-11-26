@@ -5,10 +5,64 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from dotenv import load_dotenv
+from .auth_utils import hash_password
 from .seed_data import INITIAL_CITIZEN_PROFILE
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env')
+
+ALL_COMMISSION_PERMISSIONS = [
+    'overview',
+    'cases',
+    'adr',
+    'advocates',
+    'audit',
+    'juri_counsel',
+    'team',
+]
+
+DEFAULT_COMMISSION_ROLES = [
+    {
+        'id': 'role-commission-admin',
+        'name': 'Commission Administrator',
+        'description': 'Full administrative control including role creation, staff assignment, docket rulings, and audit logs.',
+        'access_level': 'full',
+        'permissions': list(ALL_COMMISSION_PERMISSIONS),
+        'is_system': True,
+    },
+    {
+        'id': 'role-state-counsel',
+        'name': 'State Counsel',
+        'description': 'Reviews complaints, conducts preliminary assessment, updates case stages, and uses Juri Counsel AI.',
+        'access_level': 'manager',
+        'permissions': ['overview', 'cases', 'adr', 'advocates', 'juri_counsel'],
+        'is_system': True,
+    },
+    {
+        'id': 'role-adr-counsel',
+        'name': 'ADR Mediation Counsel',
+        'description': 'Manages Early ADR / IHDR mediation files, settlement tracking, and case docket views.',
+        'access_level': 'standard',
+        'permissions': ['overview', 'cases', 'adr', 'juri_counsel'],
+        'is_system': True,
+    },
+    {
+        'id': 'role-registry-officer',
+        'name': 'Registry Officer',
+        'description': 'Manages intake docket verification and LSK/ACC advocate standing lookups.',
+        'access_level': 'standard',
+        'permissions': ['overview', 'cases', 'advocates'],
+        'is_system': True,
+    },
+    {
+        'id': 'role-audit-officer',
+        'name': 'Audit & Compliance Officer',
+        'description': 'Read-only oversight of command analytics and immutable Commission audit trails.',
+        'access_level': 'readonly',
+        'permissions': ['overview', 'audit'],
+        'is_system': True,
+    },
+]
 
 MONGODB_URL = os.getenv('MONGODB_URL', 'mongodb://localhost:27017')
 MONGODB_DB = os.getenv('MONGODB_DB', 'acc_dejury')
@@ -221,6 +275,35 @@ def _initialize_clean_store(db, comm_db):
             {'user_id': 'dejury_portal_guest'},
             {'$set': copy.deepcopy(INITIAL_CITIZEN_PROFILE)},
         )
+
+    # Seed default Commission RBAC roles if none exist
+    if comm_db.roles.count_documents({}) == 0:
+        for role_doc in DEFAULT_COMMISSION_ROLES:
+            comm_db.roles.insert_one(copy.deepcopy(role_doc))
+
+    # Bootstrap / sync Root Commission Admin strictly from .env (COMMISSION_ADMIN_EMAIL / PASSWORD / NAME)
+    admin_email = (os.getenv('COMMISSION_ADMIN_EMAIL') or '').strip().lower()
+    admin_password = (os.getenv('COMMISSION_ADMIN_PASSWORD') or '').strip()
+    admin_name = (os.getenv('COMMISSION_ADMIN_NAME') or 'ACC Commission Administrator').strip()
+
+    if admin_email and admin_password:
+        root_doc = {
+            'id': 'staff-root-admin',
+            'email': admin_email,
+            'name': admin_name,
+            'role': 'Commission Administrator',
+            'department': 'Office of the Secretary / Administration',
+            'access_level': 'full',
+            'is_main_admin': True,
+            'permissions': list(ALL_COMMISSION_PERMISSIONS),
+            'status': 'active',
+            'password_hash': hash_password(admin_password),
+        }
+        existing_root = comm_db.staff.find_one({'id': 'staff-root-admin'}) or comm_db.staff.find_one({'email': admin_email})
+        if existing_root:
+            comm_db.staff.update_one({'id': existing_root['id']}, {'$set': root_doc})
+        else:
+            comm_db.staff.insert_one(root_doc)
 
 
 def ensure_db_connected():

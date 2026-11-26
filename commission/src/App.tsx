@@ -4,7 +4,8 @@ import {
   CommissionAnalytics,
   CommissionStaff,
   commissionMeApi,
-  fetchCommissionBundle
+  fetchCommissionBundle,
+  staffHasPermission
 } from './api/client';
 import { AppBackground } from './components/AppBackground';
 import { CommissionHeader, CommissionTab } from './components/CommissionHeader';
@@ -16,6 +17,7 @@ import { CasesDocketPage } from './pages/CasesDocketPage';
 import { AdrDeskPage } from './pages/AdrDeskPage';
 import { AdvocateRegistryAdminPage } from './pages/AdvocateRegistryAdminPage';
 import { AuditLogsPage } from './pages/AuditLogsPage';
+import { TeamRolesPage } from './pages/TeamRolesPage';
 import './styles/globals.css';
 
 const TOKEN_STORAGE_KEY = 'acc_commission_token_v1';
@@ -309,8 +311,16 @@ export const App: React.FC = () => {
               />
             )}
 
-            {currentTab === 'audit' && (
+            {currentTab === 'audit' && staffHasPermission(staff, 'audit') && (
               <AuditLogsPage logs={analytics?.auditLogs || []} />
+            )}
+
+            {currentTab === 'team' && staffHasPermission(staff, 'team') && (
+              <TeamRolesPage
+                token={token}
+                currentStaff={staff}
+                onNotify={showToast}
+              />
             )}
           </main>
         </div>
@@ -328,13 +338,15 @@ export const App: React.FC = () => {
         }}
       />
 
-      <CommissionJuriAssistant
-        staffId={staff.id}
-        isOpen={isJuriOpen}
-        mode={juriMode}
-        onModeChange={setJuriMode}
-        onToggleOpen={setIsJuriOpen}
-      />
+      {staffHasPermission(staff, 'juri_counsel') && (
+        <CommissionJuriAssistant
+          staffId={staff.id}
+          isOpen={isJuriOpen}
+          mode={juriMode}
+          onModeChange={setJuriMode}
+          onToggleOpen={setIsJuriOpen}
+        />
+      )}
 
       {toastMessage && (
         <div

@@ -142,6 +142,57 @@ export async function askJuriAgentApi(
   });
 }
 
+export interface LskCertificateYear {
+  year: string;
+  status: 'Active' | 'Inactive';
+  practiceRefNo: string;
+  cpdPoints: number;
+  placeOfWork?: string;
+}
+
+export interface LskLiveAdvocate {
+  id: string;
+  name: string;
+  p105Number: string;
+  lskNumber: string;
+  practiceNumber: string;
+  lawFirm: string;
+  town: string;
+  physicalAddress: string;
+  postalAddress: string;
+  practicingYear: number | string;
+  practicingStatus: string;
+  specialDesignation?: string;
+  thumb?: string;
+  specialties: string[];
+  certificateHistory: LskCertificateYear[];
+  accActiveComplaints: number;
+  accResolvedComplaints: number;
+  repeatOffenderFlag: boolean;
+}
+
+export interface LskLiveSearchResponse {
+  source: string;
+  query: string;
+  page: number;
+  total: number;
+  lastPage: number;
+  advocates: LskLiveAdvocate[];
+  message?: string;
+  error?: string;
+}
+
+export async function searchLskAdvocatesApi(
+  query: string,
+  page = 1
+): Promise<LskLiveSearchResponse> {
+  const params = new URLSearchParams({
+    q: query.trim(),
+    page: String(page)
+  });
+  return requestJson<LskLiveSearchResponse>(`/advocates/lsk-search?${params.toString()}`);
+}
+
 export async function fetchJuriVoiceSessionApi(): Promise<{
   configured: boolean;
   signedUrl: string | null;

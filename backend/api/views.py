@@ -8,17 +8,27 @@ from django.http import HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
 from .agent_service import (
+    a2a_bus,
     format_kes,
     get_active_model,
     get_elevenlabs_voice_session,
     has_llm_api_key,
     list_available_models,
+    list_mcp_tools,
     process_juri_chat_query,
     run_juri_triage,
+    scan_complaint_and_attachments,
     set_active_model,
 )
 from .auth_utils import create_commission_jwt, extract_bearer_user, hash_password, verify_password
-from .database import get_commission_db, get_db, get_storage_mode, strip_mongo_id
+from .database import (
+    ALL_COMMISSION_PERMISSIONS,
+    get_commission_db,
+    get_db,
+    get_storage_mode,
+    strip_mongo_id,
+)
+from .lsk_service import search_lsk_advocates_live
 from .seed_data import CASE_STAGES, INITIAL_CITIZEN_PROFILE
 
 STAGE_LABELS = [st['label'] for st in CASE_STAGES]
@@ -181,6 +191,16 @@ def complaints_collection_view(request):
         }
 
         db.complaints.insert_one(new_case)
+
+        # Juri Citizen scans text + attachments and dispatches Intake Intelligence Brief to Juri Counsel via A2A bus
+        try:
+            scan_complaint_and_attachments(
+                new_case,
+                media_loader=lambda mid: db.media_files.find_one({'id': mid}),
+                publish_to_counsel=True,
+            )
+        except Exception:
+            pass
 
         # Automatically use the complaint form's saved email & phone (+ automatic In-App) for notifications
         form_email = (new_case.get('complainantEmail') or '').strip()
@@ -509,6 +529,37 @@ def advocate_detail_view(request, adv_id: str):
     return JsonResponse({'advocate': existing})
 
 
+@csrf_exempt
+def lsk_live_search_view(request):
+    """Live proxy search against the Law Society of Kenya (online.lsk.or.ke) public directory."""
+    if request.method != 'GET':
+        return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+    keyword = (request.GET.get('q') or request.GET.get('keyword') or '').strip()
+    try:
+        page = int(request.GET.get('page') or 1)
+    except ValueError:
+        page = 1
+
+    db = get_db()
+    complaints = [strip_mongo_id(c) for c in db.complaints.find({})]
+    try:
+        payload, status_code = search_lsk_advocates_live(keyword=keyword, page=page, complaints=complaints)
+        return JsonResponse(payload, status=status_code)
+    except Exception as exc:
+        return JsonResponse(
+            {
+                'error': f'Unable to reach the Law Society of Kenya live directory right now: {exc}',
+                'source': 'Law Society of Kenya (online.lsk.or.ke)',
+                'advocates': [],
+                'total': 0,
+                'page': page,
+                'lastPage': 1,
+            },
+            status=502,
+        )
+
+
 # ==============================================================================
 # 5. CITIZEN NOTIFICATIONS & PROFILE SETTINGS
 # ==============================================================================
@@ -612,8 +663,47 @@ def citizen_profile_view(request):
 EMAIL_REGEX = re.compile(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$')
 
 
+def _sanitize_staff(staff: dict) -> dict:
+    is_main = bool(staff.get('is_main_admin')) or staff.get('id') == 'staff-root-admin'
+    perms = staff.get('permissions')
+    if is_main or not isinstance(perms, list):
+        perms = list(ALL_COMMISSION_PERMISSIONS) if is_main else ['overview', 'cases']
+    return {
+        'id': staff.get('id', ''),
+        'email': staff.get('email', ''),
+        'name': staff.get('name', ''),
+        'role': staff.get('role', 'State Counsel'),
+        'department': staff.get('department', 'Complaints & Investigations'),
+        'access_level': staff.get('access_level', 'full' if is_main else 'standard'),
+        'is_main_admin': is_main,
+        'permissions': perms,
+        'status': staff.get('status', 'active'),
+        'createdAt': staff.get('createdAt', ''),
+        'assignedBy': staff.get('assignedBy', 'System (.env)' if is_main else ''),
+    }
+
+
+def _require_commission_admin(request):
+    user = extract_bearer_user(request)
+    if not user:
+        return None, JsonResponse({'error': 'Unauthorized'}, status=401)
+    comm_db = get_commission_db()
+    live = strip_mongo_id(comm_db.staff.find_one({'id': user.get('id')})) or strip_mongo_id(
+        comm_db.staff.find_one({'email': (user.get('email') or '').lower()})
+    )
+    if not live or live.get('status') == 'suspended':
+        return None, JsonResponse({'error': 'Account inactive or suspended.'}, status=403)
+    sanitized = _sanitize_staff(live)
+    if not sanitized['is_main_admin'] and 'team' not in sanitized['permissions']:
+        return None, JsonResponse(
+            {'error': 'Administrator permission required to manage roles and staff.'},
+            status=403,
+        )
+    return sanitized, None
+
+
 # ==============================================================================
-# 6. COMMISSION PORTAL AUTHENTICATION, ANALYTICS & AUDIT LOGS
+# 6. COMMISSION PORTAL AUTHENTICATION, RBAC ROLES & ADMIN STAFF ASSIGNMENT
 # ==============================================================================
 @csrf_exempt
 def commission_login_view(request):
@@ -634,73 +724,276 @@ def commission_login_view(request):
     if not staff or not verify_password(password, staff.get('password_hash', '')):
         return JsonResponse({'error': 'Invalid Commission email or password.'}, status=401)
 
-    public_staff = {k: v for k, v in staff.items() if k != 'password_hash'}
+    if staff.get('status') == 'suspended':
+        return JsonResponse(
+            {'error': 'This staff account has been suspended by the Commission Administrator.'},
+            status=403,
+        )
+
+    public_staff = _sanitize_staff(staff)
     token = create_commission_jwt(public_staff)
 
     _record_audit(
         actor=public_staff['name'],
         portal='commission',
         action='STAFF_LOGIN',
-        summary=f"{public_staff['name']} signed in to the ACC Commission Portal.",
+        summary=f"{public_staff['name']} ({public_staff['role']}) signed in to the ACC Commission Portal.",
     )
     return JsonResponse({'token': token, 'staff': public_staff})
 
 
 @csrf_exempt
 def commission_register_view(request):
-    if request.method != 'POST':
-        return JsonResponse({'error': 'Method not allowed'}, status=405)
-
-    body = _json_body(request)
-    name = (body.get('name') or '').strip()
-    email = (body.get('email') or '').strip().lower()
-    role = (body.get('role') or 'State Counsel').strip() or 'State Counsel'
-    department = (body.get('department') or 'Complaints & Investigations').strip() or 'Complaints & Investigations'
-    password = (body.get('password') or '').strip()
-
-    if len(name) < 2:
-        return JsonResponse({'error': 'Full name must be at least 2 characters.'}, status=400)
-    if not email or not EMAIL_REGEX.match(email):
-        return JsonResponse({'error': 'Please enter a valid email address.'}, status=400)
-    if len(password) < 8 or not re.search(r'[A-Za-z]', password) or not re.search(r'\d', password):
-        return JsonResponse(
-            {'error': 'Password must be at least 8 characters and include both letters and numbers.'},
-            status=400,
-        )
-
-    comm_db = get_commission_db()
-    existing = comm_db.staff.find_one({'email': email})
-    if existing:
-        return JsonResponse({'error': 'An account with this email is already registered.'}, status=409)
-
-    staff_doc = {
-        'id': f'staff-{uuid.uuid4().hex[:8]}',
-        'email': email,
-        'name': name,
-        'role': role,
-        'department': department,
-        'password_hash': hash_password(password),
-        'createdAt': _now_iso(),
-    }
-    comm_db.staff.insert_one(staff_doc)
-
-    public_staff = {k: v for k, v in staff_doc.items() if k not in ('password_hash', '_id')}
-    token = create_commission_jwt(public_staff)
-
-    _record_audit(
-        actor=public_staff['name'],
-        portal='commission',
-        action='STAFF_REGISTER',
-        summary=f"New Commission staff account registered: {public_staff['name']} ({public_staff['role']}).",
+    """Public self-registration is disabled; only the Commission Administrator can assign accounts."""
+    return JsonResponse(
+        {
+            'error': (
+                'Public self-registration is disabled for the ACC Commission Portal. '
+                'Please contact the Commission Administrator to be assigned a role and account.'
+            )
+        },
+        status=403,
     )
-    return JsonResponse({'token': token, 'staff': public_staff}, status=201)
 
 
 def commission_me_view(request):
     user = extract_bearer_user(request)
     if not user:
         return JsonResponse({'error': 'Unauthorized'}, status=401)
-    return JsonResponse({'staff': user})
+    comm_db = get_commission_db()
+    live = strip_mongo_id(comm_db.staff.find_one({'id': user.get('id')})) or strip_mongo_id(
+        comm_db.staff.find_one({'email': (user.get('email') or '').lower()})
+    )
+    if not live or live.get('status') == 'suspended':
+        return JsonResponse({'error': 'Unauthorized or account suspended'}, status=401)
+    return JsonResponse({'staff': _sanitize_staff(live)})
+
+
+@csrf_exempt
+def commission_roles_view(request):
+    comm_db = get_commission_db()
+    if request.method == 'GET':
+        user = extract_bearer_user(request)
+        if not user:
+            return JsonResponse({'error': 'Unauthorized'}, status=401)
+        roles = [strip_mongo_id(r) for r in comm_db.roles.find({})]
+        return JsonResponse({'roles': roles, 'allPermissions': ALL_COMMISSION_PERMISSIONS})
+
+    if request.method == 'POST':
+        admin, err_resp = _require_commission_admin(request)
+        if err_resp:
+            return err_resp
+        body = _json_body(request)
+        name = (body.get('name') or '').strip()
+        description = (body.get('description') or '').strip()
+        access_level = (body.get('access_level') or 'standard').strip().lower()
+        raw_perms = body.get('permissions') or ['overview', 'cases']
+        perms = [p for p in raw_perms if p in ALL_COMMISSION_PERMISSIONS] or ['overview']
+
+        if len(name) < 2:
+            return JsonResponse({'error': 'Role name must be at least 2 characters.'}, status=400)
+        if access_level not in ('readonly', 'standard', 'manager', 'full'):
+            access_level = 'standard'
+
+        existing = [r for r in comm_db.roles.find({}) if (r.get('name') or '').lower() == name.lower()]
+        if existing:
+            return JsonResponse({'error': f'Role "{name}" already exists.'}, status=409)
+
+        role_doc = {
+            'id': f'role-{uuid.uuid4().hex[:8]}',
+            'name': name,
+            'description': description or f'Custom Commission role ({access_level} access).',
+            'access_level': access_level,
+            'permissions': perms,
+            'is_system': False,
+            'createdBy': admin['name'],
+            'createdAt': _now_iso(),
+        }
+        comm_db.roles.insert_one(role_doc)
+        _record_audit(
+            actor=admin['name'],
+            portal='commission',
+            action='ROLE_CREATED',
+            summary=f"Created role '{name}' ({access_level}) with permissions: {', '.join(perms)}.",
+        )
+        return JsonResponse({'role': strip_mongo_id(role_doc)}, status=201)
+
+    return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+
+@csrf_exempt
+def commission_role_detail_view(request, role_id: str):
+    admin, err_resp = _require_commission_admin(request)
+    if err_resp:
+        return err_resp
+    comm_db = get_commission_db()
+    existing = strip_mongo_id(comm_db.roles.find_one({'id': role_id}))
+    if not existing:
+        return JsonResponse({'error': 'Role not found'}, status=404)
+
+    if request.method in ('PATCH', 'PUT'):
+        body = _json_body(request)
+        updates = {}
+        if 'name' in body and (body.get('name') or '').strip():
+            updates['name'] = body['name'].strip()
+        if 'description' in body:
+            updates['description'] = (body.get('description') or '').strip()
+        if 'access_level' in body and body['access_level'] in ('readonly', 'standard', 'manager', 'full'):
+            updates['access_level'] = body['access_level']
+        if 'permissions' in body and isinstance(body['permissions'], list):
+            updates['permissions'] = [p for p in body['permissions'] if p in ALL_COMMISSION_PERMISSIONS]
+        if updates:
+            comm_db.roles.update_one({'id': role_id}, {'$set': updates})
+        updated = strip_mongo_id(comm_db.roles.find_one({'id': role_id}))
+        _record_audit(
+            actor=admin['name'],
+            portal='commission',
+            action='ROLE_UPDATED',
+            summary=f"Updated role '{updated['name']}' permissions.",
+        )
+        return JsonResponse({'role': updated})
+
+    if request.method == 'DELETE':
+        if existing.get('is_system'):
+            return JsonResponse({'error': 'System roles cannot be deleted.'}, status=400)
+        comm_db.roles.delete_one({'id': role_id})
+        _record_audit(
+            actor=admin['name'],
+            portal='commission',
+            action='ROLE_DELETED',
+            summary=f"Deleted custom role '{existing['name']}'.",
+        )
+        return JsonResponse({'deleted': True})
+
+    return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+
+@csrf_exempt
+def commission_staff_collection_view(request):
+    admin, err_resp = _require_commission_admin(request)
+    if err_resp:
+        return err_resp
+    comm_db = get_commission_db()
+
+    if request.method == 'GET':
+        items = [_sanitize_staff(strip_mongo_id(s)) for s in comm_db.staff.find({})]
+        return JsonResponse({'staff': items})
+
+    if request.method == 'POST':
+        body = _json_body(request)
+        name = (body.get('name') or '').strip()
+        email = (body.get('email') or '').strip().lower()
+        password = (body.get('password') or '').strip()
+        role_name = (body.get('role') or 'State Counsel').strip()
+        department = (body.get('department') or 'Complaints & Investigations').strip()
+        access_level = (body.get('access_level') or 'standard').strip().lower()
+        raw_perms = body.get('permissions')
+
+        if len(name) < 2:
+            return JsonResponse({'error': 'Staff full name must be at least 2 characters.'}, status=400)
+        if not email or not EMAIL_REGEX.match(email):
+            return JsonResponse({'error': 'Please enter a valid email address.'}, status=400)
+        if len(password) < 8:
+            return JsonResponse({'error': 'Initial password must be at least 8 characters.'}, status=400)
+
+        if comm_db.staff.find_one({'email': email}):
+            return JsonResponse({'error': 'A Commission staff account with this email already exists.'}, status=409)
+
+        # Inherit permissions from matching role if not explicitly passed
+        matched_role = next(
+            (r for r in comm_db.roles.find({}) if (r.get('name') or '').lower() == role_name.lower()),
+            None,
+        )
+        if isinstance(raw_perms, list) and raw_perms:
+            perms = [p for p in raw_perms if p in ALL_COMMISSION_PERMISSIONS]
+        elif matched_role:
+            perms = list(matched_role.get('permissions') or ['overview', 'cases'])
+            access_level = matched_role.get('access_level', access_level)
+        else:
+            perms = ['overview', 'cases']
+
+        staff_doc = {
+            'id': f'staff-{uuid.uuid4().hex[:8]}',
+            'email': email,
+            'name': name,
+            'role': role_name,
+            'department': department,
+            'access_level': access_level,
+            'is_main_admin': False,
+            'permissions': perms,
+            'status': 'active',
+            'password_hash': hash_password(password),
+            'assignedBy': admin['name'],
+            'createdAt': _now_iso(),
+        }
+        comm_db.staff.insert_one(staff_doc)
+        public_staff = _sanitize_staff(staff_doc)
+
+        _record_audit(
+            actor=admin['name'],
+            portal='commission',
+            action='STAFF_ASSIGNED',
+            summary=f"Administrator assigned account to {name} ({email}) as '{role_name}'.",
+        )
+        return JsonResponse({'staff': public_staff}, status=201)
+
+    return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+
+@csrf_exempt
+def commission_staff_detail_view(request, staff_id: str):
+    admin, err_resp = _require_commission_admin(request)
+    if err_resp:
+        return err_resp
+    comm_db = get_commission_db()
+    existing = strip_mongo_id(comm_db.staff.find_one({'id': staff_id}))
+    if not existing:
+        return JsonResponse({'error': 'Staff account not found'}, status=404)
+
+    is_root = bool(existing.get('is_main_admin')) or existing.get('id') == 'staff-root-admin'
+
+    if request.method in ('PATCH', 'PUT'):
+        body = _json_body(request)
+        updates = {}
+        if 'name' in body and (body.get('name') or '').strip():
+            updates['name'] = body['name'].strip()
+        if 'department' in body and (body.get('department') or '').strip():
+            updates['department'] = body['department'].strip()
+        if not is_root:
+            if 'role' in body and (body.get('role') or '').strip():
+                updates['role'] = body['role'].strip()
+            if 'access_level' in body and body['access_level'] in ('readonly', 'standard', 'manager', 'full'):
+                updates['access_level'] = body['access_level']
+            if 'permissions' in body and isinstance(body['permissions'], list):
+                updates['permissions'] = [p for p in body['permissions'] if p in ALL_COMMISSION_PERMISSIONS]
+            if 'status' in body and body['status'] in ('active', 'suspended'):
+                updates['status'] = body['status']
+            if 'new_password' in body and len((body.get('new_password') or '').strip()) >= 8:
+                updates['password_hash'] = hash_password(body['new_password'].strip())
+        if updates:
+            comm_db.staff.update_one({'id': staff_id}, {'$set': updates})
+        updated = _sanitize_staff(strip_mongo_id(comm_db.staff.find_one({'id': staff_id})))
+        _record_audit(
+            actor=admin['name'],
+            portal='commission',
+            action='STAFF_ROLE_UPDATED',
+            summary=f"Updated {updated['name']} ({updated['email']}) → role: {updated['role']}, status: {updated['status']}.",
+        )
+        return JsonResponse({'staff': updated})
+
+    if request.method == 'DELETE':
+        if is_root:
+            return JsonResponse({'error': 'The primary .env Commission Administrator cannot be deleted.'}, status=400)
+        comm_db.staff.delete_one({'id': staff_id})
+        _record_audit(
+            actor=admin['name'],
+            portal='commission',
+            action='STAFF_REMOVED',
+            summary=f"Removed Commission staff account {existing.get('name')} ({existing.get('email')}).",
+        )
+        return JsonResponse({'deleted': True})
+
+    return JsonResponse({'error': 'Method not allowed'}, status=405)
 
 
 def commission_analytics_view(request):
@@ -773,8 +1066,28 @@ def agent_chat_view(request):
         advocates=advocates,
         requested_model=requested_model,
         history=history,
+        media_loader=lambda mid: db.media_files.find_one({'id': mid}),
     )
     return JsonResponse(response)
+
+
+def agent_a2a_messages_view(request):
+    """Inspect Agent-to-Agent (Juri Citizen <-> Juri Counsel) handoff messages."""
+    if request.method != 'GET':
+        return JsonResponse({'error': 'Method not allowed'}, status=405)
+    recipient = (request.GET.get('recipient') or '').strip() or None
+    case_id = (request.GET.get('case_id') or '').strip() or None
+    msgs = a2a_bus.get_messages(recipient=recipient, case_id=case_id, limit=25)
+    return JsonResponse({'messages': msgs, 'count': len(msgs)})
+
+
+def agent_mcp_tools_view(request):
+    """MCP Tool Discovery endpoint listing all registered tools for Juri Citizen & Juri Counsel."""
+    if request.method != 'GET':
+        return JsonResponse({'error': 'Method not allowed'}, status=405)
+    owner = (request.GET.get('owner') or '').strip() or None
+    tools = list_mcp_tools(owner=owner)
+    return JsonResponse({'tools': tools, 'count': len(tools)})
 
 
 def agent_models_view(request):

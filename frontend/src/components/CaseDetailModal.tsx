@@ -62,6 +62,7 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
   const [evidence, setEvidence] = useState<EvidenceAttachment[]>([]);
   const [docCategory, setDocCategory] =
     useState<EvidenceAttachment['documentCategory']>('Supporting Exhibit');
+  const [uploadMediaKind, setUploadMediaKind] = useState<'document' | 'image' | 'video'>('document');
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -746,7 +747,22 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
                   <span style={{ fontSize: '0.85rem', fontWeight: 700 }}>
                     Manage Evidence Exhibits ({evidence.length} files)
                   </span>
-                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                    <select
+                      className="form-select"
+                      style={{ width: 'auto', padding: '6px 10px', fontSize: '0.78rem' }}
+                      value={uploadMediaKind}
+                      onChange={(e) => {
+                        const kind = e.target.value as 'document' | 'image' | 'video';
+                        setUploadMediaKind(kind);
+                        if (kind === 'video') setDocCategory('Video / Audio Recording');
+                      }}
+                      aria-label="Select media type to upload"
+                    >
+                      <option value="document">Document / File (PDF, DOC)</option>
+                      <option value="image">Image / Photo</option>
+                      <option value="video">Video Clip</option>
+                    </select>
                     <select
                       className="form-select"
                       style={{ width: 'auto', padding: '6px 10px', fontSize: '0.78rem' }}
@@ -767,7 +783,13 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
                       ref={fileInputRef}
                       type="file"
                       multiple
-                      accept=".pdf,image/*,video/*"
+                      accept={
+                        uploadMediaKind === 'image'
+                          ? 'image/*'
+                          : uploadMediaKind === 'video'
+                            ? 'video/*'
+                            : '.pdf,.doc,.docx,.txt'
+                      }
                       onChange={handleFileUpload}
                       style={{ display: 'none' }}
                     />
@@ -776,8 +798,23 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
                       className="action-btn-secondary"
                       onClick={() => fileInputRef.current?.click()}
                     >
-                      <i className="fa-solid fa-cloud-arrow-up" style={{ color: 'var(--acc-accent)' }}></i>
-                      <span>Upload PDF / Image / Video</span>
+                      <i
+                        className={`fa-solid ${
+                          uploadMediaKind === 'image'
+                            ? 'fa-file-image'
+                            : uploadMediaKind === 'video'
+                              ? 'fa-film'
+                              : 'fa-file-pdf'
+                        }`}
+                        style={{ color: 'var(--acc-accent)' }}
+                      ></i>
+                      <span>
+                        {uploadMediaKind === 'image'
+                          ? 'Upload Image(s)'
+                          : uploadMediaKind === 'video'
+                            ? 'Upload Video Clip(s)'
+                            : 'Upload Document(s)'}
+                      </span>
                     </button>
                   </div>
                 </div>

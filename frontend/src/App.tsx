@@ -396,6 +396,7 @@ export const App: React.FC = () => {
                   setPreselectedAdvocate(null);
                   handleNavigateTab('cases');
                 }}
+                onOpenAdvocateVerify={() => handleNavigateTab('advocates')}
                 onCancel={() => {
                   setPreselectedAdvocate(null);
                   handleNavigateTab('dashboard');

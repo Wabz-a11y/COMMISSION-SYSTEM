@@ -10,12 +10,44 @@ export const API_BASE_URL = (
   ((import.meta as any).env?.VITE_API_URL as string) || 'http://localhost:8000/api'
 ).replace(/\/+$/, '');
 
+export type CommissionPermission =
+  | 'overview'
+  | 'cases'
+  | 'adr'
+  | 'advocates'
+  | 'audit'
+  | 'juri_counsel'
+  | 'team';
+
 export interface CommissionStaff {
   id: string;
   email: string;
   name: string;
   role: string;
   department: string;
+  access_level?: 'readonly' | 'standard' | 'manager' | 'full';
+  is_main_admin?: boolean;
+  permissions?: CommissionPermission[];
+  status?: 'active' | 'suspended';
+  createdAt?: string;
+  assignedBy?: string;
+}
+
+export interface CommissionRole {
+  id: string;
+  name: string;
+  description: string;
+  access_level: 'readonly' | 'standard' | 'manager' | 'full';
+  permissions: CommissionPermission[];
+  is_system?: boolean;
+  createdBy?: string;
+  createdAt?: string;
+}
+
+export function staffHasPermission(staff: CommissionStaff | null, perm: CommissionPermission): boolean {
+  if (!staff) return false;
+  if (staff.is_main_admin || staff.access_level === 'full') return true;
+  return Array.isArray(staff.permissions) && staff.permissions.includes(perm);
 }
 
 export interface AuditLogEntry {
@@ -82,17 +114,82 @@ export async function commissionLoginApi(
   });
 }
 
-export async function commissionRegisterApi(payload: {
-  name: string;
-  email: string;
-  role: string;
-  department: string;
-  password: string;
-}): Promise<{ token: string; staff: CommissionStaff }> {
-  return requestJson('/commission/auth/register', null, {
+export async function fetchCommissionRolesApi(
+  token: string
+): Promise<{ roles: CommissionRole[]; allPermissions: CommissionPermission[] }> {
+  return requestJson('/commission/roles', token);
+}
+
+export async function createCommissionRoleApi(
+  token: string,
+  payload: {
+    name: string;
+    description: string;
+    access_level: 'readonly' | 'standard' | 'manager' | 'full';
+    permissions: CommissionPermission[];
+  }
+): Promise<CommissionRole> {
+  const data = await requestJson<{ role: CommissionRole }>('/commission/roles', token, {
     method: 'POST',
     body: JSON.stringify(payload)
   });
+  return data.role;
+}
+
+export async function deleteCommissionRoleApi(token: string, roleId: string): Promise<void> {
+  await requestJson(`/commission/roles/${encodeURIComponent(roleId)}`, token, { method: 'DELETE' });
+}
+
+export async function fetchCommissionStaffApi(token: string): Promise<CommissionStaff[]> {
+  const data = await requestJson<{ staff: CommissionStaff[] }>('/commission/staff', token);
+  return data.staff || [];
+}
+
+export async function assignCommissionStaffApi(
+  token: string,
+  payload: {
+    name: string;
+    email: string;
+    password: string;
+    role: string;
+    department: string;
+    access_level: 'readonly' | 'standard' | 'manager' | 'full';
+    permissions: CommissionPermission[];
+  }
+): Promise<CommissionStaff> {
+  const data = await requestJson<{ staff: CommissionStaff }>('/commission/staff', token, {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+  return data.staff;
+}
+
+export async function updateCommissionStaffApi(
+  token: string,
+  staffId: string,
+  payload: Partial<{
+    name: string;
+    department: string;
+    role: string;
+    access_level: 'readonly' | 'standard' | 'manager' | 'full';
+    permissions: CommissionPermission[];
+    status: 'active' | 'suspended';
+    new_password: string;
+  }>
+): Promise<CommissionStaff> {
+  const data = await requestJson<{ staff: CommissionStaff }>(
+    `/commission/staff/${encodeURIComponent(staffId)}`,
+    token,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    }
+  );
+  return data.staff;
+}
+
+export async function deleteCommissionStaffApi(token: string, staffId: string): Promise<void> {
+  await requestJson(`/commission/staff/${encodeURIComponent(staffId)}`, token, { method: 'DELETE' });
 }
 
 export async function commissionMeApi(token: string): Promise<CommissionStaff> {
@@ -179,17 +276,51 @@ export async function commissionUpdateAdvocateApi(
   return data.advocate;
 }
 
+export interface LskLiveAdvocate {
+  id: string;
+  name: string;
+  p105Number: string;
+  lskNumber: string;
+  practiceNumber: string;
+  lawFirm: string;
+  town: string;
+  physicalAddress: string;
+  postalAddress: string;
+  practicingYear: number | string;
+  practicingStatus: string;
+  specialties: string[];
+  accActiveComplaints: number;
+  accResolvedComplaints: number;
+  repeatOffenderFlag: boolean;
+}
+
+export async function searchLskAdvocatesApi(
+  query: string,
+  page = 1
+): Promise<{
+  source: string;
+  query: string;
+  page: number;
+  total: number;
+  lastPage: number;
+  advocates: LskLiveAdvocate[];
+}> {
+  const params = new URLSearchParams({ q: query.trim(), page: String(page) });
+  return requestJson(`/advocates/lsk-search?${params.toString()}`);
+}
+
 export async function askJuriCommissionApi(
   query: string,
   history?: { sender: 'user' | 'ai'; text: string }[]
 ): Promise<{
+  agent?: string;
   answer: string;
   toolsUsed: ToolExecutionRecord[];
   suggestions: string[];
 }> {
   return requestJson('/agent/chat', null, {
     method: 'POST',
-    body: JSON.stringify({ query, portal: 'commission', history: history || [] })
+    body: JSON.stringify({ query, portal: 'commission', agent: 'juri_counsel', history: history || [] })
   });
 }
 

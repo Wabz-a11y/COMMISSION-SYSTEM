@@ -1,5 +1,6 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { AdvocateRecord } from '../types';
+import { LskLiveAdvocate, searchLskAdvocatesApi } from '../api/client';
 
 interface AdvocateVerifyPageProps {
   advocates: AdvocateRecord[];
@@ -7,61 +8,97 @@ interface AdvocateVerifyPageProps {
   onRefreshRegistry?: () => Promise<void> | void;
 }
 
+const mapLskStatusToRecordStatus = (status: string): AdvocateRecord['practisingStatus'] => {
+  const s = (status || '').toLowerCase();
+  if (s === 'active') return 'Valid 2026';
+  if (s === 'suspended' || s === 'struck off') return 'Suspended';
+  return 'Inactive / Expired';
+};
+
+const getStatusBadgeClass = (status: string): string => {
+  const s = (status || '').toLowerCase();
+  if (s === 'active') return 'green';
+  if (s === 'suspended' || s === 'struck off' || s === 'deceased') return 'danger';
+  return 'warning';
+};
+
 export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
-  advocates,
-  onSelectAdvocateForComplaint,
-  onRefreshRegistry
+  onSelectAdvocateForComplaint
 }) => {
   const [query, setQuery] = useState('');
+  const [submittedQuery, setSubmittedQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
-  const [showSuggestions, setShowSuggestions] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const searchWrapRef = useRef<HTMLDivElement>(null);
+  const [results, setResults] = useState<LskLiveAdvocate[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [lastPage, setLastPage] = useState(1);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [selectedAdvocate, setSelectedAdvocate] = useState<LskLiveAdvocate | null>(null);
 
-  useEffect(() => {
-    const handleOutside = (e: MouseEvent) => {
-      if (searchWrapRef.current && !searchWrapRef.current.contains(e.target as Node)) {
-        setShowSuggestions(false);
-      }
-    };
-    document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
+  const runLiveSearch = useCallback(async (searchTerm: string, targetPage = 1) => {
+    const trimmed = searchTerm.trim();
+    if (trimmed.length < 2) {
+      setError('Please enter at least 2 characters (advocate name, P.105 number, or practice number).');
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    setHasSearched(true);
+    setSubmittedQuery(trimmed);
+    try {
+      const res = await searchLskAdvocatesApi(trimmed, targetPage);
+      setResults(res.advocates || []);
+      setTotal(res.total || 0);
+      setPage(res.page || targetPage);
+      setLastPage(res.lastPage || 1);
+    } catch (err: any) {
+      setResults([]);
+      setTotal(0);
+      setError(
+        err?.message ||
+          'Could not reach the live Law Society of Kenya directory. Please try again or check online.lsk.or.ke directly.'
+      );
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  const q = query.trim().toLowerCase();
-
-  const matchesSearch = (a: AdvocateRecord) => {
-    if (!q) return true;
-    return (
-      a.name.toLowerCase().includes(q) ||
-      a.lskNumber.toLowerCase().includes(q) ||
-      a.lawFirm.toLowerCase().includes(q) ||
-      a.county.toLowerCase().includes(q) ||
-      String(a.admissionYear || '').includes(q) ||
-      (a.specialties || []).some((s) => s.toLowerCase().includes(q))
-    );
+  const handleFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    runLiveSearch(query, 1);
   };
 
-  const suggestions = q ? advocates.filter(matchesSearch).slice(0, 6) : advocates.slice(0, 5);
+  useEffect(() => {
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedAdvocate(null);
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, []);
 
-  const filtered = advocates.filter((a) => {
-    const matchesStatus =
-      statusFilter === 'ALL' ||
-      (statusFilter === 'REPEAT_OFFENDER' ? a.repeatOffenderFlag : a.practisingStatus === statusFilter);
-    return matchesSearch(a) && matchesStatus;
+  const filteredResults = results.filter((adv) => {
+    if (statusFilter === 'ALL') return true;
+    return (adv.practicingStatus || '').toLowerCase() === statusFilter.toLowerCase();
   });
 
-  // Dynamic quick-search chips built strictly from live Commission-registered advocates
-  const uniqueCounties = Array.from(new Set(advocates.map((a) => a.county).filter(Boolean))).slice(0, 4);
-
-  const handleRefresh = async () => {
-    if (!onRefreshRegistry) return;
-    setRefreshing(true);
-    try {
-      await onRefreshRegistry();
-    } finally {
-      setTimeout(() => setRefreshing(false), 350);
-    }
+  const handleFileComplaintWithLskAdvocate = (adv: LskLiveAdvocate) => {
+    const mapped: AdvocateRecord = {
+      id: adv.id,
+      name: adv.name,
+      lskNumber: adv.lskNumber !== 'N/A' ? adv.lskNumber : adv.p105Number,
+      lawFirm: adv.lawFirm,
+      county: adv.town || 'Kenya',
+      practisingStatus: mapLskStatusToRecordStatus(adv.practicingStatus),
+      admissionYear: Number(adv.practicingYear) || new Date().getFullYear(),
+      specialties: adv.specialties,
+      activeComplaintsCount: adv.accActiveComplaints,
+      resolvedComplaintsCount: adv.accResolvedComplaints,
+      repeatOffenderFlag: adv.repeatOffenderFlag,
+      riskLevel: adv.repeatOffenderFlag ? 'High Risk (Pattern Detected)' : 'Low'
+    };
+    onSelectAdvocateForComplaint(mapped);
   };
 
   return (
@@ -78,414 +115,433 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
         <div className="view-header">
           <h2>LSK Practising Certificate & Repeat-Offender Verification</h2>
           <p className="subtitle">
-            Search live advocate records registered by the Advocates Complaints Commission by name, LSK admission number, law firm, county, or practice area.
+            Search live directly against the <strong>Law Society of Kenya (LSK)</strong> Roll of Advocates by name, P.105 admission number, or practice number, cross-referenced with ACC complaint records.
           </p>
         </div>
 
-        {onRefreshRegistry && (
-          <button
-            type="button"
-            className="action-btn-secondary"
-            onClick={handleRefresh}
-            disabled={refreshing}
-            style={{ padding: '9px 14px', fontSize: '0.8rem' }}
-          >
-            <i className={`fa-solid fa-arrows-rotate ${refreshing ? 'fa-spin' : ''}`} style={{ color: 'var(--acc-accent)' }}></i>
-            <span>{refreshing ? 'Syncing Registry...' : `Refresh Registry (${advocates.length})`}</span>
-          </button>
-        )}
+        <a
+          href="https://online.lsk.or.ke/search-advocate"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="action-btn-secondary"
+          style={{ padding: '9px 14px', fontSize: '0.8rem', textDecoration: 'none' }}
+        >
+          <i className="fa-solid fa-arrow-up-right-from-square" style={{ color: 'var(--acc-accent)' }}></i>
+          <span>Open LSK Portal Directly</span>
+        </a>
       </div>
 
-      {/* Search with Live Autocomplete Suggestions & Filter Pills */}
-      <div
+      {/* Live LSK Search Bar — Pure Search-On-Demand */}
+      <form
+        onSubmit={handleFormSubmit}
         className="glass-card"
         style={{
           padding: '20px 22px',
           display: 'flex',
           flexDirection: 'column',
-          gap: '14px',
-          position: 'relative',
-          zIndex: 20
+          gap: '12px'
         }}
       >
-        <div ref={searchWrapRef} style={{ position: 'relative', width: '100%' }}>
-          <i
-            className="fa-solid fa-magnifying-glass"
-            style={{
-              position: 'absolute',
-              left: '14px',
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: 'var(--acc-accent)',
-              pointerEvents: 'none'
-            }}
-          ></i>
-          <input
-            type="text"
-            className="form-input"
-            placeholder="Search by advocate name, LSK admission number, law firm, county, or specialty..."
-            value={query}
-            onFocus={() => setShowSuggestions(true)}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setShowSuggestions(true);
-            }}
-            style={{ paddingLeft: '40px', paddingRight: query ? '38px' : '14px', height: '44px' }}
-            aria-label="Search LSK Advocate Registry"
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => {
-                setQuery('');
-                setShowSuggestions(false);
-              }}
-              aria-label="Clear search"
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <div style={{ position: 'relative', flex: '1 1 280px' }}>
+            <i
+              className="fa-solid fa-magnifying-glass"
               style={{
                 position: 'absolute',
-                right: '10px',
+                left: '14px',
                 top: '50%',
                 transform: 'translateY(-50%)',
-                width: '26px',
-                height: '26px',
-                borderRadius: '50%',
-                background: 'var(--subtle-surface)',
-                color: 'var(--text-muted)',
-                cursor: 'pointer'
+                color: 'var(--acc-accent)',
+                pointerEvents: 'none'
               }}
-            >
-              <i className="fa-solid fa-xmark"></i>
-            </button>
-          )}
-
-          {/* Live Autocomplete Suggestions Dropdown */}
-          {showSuggestions && advocates.length > 0 && suggestions.length > 0 && (
-            <div
-              className="glass-card"
-              style={{
-                position: 'absolute',
-                top: 'calc(100% + 6px)',
-                left: 0,
-                right: 0,
-                background: 'var(--dropdown-bg)',
-                border: '1px solid var(--acc-accent-border)',
-                borderRadius: '14px',
-                boxShadow: 'var(--dropdown-shadow)',
-                padding: '8px',
-                zIndex: 40,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '4px',
-                maxHeight: '300px',
-                overflowY: 'auto'
-              }}
-            >
-              <div
+            ></i>
+            <input
+              type="text"
+              className="form-input"
+              placeholder="Search advocate by full name, surname, P.105/..., or LSK practice number..."
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              style={{ paddingLeft: '40px', paddingRight: query ? '38px' : '14px', height: '46px' }}
+              aria-label="Search Live LSK Advocate Directory"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  setSubmittedQuery('');
+                  setResults([]);
+                  setTotal(0);
+                  setHasSearched(false);
+                  setStatusFilter('ALL');
+                  setError(null);
+                }}
+                aria-label="Clear search"
                 style={{
-                  fontSize: '0.68rem',
-                  fontWeight: 800,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.06em',
-                  color: 'var(--text-dim)',
-                  padding: '4px 10px'
+                  position: 'absolute',
+                  right: '10px',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  width: '26px',
+                  height: '26px',
+                  borderRadius: '50%',
+                  background: 'var(--subtle-surface)',
+                  color: 'var(--text-muted)',
+                  cursor: 'pointer'
                 }}
               >
-                {q ? `Matching Advocates (${suggestions.length})` : 'Registered Advocates — Quick Select'}
-              </div>
-              {suggestions.map((adv) => (
-                <button
-                  key={adv.id}
-                  type="button"
-                  onClick={() => {
-                    setQuery(adv.lskNumber || adv.name);
-                    setShowSuggestions(false);
-                  }}
-                  style={{
-                    width: '100%',
-                    padding: '9px 12px',
-                    borderRadius: '10px',
-                    background: 'transparent',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '10px',
-                    textAlign: 'left',
-                    transition: 'background 0.15s ease'
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.background = 'var(--acc-accent-soft)';
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.background = 'transparent';
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--text-main)' }}>
-                      {adv.name}{' '}
-                      <span style={{ fontFamily: 'JetBrains Mono', fontSize: '0.74rem', color: 'var(--acc-accent)' }}>
-                        • {adv.lskNumber}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                      {adv.lawFirm} • {adv.county} • Admitted {adv.admissionYear}
-                    </div>
-                  </div>
-                  <span
-                    className={`pill-tag ${
-                      adv.practisingStatus === 'Valid 2026'
-                        ? 'green'
-                        : adv.practisingStatus === 'Suspended'
-                        ? 'danger'
-                        : 'warning'
-                    }`}
-                    style={{ fontSize: '0.66rem', whiteSpace: 'nowrap' }}
-                  >
-                    {adv.practisingStatus}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Status Filters + Dynamic County Quick Chips */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            {[
-              { key: 'ALL', label: `All (${advocates.length})` },
-              { key: 'Valid 2026', label: 'Valid 2026 Certificate' },
-              { key: 'Under ACC Investigation', label: 'Under Investigation' },
-              { key: 'REPEAT_OFFENDER', label: 'Repeat Offender Alerts' },
-              { key: 'Suspended', label: 'Suspended' }
-            ].map((f) => (
-              <button
-                key={f.key}
-                type="button"
-                onClick={() => setStatusFilter(f.key)}
-                className={statusFilter === f.key ? 'action-btn-primary' : 'action-btn-secondary'}
-                style={{ padding: '7px 13px', fontSize: '0.78rem' }}
-              >
-                {f.label}
+                <i className="fa-solid fa-xmark"></i>
               </button>
-            ))}
+            )}
           </div>
 
-          {uniqueCounties.length > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-              <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-dim)' }}>Counties:</span>
-              {uniqueCounties.map((county) => (
-                <button
-                  key={county}
-                  type="button"
-                  className="chip-btn"
-                  onClick={() => {
-                    setQuery(county);
-                    setShowSuggestions(false);
-                  }}
-                >
-                  {county}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Empty States or Live Advocate Cards */}
-      {advocates.length === 0 ? (
-        <div
-          className="glass-card"
-          style={{
-            padding: '42px 24px',
-            textAlign: 'center',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: '12px'
-          }}
-        >
-          <div
-            style={{
-              width: '54px',
-              height: '54px',
-              borderRadius: '16px',
-              background: 'var(--acc-accent-soft)',
-              color: 'var(--acc-accent)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: '1.4rem'
-            }}
-          >
-            <i className="fa-solid fa-user-shield"></i>
-          </div>
-          <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--acc-brand-heading)', margin: 0 }}>
-            No Advocates Registered Yet
-          </h3>
-          <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', maxWidth: '460px', margin: 0 }}>
-            This directory pulls live records directly from the Advocates Complaints Commission. Once advocates are registered on the Commission platform, you can search and verify them here by name or LSK admission number.
-          </p>
-        </div>
-      ) : filtered.length === 0 ? (
-        <div className="glass-card" style={{ padding: '32px 24px', textAlign: 'center', color: 'var(--text-muted)' }}>
-          <p style={{ marginBottom: '12px' }}>
-            No registered advocates matched <strong>"{query}"</strong> under the selected filter.
-          </p>
           <button
-            type="button"
-            className="action-btn-secondary"
-            onClick={() => {
-              setQuery('');
-              setStatusFilter('ALL');
-            }}
+            type="submit"
+            className="action-btn-primary"
+            disabled={loading}
+            style={{ height: '46px', padding: '0 22px', whiteSpace: 'nowrap' }}
           >
-            Clear Search & Filters
+            <i className={`fa-solid ${loading ? 'fa-spinner fa-spin' : 'fa-magnifying-glass'}`}></i>
+            <span>{loading ? 'Searching LSK...' : 'Search Advocate'}</span>
           </button>
         </div>
-      ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: '18px' }}>
-          {filtered.map((adv) => (
-            <div
-              key={adv.id}
-              className="glass-card"
-              style={{
-                padding: '22px',
-                border: adv.repeatOffenderFlag
-                  ? '1px solid var(--acc-red-border)'
-                  : '1px solid var(--glass-border)',
-                borderLeft: adv.repeatOffenderFlag ? '4px solid #b91c1c' : '4px solid #94510d',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                gap: '14px'
-              }}
-            >
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px', flexWrap: 'wrap' }}>
-                  <div>
-                    <span style={{ fontFamily: 'JetBrains Mono', fontSize: '0.78rem', color: 'var(--acc-accent)', fontWeight: 700 }}>
-                      {adv.lskNumber}
+
+        {/* Only show status filter pills once search results are returned */}
+        {hasSearched && !loading && results.length > 0 && (
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', paddingTop: '4px' }}>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              {[
+                { key: 'ALL', label: `All (${results.length})` },
+                { key: 'Active', label: 'Active' },
+                { key: 'Inactive', label: 'Inactive' },
+                { key: 'Suspended', label: 'Suspended' },
+                { key: 'Struck Off', label: 'Struck Off' }
+              ].map((f) => (
+                <button
+                  key={f.key}
+                  type="button"
+                  onClick={() => setStatusFilter(f.key)}
+                  className={statusFilter === f.key ? 'action-btn-primary' : 'action-btn-secondary'}
+                  style={{ padding: '6px 12px', fontSize: '0.76rem' }}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            <span className="pill-tag green" style={{ fontSize: '0.72rem' }}>
+              <i className="fa-solid fa-circle-check"></i>
+              Live from LSK (online.lsk.or.ke)
+            </span>
+          </div>
+        )}
+      </form>
+
+      {/* Error State */}
+      {error && (
+        <div
+          role="alert"
+          style={{
+            padding: '12px 16px',
+            borderRadius: '10px',
+            background: 'var(--acc-red-soft)',
+            border: '1px solid var(--acc-red-border)',
+            color: 'var(--acc-red-text)',
+            fontSize: '0.84rem',
+            fontWeight: 600
+          }}
+        >
+          <i className="fa-solid fa-triangle-exclamation" style={{ marginRight: '8px' }}></i>
+          {error}
+        </div>
+      )}
+
+      {/* Loading Spinner */}
+      {loading && (
+        <div className="glass-card" style={{ padding: '40px 24px', textAlign: 'center', color: 'var(--text-muted)' }}>
+          <i className="fa-solid fa-spinner fa-spin" style={{ fontSize: '1.6rem', color: 'var(--acc-accent)', marginBottom: '10px' }}></i>
+          <div style={{ fontWeight: 700, color: 'var(--acc-brand-heading)' }}>
+            Searching Law Society of Kenya for "{query}"...
+          </div>
+        </div>
+      )}
+
+      {/* No Matches */}
+      {hasSearched && !loading && !error && filteredResults.length === 0 && (
+        <div className="glass-card" style={{ padding: '32px 24px', textAlign: 'center', color: 'var(--text-muted)' }}>
+          <p style={{ marginBottom: '12px' }}>
+            No advocates matched <strong>"{submittedQuery}"</strong>
+            {statusFilter !== 'ALL' ? ` with status "${statusFilter}"` : ''} on the LSK directory.
+          </p>
+          {statusFilter !== 'ALL' && (
+            <button type="button" className="action-btn-secondary" onClick={() => setStatusFilter('ALL')}>
+              Show All Statuses
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Results Header + Cards */}
+      {hasSearched && !loading && filteredResults.length > 0 && (
+        <>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+            <div>
+              Showing <strong>{filteredResults.length}</strong> of <strong>{total.toLocaleString()}</strong> live LSK result(s) for <strong>"{submittedQuery}"</strong> (Page {page} of {lastPage})
+            </div>
+            {lastPage > 1 && (
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  type="button"
+                  className="action-btn-secondary"
+                  disabled={page <= 1 || loading}
+                  onClick={() => runLiveSearch(submittedQuery, page - 1)}
+                  style={{ padding: '6px 12px', fontSize: '0.78rem' }}
+                >
+                  <i className="fa-solid fa-chevron-left"></i> Previous
+                </button>
+                <button
+                  type="button"
+                  className="action-btn-secondary"
+                  disabled={page >= lastPage || loading}
+                  onClick={() => runLiveSearch(submittedQuery, page + 1)}
+                  style={{ padding: '6px 12px', fontSize: '0.78rem' }}
+                >
+                  Next <i className="fa-solid fa-chevron-right"></i>
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: '18px' }}>
+            {filteredResults.map((adv) => (
+              <div
+                key={adv.id}
+                className="glass-card"
+                style={{
+                  padding: '22px',
+                  border: adv.repeatOffenderFlag
+                    ? '1px solid var(--acc-red-border)'
+                    : '1px solid var(--glass-border)',
+                  borderLeft:
+                    adv.practicingStatus.toLowerCase() === 'active'
+                      ? '4px solid var(--acc-green-text)'
+                      : adv.practicingStatus.toLowerCase() === 'suspended' ||
+                          adv.practicingStatus.toLowerCase() === 'struck off'
+                        ? '4px solid #b91c1c'
+                        : '4px solid #94510d',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                  gap: '14px'
+                }}
+              >
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', flexWrap: 'wrap' }}>
+                    <div>
+                      <div style={{ fontFamily: 'JetBrains Mono', fontSize: '0.76rem', color: 'var(--acc-accent)', fontWeight: 700 }}>
+                        {adv.p105Number} {adv.practiceNumber && adv.practiceNumber !== '-' ? `• ${adv.practiceNumber}` : ''}
+                      </div>
+                      <h3 style={{ fontSize: '1.12rem', fontWeight: 800, margin: '4px 0 2px', color: 'var(--acc-brand-heading)' }}>
+                        {adv.name}
+                        {adv.specialDesignation ? ` (${adv.specialDesignation})` : ''}
+                      </h3>
+                      <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                        <i className="fa-solid fa-building-columns" style={{ color: 'var(--acc-mahogany-text)', marginRight: '5px' }}></i>
+                        {adv.lawFirm} • {adv.town}
+                      </div>
+                    </div>
+
+                    <span className={`pill-tag ${getStatusBadgeClass(adv.practicingStatus)}`}>
+                      <i
+                        className={`fa-solid ${
+                          adv.practicingStatus.toLowerCase() === 'active'
+                            ? 'fa-certificate'
+                            : 'fa-triangle-exclamation'
+                        }`}
+                      ></i>
+                      {adv.practicingStatus} {adv.practicingYear ? `(${adv.practicingYear})` : ''}
                     </span>
-                    <h3 style={{ fontSize: '1.15rem', fontWeight: 800, margin: '4px 0 2px', color: 'var(--acc-brand-heading)' }}>
-                      {adv.name}
-                    </h3>
-                    <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                      <i className="fa-solid fa-building-columns" style={{ color: 'var(--acc-mahogany-text)' }}></i> {adv.lawFirm} • {adv.county}
+                  </div>
+
+                  {/* Addresses */}
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '1fr 1fr',
+                      gap: '8px',
+                      marginTop: '12px',
+                      padding: '10px',
+                      borderRadius: '8px',
+                      background: 'var(--subtle-surface)',
+                      border: '1px solid var(--subtle-border)',
+                      fontSize: '0.76rem'
+                    }}
+                  >
+                    <div>
+                      <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.68rem' }}>Physical Address</span>
+                      <strong>{adv.physicalAddress}</strong>
+                    </div>
+                    <div>
+                      <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.68rem' }}>Postal Address</span>
+                      <strong>{adv.postalAddress}</strong>
                     </div>
                   </div>
 
-                  <span
-                    className={`pill-tag ${
-                      adv.practisingStatus === 'Valid 2026'
-                        ? 'green'
-                        : adv.practisingStatus === 'Suspended'
-                        ? 'danger'
-                        : 'warning'
-                    }`}
-                  >
-                    <i
-                      className={`fa-solid ${
-                        adv.practisingStatus === 'Valid 2026' ? 'fa-certificate' : 'fa-triangle-exclamation'
-                      }`}
-                    ></i>
-                    {adv.practisingStatus}
-                  </span>
-                </div>
+                  {/* Specialties */}
+                  {adv.specialties.length > 0 && (
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '10px' }}>
+                      {adv.specialties.slice(0, 4).map((sp) => (
+                        <span key={sp} className="pill-tag lilac" style={{ fontSize: '0.66rem' }}>
+                          {sp}
+                        </span>
+                      ))}
+                    </div>
+                  )}
 
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '12px' }}>
-                  {(adv.specialties || []).map((sp) => (
-                    <span key={sp} className="pill-tag lilac" style={{ fontSize: '0.68rem' }}>
-                      {sp}
-                    </span>
-                  ))}
-                  <span className="pill-tag cyan" style={{ fontSize: '0.68rem' }}>
-                    Admitted: {adv.admissionYear}
-                  </span>
-                </div>
-
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(3, 1fr)',
-                    gap: '8px',
-                    marginTop: '14px',
-                    padding: '10px',
-                    borderRadius: '10px',
-                    background: 'var(--subtle-surface)',
-                    border: '1px solid var(--subtle-border)'
-                  }}
-                >
-                  <div>
-                    <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', display: 'block' }}>Active ACC Files</span>
-                    <strong
-                      style={{
-                        fontSize: '1rem',
-                        fontFamily: 'JetBrains Mono',
-                        color: adv.activeComplaintsCount > 2 ? 'var(--acc-red-text)' : 'var(--text-main)'
-                      }}
-                    >
-                      {adv.activeComplaintsCount}
-                    </strong>
-                  </div>
-                  <div>
-                    <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', display: 'block' }}>Resolved Files</span>
-                    <strong style={{ fontSize: '1rem', fontFamily: 'JetBrains Mono', color: 'var(--acc-green-text)' }}>
-                      {adv.resolvedComplaintsCount}
-                    </strong>
-                  </div>
-                  <div>
-                    <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', display: 'block' }}>Risk Standing</span>
-                    <strong
-                      style={{
-                        fontSize: '0.78rem',
-                        color: adv.repeatOffenderFlag ? 'var(--acc-red-text)' : 'var(--acc-green-text)'
-                      }}
-                    >
-                      {adv.repeatOffenderFlag ? 'HIGH RISK' : 'LOW/MOD'}
-                    </strong>
-                  </div>
-                </div>
-
-                {adv.patternNote && (
+                  {/* ACC Complaint Cross-Reference */}
                   <div
                     style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(2, 1fr)',
+                      gap: '8px',
                       marginTop: '12px',
-                      padding: '10px 12px',
-                      borderRadius: '10px',
-                      background: adv.repeatOffenderFlag
-                        ? 'var(--acc-red-soft)'
-                        : 'var(--acc-accent-soft)',
+                      padding: '8px 10px',
+                      borderRadius: '8px',
+                      background: adv.repeatOffenderFlag ? 'var(--acc-red-soft)' : 'var(--subtle-surface)',
                       border: adv.repeatOffenderFlag
                         ? '1px solid var(--acc-red-border)'
-                        : '1px solid var(--acc-accent-border)',
-                      fontSize: '0.78rem',
-                      color: adv.repeatOffenderFlag ? 'var(--acc-red-text)' : 'var(--text-muted)',
-                      lineHeight: 1.4
+                        : '1px solid var(--subtle-border)',
+                      fontSize: '0.76rem'
                     }}
                   >
-                    <i
-                      className={`fa-solid ${
-                        adv.repeatOffenderFlag ? 'fa-triangle-exclamation' : 'fa-circle-info'
-                      }`}
-                      style={{ marginRight: '6px' }}
-                    ></i>
-                    {adv.patternNote}
+                    <div>
+                      <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', display: 'block' }}>Active ACC Complaints</span>
+                      <strong style={{ fontFamily: 'JetBrains Mono', color: adv.accActiveComplaints > 0 ? 'var(--acc-red-text)' : 'var(--text-main)' }}>
+                        {adv.accActiveComplaints}
+                      </strong>
+                    </div>
+                    <div>
+                      <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', display: 'block' }}>Resolved ACC Files</span>
+                      <strong style={{ fontFamily: 'JetBrains Mono', color: 'var(--acc-green-text)' }}>
+                        {adv.accResolvedComplaints}
+                      </strong>
+                    </div>
                   </div>
-                )}
-              </div>
+                </div>
 
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="action-btn-secondary"
+                    onClick={() => setSelectedAdvocate(adv)}
+                    style={{ flex: '1 1 auto', justifyContent: 'center', fontSize: '0.8rem' }}
+                  >
+                    <i className="fa-solid fa-clock-rotate-left"></i>
+                    <span>PC & CPD History</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="action-btn-primary"
+                    onClick={() => handleFileComplaintWithLskAdvocate(adv)}
+                    style={{ flex: '1 1 auto', justifyContent: 'center', fontSize: '0.8rem' }}
+                  >
+                    <i className="fa-solid fa-file-circle-plus"></i>
+                    <span>File Complaint</span>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {/* Statutory Note (Advocates Act Cap 16 s.24) */}
+      <div
+        style={{
+          padding: '12px 16px',
+          borderRadius: '10px',
+          background: 'var(--subtle-surface)',
+          border: '1px solid var(--subtle-border)',
+          fontSize: '0.76rem',
+          color: 'var(--text-muted)',
+          lineHeight: 1.5
+        }}
+      >
+        <strong>Advocates Act (Cap 16), Section 24:</strong> The practising year runs from <strong>1st January to 31st December</strong>. Practising certificate data is retrieved live from the Law Society of Kenya public directory (<a href="https://online.lsk.or.ke/search-advocate" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--acc-accent)' }}>online.lsk.or.ke</a>).
+      </div>
+
+      {/* Practising Certificate & CPD History Modal */}
+      {selectedAdvocate && (
+        <div className="modal-overlay" onClick={() => setSelectedAdvocate(null)}>
+          <div
+            className="glass-card"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '640px',
+              maxHeight: '85vh',
+              background: 'var(--bg-surface-lowest)',
+              border: '1px solid var(--acc-accent-border)',
+              borderRadius: '16px',
+              overflow: 'hidden',
+              display: 'flex',
+              flexDirection: 'column'
+            }}
+          >
+            <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--subtle-border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.05rem', color: 'var(--acc-brand-heading)' }}>
+                  {selectedAdvocate.name}
+                </h3>
+                <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontFamily: 'JetBrains Mono' }}>
+                  {selectedAdvocate.p105Number} • {selectedAdvocate.practiceNumber}
+                </div>
+              </div>
               <button
                 type="button"
-                className="action-btn-primary"
-                onClick={() => onSelectAdvocateForComplaint(adv)}
-                style={{ width: '100%', justifyContent: 'center' }}
+                className="action-btn-secondary"
+                onClick={() => setSelectedAdvocate(null)}
+                style={{ width: '34px', height: '34px', padding: 0, justifyContent: 'center' }}
               >
-                <i className="fa-solid fa-file-circle-plus"></i>
-                <span>File Complaint Against {adv.name}</span>
+                <i className="fa-solid fa-xmark"></i>
               </button>
             </div>
-          ))}
+
+            <div style={{ padding: '18px 20px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--acc-brand-heading)' }}>
+                LSK Practising Certificate & CPD Compliance History
+              </div>
+              {selectedAdvocate.certificateHistory.length === 0 ? (
+                <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                  No historical practising certificate records returned by LSK.
+                </div>
+              ) : (
+                selectedAdvocate.certificateHistory.map((h, i) => (
+                  <div
+                    key={i}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '70px 1fr 1fr 90px',
+                      gap: '10px',
+                      alignItems: 'center',
+                      padding: '10px 12px',
+                      borderRadius: '8px',
+                      background: 'var(--subtle-surface)',
+                      border: '1px solid var(--subtle-border)',
+                      fontSize: '0.8rem'
+                    }}
+                  >
+                    <strong>{h.year}</strong>
+                    <span style={{ fontFamily: 'JetBrains Mono', fontSize: '0.74rem' }}>{h.practiceRefNo || '-'}</span>
+                    <span className={`pill-tag ${h.status === 'Active' ? 'green' : 'danger'}`} style={{ width: 'fit-content', fontSize: '0.68rem' }}>
+                      {h.status}
+                    </span>
+                    <span style={{ textAlign: 'right', color: 'var(--text-muted)' }}>{h.cpdPoints} CPD</span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

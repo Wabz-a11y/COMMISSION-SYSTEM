@@ -25,6 +25,7 @@ interface SubmitComplaintPageProps {
   onSubmitComplaint: (newCase: ComplaintCase) => Promise<ComplaintCase | void> | void;
   onCancel?: () => void;
   onGoToCases?: () => void;
+  onOpenAdvocateVerify?: () => void;
   onClearPreselectedAdvocate?: () => void;
 }
 
@@ -72,7 +73,44 @@ const DOC_CATEGORIES: DocumentExhibitCategory[] = [
   'Written Authorization',
   'Police Abstract',
   'Sworn Affidavit',
+  'Video / Audio Recording',
   'Supporting Exhibit'
+];
+
+type UploadMediaKind = 'document' | 'image' | 'video';
+
+const UPLOAD_MEDIA_OPTIONS: {
+  id: UploadMediaKind;
+  label: string;
+  sublabel: string;
+  icon: string;
+  accept: string;
+  buttonLabel: string;
+}[] = [
+  {
+    id: 'document',
+    label: 'Document / File',
+    sublabel: 'PDF, DOC, DOCX, TXT',
+    icon: 'fa-file-pdf',
+    accept: '.pdf,.doc,.docx,.txt',
+    buttonLabel: 'Select Document File(s)'
+  },
+  {
+    id: 'image',
+    label: 'Image / Photo',
+    sublabel: 'JPG, PNG, WEBP, GIF',
+    icon: 'fa-file-image',
+    accept: 'image/*',
+    buttonLabel: 'Select Image(s)'
+  },
+  {
+    id: 'video',
+    label: 'Video Clip',
+    sublabel: 'MP4, WEBM, MOV',
+    icon: 'fa-film',
+    accept: 'video/*',
+    buttonLabel: 'Select Video Clip(s)'
+  }
 ];
 
 const REMEDY_OPTIONS = [
@@ -111,6 +149,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
   onSubmitComplaint,
   onCancel,
   onGoToCases,
+  onOpenAdvocateVerify,
   onClearPreselectedAdvocate
 }) => {
   const d = activeDraft?.data || {};
@@ -319,6 +358,8 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
   );
   const [attachedDocumentsList, setAttachedDocumentsList] = useState<string>(d.attachedDocumentsList || '');
   const [selectedDocCategory, setSelectedDocCategory] = useState<DocumentExhibitCategory>('Correspondence Copy');
+  const [uploadMediaKind, setUploadMediaKind] = useState<UploadMediaKind>('document');
+  const [activeFileAccept, setActiveFileAccept] = useState<string>('.pdf,.doc,.docx,.txt');
   const [previewEvidence, setPreviewEvidence] = useState<EvidenceAttachment | null>(null);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [dataProtectionConsent, setDataProtectionConsent] = useState<boolean>(Boolean(d.dataProtectionConsent));
@@ -671,7 +712,8 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
   const triggerInlineUpload = (docCat: DocumentExhibitCategory) => {
     inlineFileCategoryRef.current = docCat;
     setSelectedDocCategory(docCat);
-    fileInputRef.current?.click();
+    setActiveFileAccept('.pdf,.doc,.docx,image/*,video/*');
+    setTimeout(() => fileInputRef.current?.click(), 0);
   };
 
   const handleFilesSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1258,6 +1300,28 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
   const countAttachments = (cat: DocumentExhibitCategory) =>
     evidenceList.filter((e) => e.documentCategory === cat).length;
 
+  const pickerDateProps = (onClear: () => void) => ({
+    onClick: (e: React.MouseEvent<HTMLInputElement>) => {
+      try {
+        (e.currentTarget as any).showPicker?.();
+      } catch {}
+    },
+    onFocus: (e: React.FocusEvent<HTMLInputElement>) => {
+      try {
+        (e.currentTarget as any).showPicker?.();
+      } catch {}
+    },
+    onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (e.key === 'Backspace' || e.key === 'Delete') {
+        onClear();
+        e.preventDefault();
+      } else if (e.key !== 'Tab' && e.key !== 'Escape') {
+        e.preventDefault();
+      }
+    },
+    style: { cursor: 'pointer', caretColor: 'transparent' } as React.CSSProperties
+  });
+
   const activeStepMeta = FORM_STEPS[currentStep - 1];
 
   // =========================================================================
@@ -1423,10 +1487,6 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                 Draft Saved
               </span>
             )}
-            <span className="pill-tag green" style={{ fontSize: '0.7rem' }}>
-              <i className="fa-solid fa-shield-check"></i>
-              Free of Charge
-            </span>
           </div>
           {onCancel && (
             <button type="button" className="acc-cancel-btn" onClick={onCancel}>
@@ -1491,7 +1551,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
           ref={fileInputRef}
           type="file"
           multiple
-          accept=".pdf,image/*,video/*"
+          accept={activeFileAccept}
           onChange={handleFilesSelected}
           style={{ display: 'none' }}
         />
@@ -2021,14 +2081,22 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       />
                       <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: '4px' }}>
                         Unsure of the advocate’s status? Check the{' '}
-                        <a
-                          href="https://online.lsk.or.ke/"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          style={{ color: 'var(--acc-accent)', fontWeight: 700 }}
+                        <button
+                          type="button"
+                          onClick={() => onOpenAdvocateVerify?.()}
+                          style={{
+                            background: 'transparent',
+                            border: 'none',
+                            padding: 0,
+                            color: 'var(--acc-accent)',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            textDecoration: 'underline',
+                            fontSize: 'inherit'
+                          }}
                         >
-                          LSK Public Online Directory ↗
-                        </a>
+                          LSK Practising Certificate &amp; Verification Search ↗
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -2292,6 +2360,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                           value={firstContactDate}
                           max={new Date().toISOString().slice(0, 10)}
                           onChange={(e) => setFirstContactDate(e.target.value)}
+                          {...pickerDateProps(() => setFirstContactDate(''))}
                         />
                       </div>
                       <div>
@@ -2304,6 +2373,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                           min={firstContactDate || undefined}
                           max={new Date().toISOString().slice(0, 10)}
                           onChange={(e) => setLastContactDate(e.target.value)}
+                          {...pickerDateProps(() => setLastContactDate(''))}
                         />
                       </div>
                     </div>
@@ -2424,6 +2494,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         max={new Date().toISOString().slice(0, 10)}
                         value={dateFirstRaisedComplaint}
                         onChange={(e) => setDateFirstRaisedComplaint(e.target.value)}
+                        {...pickerDateProps(() => setDateFirstRaisedComplaint(''))}
                       />
                     </div>
                     <div>
@@ -2647,6 +2718,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                               setSuedCommencementDate(e.target.value);
                               clearFieldError('field-sued-date');
                             }}
+                            {...pickerDateProps(() => setSuedCommencementDate(''))}
                           />
                           {renderFieldError('field-sued-date')}
                         </div>
@@ -2797,6 +2869,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                             max={new Date().toISOString().slice(0, 10)}
                             value={newAdvocateInstructedDate}
                             onChange={(e) => setNewAdvocateInstructedDate(e.target.value)}
+                            {...pickerDateProps(() => setNewAdvocateInstructedDate(''))}
                           />
                         </div>
                       </div>
@@ -2945,6 +3018,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         max={new Date().toISOString().slice(0, 10)}
                         value={conductOccurrenceDate}
                         onChange={(e) => setConductOccurrenceDate(e.target.value)}
+                        {...pickerDateProps(() => setConductOccurrenceDate(''))}
                       />
                     </div>
                   </div>
@@ -3163,6 +3237,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                             max={new Date().toISOString().slice(0, 10)}
                             value={dateOfDeath}
                             onChange={(e) => setDateOfDeath(e.target.value)}
+                            {...pickerDateProps(() => setDateOfDeath(''))}
                           />
                         </div>
                       </div>
@@ -3493,35 +3568,118 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                     <strong>NOTE (Copies Only & Document Retention):</strong> Please attach copies of all relevant documents to support your complaint and a list of these documents. <strong>Send copies only.</strong> All documents received, whether originals or copies, become the property of the Commission and are subject to future destruction.
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '12px', alignItems: 'end' }}>
+                  {/* Media Type Selector: Document / Image / Video Clip */}
+                  <div
+                    style={{
+                      padding: '14px',
+                      borderRadius: '10px',
+                      background: 'var(--subtle-surface)',
+                      border: '1px solid var(--subtle-border)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '12px'
+                    }}
+                  >
                     <div>
-                      <label className="form-label">Supporting Document Copy Type (Multiple Files Allowed)</label>
-                      <select
-                        className="form-select"
-                        value={selectedDocCategory}
-                        onChange={(e) => setSelectedDocCategory(e.target.value as DocumentExhibitCategory)}
-                      >
-                        {DOC_CATEGORIES.map((dc) => (
-                          <option key={dc} value={dc}>
-                            {dc}
-                          </option>
-                        ))}
-                      </select>
+                      <label className="form-label" style={{ marginBottom: '8px', display: 'block' }}>
+                        1. Choose What You Want to Upload
+                      </label>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '10px' }}>
+                        {UPLOAD_MEDIA_OPTIONS.map((opt) => {
+                          const isSelected = uploadMediaKind === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => {
+                                setUploadMediaKind(opt.id);
+                                setActiveFileAccept(opt.accept);
+                                if (opt.id === 'video') {
+                                  setSelectedDocCategory('Video / Audio Recording');
+                                }
+                              }}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '10px',
+                                padding: '10px 12px',
+                                borderRadius: '8px',
+                                textAlign: 'left',
+                                cursor: 'pointer',
+                                background: isSelected ? 'var(--acc-accent-soft)' : 'var(--bg-surface-lowest)',
+                                border: isSelected ? '1.5px solid #94510d' : '1px solid var(--subtle-border)',
+                                color: 'var(--text-main)'
+                              }}
+                            >
+                              <div
+                                style={{
+                                  width: '34px',
+                                  height: '34px',
+                                  borderRadius: '8px',
+                                  background: isSelected ? '#94510d' : 'var(--subtle-surface)',
+                                  color: isSelected ? '#ffffff' : 'var(--acc-accent)',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  fontSize: '0.95rem',
+                                  flexShrink: 0
+                                }}
+                              >
+                                <i className={`fa-solid ${opt.icon}`}></i>
+                              </div>
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontWeight: 700, fontSize: '0.82rem', color: isSelected ? 'var(--acc-brand-heading)' : 'var(--text-main)' }}>
+                                  {opt.label}
+                                </div>
+                                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                                  {opt.sublabel}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
 
-                    <div>
-                      <button
-                        type="button"
-                        className="acc-back-btn"
-                        onClick={() => {
-                          inlineFileCategoryRef.current = null;
-                          fileInputRef.current?.click();
-                        }}
-                        style={{ height: '41px' }}
-                      >
-                        <i className="fa-solid fa-paperclip" style={{ marginRight: '6px' }}></i>
-                        Attach Copies
-                      </button>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '12px', alignItems: 'end' }}>
+                      <div>
+                        <label className="form-label">2. Exhibit Category (Multiple Files Allowed)</label>
+                        <select
+                          className="form-select"
+                          value={selectedDocCategory}
+                          onChange={(e) => setSelectedDocCategory(e.target.value as DocumentExhibitCategory)}
+                        >
+                          {DOC_CATEGORIES.map((dc) => (
+                            <option key={dc} value={dc}>
+                              {dc}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <button
+                          type="button"
+                          className="action-btn-primary"
+                          onClick={() => {
+                            const selectedOpt =
+                              UPLOAD_MEDIA_OPTIONS.find((o) => o.id === uploadMediaKind) || UPLOAD_MEDIA_OPTIONS[0];
+                            inlineFileCategoryRef.current = null;
+                            setActiveFileAccept(selectedOpt.accept);
+                            setTimeout(() => fileInputRef.current?.click(), 0);
+                          }}
+                          style={{ height: '41px', padding: '0 16px' }}
+                        >
+                          <i
+                            className={`fa-solid ${
+                              (UPLOAD_MEDIA_OPTIONS.find((o) => o.id === uploadMediaKind) || UPLOAD_MEDIA_OPTIONS[0]).icon
+                            }`}
+                          ></i>
+                          <span>
+                            {(UPLOAD_MEDIA_OPTIONS.find((o) => o.id === uploadMediaKind) || UPLOAD_MEDIA_OPTIONS[0]).buttonLabel}
+                          </span>
+                        </button>
+                      </div>
                     </div>
                   </div>
 
@@ -3749,6 +3907,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                           setSignatureDate(e.target.value);
                           clearFieldError('field-signature-date');
                         }}
+                        {...pickerDateProps(() => setSignatureDate(''))}
                       />
                       {renderFieldError('field-signature-date')}
                     </div>
