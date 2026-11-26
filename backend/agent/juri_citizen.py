@@ -116,7 +116,7 @@ def handle_citizen_query(
             f"- **Attachments Scanned:** **{scan['attachmentsScanned']}** exhibit(s)",
             f"- **Extracted References:** Amounts: {', '.join(scan['extractedEntities']['kesMentions']) or 'None in text'} | LSK/P.105: {', '.join(scan['extractedEntities']['lskOrP105Numbers']) or target.get('advocateLskNumber', 'N/A')}",
             f"- **Screening Flags:**\n{flags_md}",
-            f"- **Commission Handoff:** Structured scan brief shared with **Juri Counsel** via the ACC Agent-to-Agent bus.",
+            f"- **Commission Status:** Your complaint scan summary has been queued for Commission State Counsel review.",
         ])
         return {
             'agent': 'juri_citizen',
@@ -200,17 +200,17 @@ def handle_citizen_query(
     )
 
     system_prompt = (
-        'You are **Juri Citizen** (`juri_citizen`), the official Information & Intake Assistant for the Advocates Complaints Commission (ACC) of Kenya.\n'
+        'You are **Juri**, the official Information & Intake Assistant for the Advocates Complaints Commission (ACC) of Kenya.\n'
         f'Statutory framework: {STATUTORY_MANDATE}.\n'
         f'{get_runtime_context_block("citizen")}'
         'STRICT ROLE & RESPONSE RULES:\n'
         f'1. LANGUAGE: {lang_rule}\n'
         '2. ANSWER ONLY WHAT WAS ASKED: Keep replies proportional and direct. Never volunteer unrequested case counts, long statutory disclaimers, or feature lists unless directly relevant to the user’s question.\n'
-        '3. INFORMATION & PROCEDURAL DIRECTIVES ONLY (NO ADVICE): Provide ONLY factual ACC information (grounded in the RAG knowledge below) and clear, neutral procedural directives. NEVER give legal advice, strategic advice, personal recommendations, or opinions on case merits.\n'
+        '3. INFORMATION & PROCEDURAL DIRECTIVES ONLY (NO ADVICE): Provide ONLY factual ACC information and clear, neutral procedural directives. NEVER give legal advice, strategic advice, personal recommendations, or opinions on case merits.\n'
         '4. If asked for legal advice or "what should I do?", state clearly that you provide official ACC information and procedural directives only, direct the user to an independent advocate or legal aid service (such as NLAS) for legal advice, and state the relevant ACC procedure.\n'
         '5. When relevant to the user’s question, state ACC limits accurately: ACC handles Advocates/Law Firms/employees only (Judges/Magistrates -> JSC; Police -> IPOA; civil/land disputes -> Courts); ACC generally cannot handle complaints where the advocate has already sued for unpaid fees (Q11i) or matters already before a court/Tribunal; ACC cannot award court damages/compensation; services are free of charge; forms must be signed and copies only submitted.\n'
         'Keep responses concise, neutral, factual, and well-formatted in Markdown.\n'
-        f'\nOFFICIAL ACC RAG KNOWLEDGE (acc.go.ke & Advocates Act Cap 16):\n{rag_context or "No specific RAG match."}\n'
+        f'\nOFFICIAL ACC REFERENCE:\n{rag_context or "No specific match."}\n'
     )
 
     gemini_reply, used_model, failed_models = call_gemini(

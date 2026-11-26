@@ -55,9 +55,9 @@ def _counsel_suggestions(complaints: List[Dict[str, Any]], is_sw: bool) -> List[
             else ['Rank docket by priority & frequency', 'Show repeat-offender advocate report', f'Draft 21-day Show Cause notice for {cid}']
         )
     return (
-        ['Je, unafanya nini kama Juri Counsel?', 'Angalia ujumbe kutoka Juri Citizen (A2A)', 'Hakiki wakili kupitia LSK']
+        ['Je, unafanya nini kama Juri Counsel?', 'Angalia muhtasari wa malalamiko mapya', 'Hakiki wakili kupitia LSK']
         if is_sw
-        else ['What do you do as Juri Counsel?', 'Show Juri Citizen A2A intake handoffs', 'Verify an advocate via live LSK']
+        else ['What do you do as Juri Counsel?', 'Show recent intake summaries', 'Verify an advocate through LSK']
     )
 
 
@@ -114,27 +114,27 @@ def handle_counsel_query(
         cid_lower = case_match.group(0).lower()
         matched_case = next((c for c in complaints if c.get('id', '').lower() == cid_lower), None)
 
-    # 1. Explicit "What do you do?" / Identity inquiry — Juri Counsel introduces ITS OWN Commission role!
+    # 1. Explicit "What do you do?" / Identity inquiry — clean, natural, zero internal architecture jargon
     if any(k in q_lower for k in ('what do you do', 'who are you', 'your role', 'capabilities', 'unafanya nini', 'wewe ni nani')):
         answer = (
             '\n'.join([
-                '### Juri Counsel — Msaidizi Maalum wa Mawakili wa Serikali (ACC Commission)',
+                '### Juri Counsel — Msaidizi wa Mawakili wa Serikali (ACC)',
                 '',
-                'Mimi ni **Juri Counsel** (`juri_counsel`), wakala maalum wa Tume (tofauti na **Juri Citizen** wa upande wa wananchi). Ninawasiliana moja kwa moja na **Juri Citizen** kupitia **Agent-to-Agent (A2A) Bus** kupokea taarifa zilizochanganuliwa na kukusaidia kwa:',
-                '- **Kupanga Kesi kwa Kipaumbele (Priority Ranking):** Kupima hatari, kiasi cha fedha (KES), na uhalali wa mamlaka ya ACC.',
-                '- **Uchambuzi wa Marudio (Repeat-Offender & Frequency):** Kutambua mawakili wanaoripotiwa mara nyingi (na mlalamikaji yuleyule au walalamikaji tofauti) na aina za makosa zinazojirudia.',
-                '- **Kuandaa Notisi za Kisheria:** Kuandaa Rasimu ya Notisi ya Siku 21 (Show Cause / ADR) chini ya Kifungu cha 53(1).',
-                '- **Uhakiki wa Moja kwa Moja wa LSK:** Kukagua hali ya leseni ya wakili moja kwa moja kutoka `online.lsk.or.ke`.',
+                'Mimi ni **Juri Counsel**, msaidizi wa Tume ya Malalamiko ya Mawakili (ACC). Ninakusaidia kwa:',
+                '- **Kupanga Kesi kwa Kipaumbele:** Kupima hatari, kiasi cha fedha (KES), na uhalali wa mamlaka ya ACC.',
+                '- **Uchambuzi wa Marudio:** Kutambua mawakili wanaoripotiwa mara nyingi (na mlalamikaji yuleyule au walalamikaji tofauti) na aina za makosa zinazojirudia.',
+                '- **Uchambuzi wa Malalamiko na Nyaraka:** Kukagua muhtasari wa malalamiko na viambatanisho vilivyowasilishwa.',
+                '- **Kuandaa Notisi na Uhakiki wa LSK:** Kuandaa Rasimu ya Notisi ya Siku 21 (Show Cause / ADR) chini ya Kifungu cha 53(1) na kuhakiki hali ya wakili kupitia LSK.',
             ])
             if is_sw
             else '\n'.join([
-                '### Juri Counsel — Dedicated ACC State Counsel Intelligence Agent',
+                '### Juri Counsel — ACC State Counsel Assistant',
                 '',
-                'I am **Juri Counsel** (`juri_counsel`), a dedicated internal agent for ACC Commission staff—distinct from **Juri Citizen** on the public portal. I communicate with **Juri Citizen** over the **Agent-to-Agent (A2A) bus** to receive scanned intake intelligence and support State Counsel with:',
-                '- **Priority-Ranked Docket:** Ranking complaints (`0–100` priority score) by financial exposure, misconduct severity, repeat-offender risk, and statutory admissibility (flagging Q11i unpaid-fee suits and sub judice matters).',
-                '- **Repeat-Offender & Multi-Complainant Detection:** Identifying advocates reported multiple times—distinguishing reports by the **same complainant** versus **multiple different complainants**—plus misconduct category frequency trends.',
-                '- **Intake Handoffs & Attachment Scans:** Reviewing structured briefs extracted by **Juri Citizen** from complaint text and attached exhibits (and requesting fresh re-scans on demand).',
-                '- **Statutory Drafting & Live LSK Checks:** Drafting 21-day Show Cause / ADR notices under Section 53(1) Cap 16 and querying live practising status from the Law Society of Kenya.',
+                'I am **Juri Counsel**, your assistant for the Advocates Complaints Commission (ACC). I support State Counsel with:',
+                '- **Priority-Ranked Docket:** Ranking complaints by financial exposure, misconduct severity, repeat-offender risk, and statutory admissibility (flagging unpaid-fee court suits and sub judice matters).',
+                '- **Repeat-Offender & Pattern Detection:** Identifying advocates reported multiple times—distinguishing reports by the same complainant versus multiple different complainants—plus misconduct category frequency trends.',
+                '- **Complaint & Exhibit Summaries:** Reviewing extracted details from complaint narratives and attached documents.',
+                '- **Statutory Drafting & LSK Checks:** Drafting 21-day Show Cause / ADR notices under Section 53(1) Cap 16 and checking practising status through the Law Society of Kenya (LSK).',
             ])
         )
         return {
@@ -234,25 +234,25 @@ def handle_counsel_query(
             'suggestions': suggestions,
         }
 
-    # 5. Agent-to-Agent (A2A) Handoff Inbox / Request Rescan from Juri Citizen
-    if any(k in q_lower for k in ('handoff', 'a2a', 'juri citizen', 'intake brief', 'rescan', 're-scan', 'ujumbe kutoka')):
+    # 5. Recent Intake Summaries / Re-Scan Request
+    if any(k in q_lower for k in ('handoff', 'a2a', 'intake brief', 'intake summar', 'rescan', 're-scan', 'muhtasari wa malalamiko mapya')):
         if matched_case and any(k in q_lower for k in ('rescan', 're-scan', 'scan')):
             a2a_bus.publish(
                 sender='juri_counsel',
                 recipient='juri_citizen',
                 message_type='RESCAN_REQUEST',
                 case_id=matched_case['id'],
-                summary=f"Juri Counsel requested fresh intake scan for {matched_case['id']}",
+                summary=f"Requested fresh intake scan for {matched_case['id']}",
                 payload={'caseId': matched_case['id']},
             )
             scan = scan_complaint_and_attachments(matched_case, media_loader=media_loader, publish_to_counsel=True)
             tools_used.append({
-                'toolName': 'a2a_request_citizen_scan',
+                'toolName': 'rescan_complaint_intake',
                 'args': {'case_id': matched_case['id']},
-                'resultSummary': f"Juri Citizen completed scan: {scan['priorityTier']} ({scan['priorityScore']}/100)",
+                'resultSummary': f"Scan completed: {scan['priorityTier']} ({scan['priorityScore']}/100)",
             })
             answer = (
-                f"### A2A Re-Scan Completed by Juri Citizen — **{matched_case['id']}**\n\n"
+                f"### Intake Scan Summary — **{matched_case['id']}**\n\n"
                 f"- **Priority:** **{scan['priorityTier']}** (`{scan['priorityScore']}/100`)\n"
                 f"- **Admissibility:** **{scan['admissibilityStatus']}**\n"
                 f"- **Attachments Scanned:** {scan['attachmentsScanned']}\n"
@@ -267,16 +267,16 @@ def handle_counsel_query(
             }
 
         tools_used.append({
-            'toolName': 'read_a2a_handoff_bus',
-            'args': {'recipient': 'juri_counsel'},
-            'resultSummary': f'Retrieved {len(a2a_msgs)} A2A message(s) from Juri Citizen',
+            'toolName': 'read_intake_summaries',
+            'args': {'count': len(a2a_msgs)},
+            'resultSummary': f'Retrieved {len(a2a_msgs)} intake summary record(s)',
         })
         if not a2a_msgs:
-            answer = 'No intake handoff messages have been received from **Juri Citizen** yet. When a citizen submits a complaint, Juri Citizen automatically scans the text and attachments and posts the Intake Brief here.'
+            answer = 'No intake summaries have been received yet. Once a complaint is submitted, its scanned summary and priority assessment will appear here.'
         else:
-            lines = [f'### Juri Citizen → Juri Counsel A2A Handoff Log ({len(a2a_msgs)})', '']
+            lines = [f'### Recent Complaint Intake Summaries ({len(a2a_msgs)})', '']
             for m in a2a_msgs[:8]:
-                lines.append(f"- **`{m['caseId']}` [{m['messageType']}]:** {m['summary']}")
+                lines.append(f"- **`{m['caseId']}`:** {m['summary']}")
             answer = '\n'.join(lines)
         return {
             'agent': 'juri_counsel',
@@ -286,9 +286,9 @@ def handle_counsel_query(
             'suggestions': suggestions,
         }
 
-    # 6. Live LSK Lookup via MCP tool
+    # 6. LSK Lookup via MCP tool
     if any(k in q_lower for k in ('verify ', 'lsk ', 'check advocate', 'hakiki ')):
-        search_term = re.sub(r'\b(verify|lsk|check|advocate|status|for|hakiki|wakili|live)\b', '', q, flags=re.I).strip(' ?.:')
+        search_term = re.sub(r'\b(verify|lsk|check|advocate|status|for|through|via|hakiki|wakili|live)\b', '', q, flags=re.I).strip(' ?.:')
         if len(search_term) >= 2:
             try:
                 lsk_res = lookup_lsk_advocate_live(search_term, page=1, complaints=complaints)
@@ -296,10 +296,10 @@ def handle_counsel_query(
                 tools_used.append({
                     'toolName': 'lookup_lsk_advocate_live',
                     'args': {'keyword': search_term},
-                    'resultSummary': f"Live LSK returned {lsk_res.get('total', 0)} match(es)",
+                    'resultSummary': f"LSK returned {lsk_res.get('total', 0)} match(es)",
                 })
                 if advs:
-                    lines = [f"### Live LSK Roll Lookup for `{search_term}` ({lsk_res.get('total', len(advs))} total)", '']
+                    lines = [f"### LSK Roll Lookup for `{search_term}` ({lsk_res.get('total', len(advs))} total)", '']
                     for a in advs[:5]:
                         lines.append(
                             f"- **{a['name']}** (`{a['p105Number']}` / `{a['practiceNumber']}`) — "
@@ -316,7 +316,7 @@ def handle_counsel_query(
             except Exception:
                 pass
 
-    # 7. Grounded Gemini Response for Juri Counsel with full Commission Intelligence Context + RAG
+    # 7. Grounded Gemini Response for Juri Counsel
     rag_context = acc_rag.build_context_snippet(q, top_k=2)
     lang_rule = (
         'Respond 100% in Kiswahili ONLY. Do not mix English sentences.'
@@ -328,7 +328,7 @@ def handle_counsel_query(
         k in q_lower
         for k in (
             'case', 'complaint', 'docket', 'priority', 'rank', 'repeat', 'advocate',
-            'lawyer', 'handoff', 'a2a', 'citizen', 'notice', 'adr', 'kesi', 'malalamiko', 'wakili'
+            'lawyer', 'intake', 'summary', 'notice', 'adr', 'kesi', 'malalamiko', 'wakili'
         )
     )
     counsel_context = {
@@ -336,26 +336,24 @@ def handle_counsel_query(
         'topRankedCases': ranked[:8],
         'misconductFrequency': freq[:6],
         'repeatOffenderSummary': repeats[:8],
-        'recentA2AHandoffsFromJuriCitizen': [
-            {'caseId': m.get('caseId'), 'type': m.get('messageType'), 'summary': m.get('summary')}
+        'recentIntakeSummaries': [
+            {'caseId': m.get('caseId'), 'summary': m.get('summary')}
             for m in a2a_msgs[:5]
         ],
     }
-    docket_block = f'\nLIVE COMMISSION INTELLIGENCE SNAPSHOT:\n{json.dumps(counsel_context)}\n' if needs_docket_context else ''
+    docket_block = f'\nCOMMISSION DOCKET DATA:\n{json.dumps(counsel_context)}\n' if needs_docket_context else ''
 
     system_prompt = (
-        'You are **Juri Counsel** (`juri_counsel`), the dedicated internal AI State Counsel Copilot for the Advocates Complaints Commission (ACC) Commission Portal.\n'
-        'You are a SEPARATE agent from **Juri Citizen** (who handles citizen intake, scans attachments, and sends structured Intake Briefs to you over the Agent-to-Agent bus).\n'
+        'You are **Juri Counsel**, an internal assistant for Advocates Complaints Commission (ACC) State Counsel.\n'
         f'Statutory framework: {STATUTORY_MANDATE}.\n'
         f'{get_runtime_context_block("commission")}'
         'STRICT RESPONSE RULES:\n'
         f'1. LANGUAGE: {lang_rule}\n'
-        '2. ANSWER ONLY WHAT WAS ASKED: Match the length and scope of the user’s prompt. For short greetings or brief messages, reply warmly in 1–2 concise sentences. NEVER volunteer unrequested docket counts ("0 total complaints"), A2A handoff counts, statutory citations, or feature lists.\n'
-        '3. Speak to Commission State Counsel as an internal analytical copilot—NEVER answer like a public citizen FAQ widget.\n'
-        '4. Only cite live docket records, priorities, repeat-offender patterns, or A2A handoffs when the user asks for them. Never invent cases or figures.\n'
-        '5. Provide factual analytical summaries and procedural/docket directives only.\n'
+        '2. ANSWER ONLY WHAT WAS ASKED: Keep replies proportional and direct. Never volunteer unrequested docket counts, statutory citations, or feature lists.\n'
+        '3. Speak to Commission State Counsel as an internal analytical assistant. Only cite docket records, priority rankings, repeat-offender patterns, or intake summaries when asked. Never invent cases or figures.\n'
+        '4. Provide factual analytical summaries and procedural directives only.\n'
         f'{docket_block}'
-        f'\nACC STATUTORY RAG REFERENCE:\n{rag_context or "None"}\n'
+        f'\nACC STATUTORY REFERENCE:\n{rag_context or "None"}\n'
     )
 
     gemini_reply, used_model, failed_models = call_gemini(
@@ -387,10 +385,9 @@ def handle_counsel_query(
         'agent': 'juri_counsel',
         'toolsUsed': tools_used,
         'answer': (
-            f"I am **Juri Counsel**, connected to the live Commission docket (**{len(complaints)} complaint(s)**, "
-            f"**{len(a2a_msgs)} A2A intake brief(s)** from Juri Citizen). Ask me to **rank the docket by priority**, "
-            f"**show repeat-offender & frequency reports**, **review Juri Citizen handoffs**, **verify an advocate via live LSK**, "
-            f"or **draft a 21-day Show Cause notice**."
+            f"I am **Juri Counsel**, ready to assist with the Commission docket (**{len(complaints)} complaint(s)**). "
+            "Ask me to **rank the docket by priority**, **show repeat-offender & frequency reports**, "
+            "**review recent intake summaries**, **verify an advocate through LSK**, or **draft a 21-day Show Cause notice**."
         ),
         'language': 'Kiswahili' if is_sw else 'English',
         'suggestions': suggestions,

@@ -688,13 +688,13 @@ export const CommissionJuriAssistant: React.FC<CommissionJuriAssistantProps> = (
                         </div>
                         <div className="msg-bubble">
                           <p style={{ marginBottom: '0.5rem' }}>
-                            Welcome, Counsel. I am <strong>Juri Counsel</strong>, connected to <strong>Juri Citizen</strong> via the ACC Agent-to-Agent bus. Ask me to rank the docket by priority, analyze misconduct frequency &amp; repeat-offender patterns (same vs. different complainants), review intake handoffs, verify advocates via live LSK, or draft 21-day Show Cause notices.
+                            Welcome, Counsel. Ask me to rank the docket by priority, analyze misconduct frequency &amp; repeat-offender patterns (same vs. different complainants), review recent intake summaries, verify advocates through LSK, or draft 21-day Show Cause notices.
                           </p>
                           <div className="quick-chips">
                             {[
                               'Rank docket by priority & frequency',
                               'Show repeat-offender advocate report',
-                              'Show Juri Citizen A2A intake handoffs',
+                              'Show recent intake summaries',
                               'Draft a 21-day Show Cause notice for the latest case'
                             ].map((q) => (
                               <button key={q} type="button" className="chip-btn" onClick={() => handlePromptSubmit(q)}>

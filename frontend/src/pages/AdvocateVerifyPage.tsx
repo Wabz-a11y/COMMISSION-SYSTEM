@@ -53,12 +53,14 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
       setTotal(res.total || 0);
       setPage(res.page || targetPage);
       setLastPage(res.lastPage || 1);
+      const vp = document.querySelector('.content-viewport');
+      if (vp) vp.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err: any) {
       setResults([]);
       setTotal(0);
       setError(
         err?.message ||
-          'Could not reach the live Law Society of Kenya directory. Please try again or check online.lsk.or.ke directly.'
+          'Could not reach the Law Society of Kenya directory. Please try again.'
       );
     } finally {
       setLoading(false);
@@ -103,35 +105,14 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
 
   return (
     <div className="tab-view active">
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'flex-start',
-          flexWrap: 'wrap',
-          gap: '14px'
-        }}
-      >
-        <div className="view-header">
-          <h2>LSK Practising Certificate & Repeat-Offender Verification</h2>
-          <p className="subtitle">
-            Search live directly against the <strong>Law Society of Kenya (LSK)</strong> Roll of Advocates by name, P.105 admission number, or practice number, cross-referenced with ACC complaint records.
-          </p>
-        </div>
-
-        <a
-          href="https://online.lsk.or.ke/search-advocate"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="action-btn-secondary"
-          style={{ padding: '9px 14px', fontSize: '0.8rem', textDecoration: 'none' }}
-        >
-          <i className="fa-solid fa-arrow-up-right-from-square" style={{ color: 'var(--acc-accent)' }}></i>
-          <span>Open LSK Portal Directly</span>
-        </a>
+      <div className="view-header">
+        <h2>Advocate Practising Certificate &amp; Standing Verification</h2>
+        <p className="subtitle">
+          Search advocates by name, P.105 admission number, or practice number to check practising status and ACC complaint records.
+        </p>
       </div>
 
-      {/* Live LSK Search Bar — Pure Search-On-Demand */}
+      {/* Search Bar */}
       <form
         onSubmit={handleFormSubmit}
         className="glass-card"
@@ -158,11 +139,11 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
             <input
               type="text"
               className="form-input"
-              placeholder="Search advocate by full name, surname, P.105/..., or LSK practice number..."
+              placeholder="Search advocate by full name, surname, P.105/..., or practice number..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               style={{ paddingLeft: '40px', paddingRight: query ? '38px' : '14px', height: '46px' }}
-              aria-label="Search Live LSK Advocate Directory"
+              aria-label="Search Advocate Directory"
             />
             {query && (
               <button
@@ -202,37 +183,30 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
             style={{ height: '46px', padding: '0 22px', whiteSpace: 'nowrap' }}
           >
             <i className={`fa-solid ${loading ? 'fa-spinner fa-spin' : 'fa-magnifying-glass'}`}></i>
-            <span>{loading ? 'Searching LSK...' : 'Search Advocate'}</span>
+            <span>{loading ? 'Searching...' : 'Search Advocate'}</span>
           </button>
         </div>
 
         {/* Only show status filter pills once search results are returned */}
         {hasSearched && !loading && results.length > 0 && (
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', paddingTop: '4px' }}>
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              {[
-                { key: 'ALL', label: `All (${results.length})` },
-                { key: 'Active', label: 'Active' },
-                { key: 'Inactive', label: 'Inactive' },
-                { key: 'Suspended', label: 'Suspended' },
-                { key: 'Struck Off', label: 'Struck Off' }
-              ].map((f) => (
-                <button
-                  key={f.key}
-                  type="button"
-                  onClick={() => setStatusFilter(f.key)}
-                  className={statusFilter === f.key ? 'action-btn-primary' : 'action-btn-secondary'}
-                  style={{ padding: '6px 12px', fontSize: '0.76rem' }}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-
-            <span className="pill-tag green" style={{ fontSize: '0.72rem' }}>
-              <i className="fa-solid fa-circle-check"></i>
-              Live from LSK (online.lsk.or.ke)
-            </span>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', paddingTop: '4px' }}>
+            {[
+              { key: 'ALL', label: `All (${results.length})` },
+              { key: 'Active', label: 'Active' },
+              { key: 'Inactive', label: 'Inactive' },
+              { key: 'Suspended', label: 'Suspended' },
+              { key: 'Struck Off', label: 'Struck Off' }
+            ].map((f) => (
+              <button
+                key={f.key}
+                type="button"
+                onClick={() => setStatusFilter(f.key)}
+                className={statusFilter === f.key ? 'action-btn-primary' : 'action-btn-secondary'}
+                style={{ padding: '6px 12px', fontSize: '0.76rem' }}
+              >
+                {f.label}
+              </button>
+            ))}
           </div>
         )}
       </form>
@@ -286,7 +260,7 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
         <>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', fontSize: '0.84rem', color: 'var(--text-muted)' }}>
             <div>
-              Showing <strong>{filteredResults.length}</strong> of <strong>{total.toLocaleString()}</strong> live LSK result(s) for <strong>"{submittedQuery}"</strong> (Page {page} of {lastPage})
+              Showing <strong>{filteredResults.length}</strong> of <strong>{total.toLocaleString()}</strong> result(s) for <strong>"{submittedQuery}"</strong> (Page {page} of {lastPage})
             </div>
             {lastPage > 1 && (
               <div style={{ display: 'flex', gap: '8px' }}>
@@ -452,6 +426,49 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
               </div>
             ))}
           </div>
+
+          {/* Bottom Pagination Bar (so users don't have to scroll back to the top) */}
+          {lastPage > 1 && (
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '10px',
+                padding: '12px 16px',
+                borderRadius: '10px',
+                background: 'var(--subtle-surface)',
+                border: '1px solid var(--subtle-border)',
+                fontSize: '0.82rem',
+                color: 'var(--text-muted)'
+              }}
+            >
+              <span>
+                Page <strong>{page}</strong> of <strong>{lastPage}</strong> ({total.toLocaleString()} total matches)
+              </span>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  type="button"
+                  className="action-btn-secondary"
+                  disabled={page <= 1 || loading}
+                  onClick={() => runLiveSearch(submittedQuery, page - 1)}
+                  style={{ padding: '7px 14px', fontSize: '0.8rem' }}
+                >
+                  <i className="fa-solid fa-chevron-left"></i> Previous
+                </button>
+                <button
+                  type="button"
+                  className="action-btn-secondary"
+                  disabled={page >= lastPage || loading}
+                  onClick={() => runLiveSearch(submittedQuery, page + 1)}
+                  style={{ padding: '7px 14px', fontSize: '0.8rem' }}
+                >
+                  Next <i className="fa-solid fa-chevron-right"></i>
+                </button>
+              </div>
+            </div>
+          )}
         </>
       )}
 
@@ -467,7 +484,7 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
           lineHeight: 1.5
         }}
       >
-        <strong>Advocates Act (Cap 16), Section 24:</strong> The practising year runs from <strong>1st January to 31st December</strong>. Practising certificate data is retrieved live from the Law Society of Kenya public directory (<a href="https://online.lsk.or.ke/search-advocate" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--acc-accent)' }}>online.lsk.or.ke</a>).
+        <strong>Advocates Act (Cap 16), Section 24:</strong> The practising year runs from <strong>1st January to 31st December</strong>.
       </div>
 
       {/* Practising Certificate & CPD History Modal */}

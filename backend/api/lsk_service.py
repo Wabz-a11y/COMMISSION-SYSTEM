@@ -178,7 +178,7 @@ def search_lsk_advocates_live(
     page_num = max(1, int(page or 1))
     token = _get_lsk_business_token()
     resp = _curl_post_json(
-        f'{LSK_BASE_URL}/get-advocates',
+        f'{LSK_BASE_URL}/get-advocates?page={page_num}',
         {'business_token': token, 'keyword': q, 'page': page_num},
     )
 
@@ -186,22 +186,23 @@ def search_lsk_advocates_live(
     if not resp.get('status'):
         token = _get_lsk_business_token(force_refresh=True)
         resp = _curl_post_json(
-            f'{LSK_BASE_URL}/get-advocates',
+            f'{LSK_BASE_URL}/get-advocates?page={page_num}',
             {'business_token': token, 'keyword': q, 'page': page_num},
         )
 
     data_block = resp.get('data') or {}
     raw_items = data_block.get('data') or []
     total = int(data_block.get('total') or len(raw_items))
+    current_page = int(data_block.get('current_page') or page_num)
     last_page = int(data_block.get('last_page') or 1)
     complaints_list = complaints or []
 
     normalized = [_normalize_lsk_advocate(item, complaints_list) for item in raw_items if isinstance(item, dict)]
 
     return {
-        'source': 'Law Society of Kenya (online.lsk.or.ke)',
+        'source': 'Law Society of Kenya',
         'query': q,
-        'page': page_num,
+        'page': current_page,
         'total': total,
         'lastPage': last_page,
         'advocates': normalized,
