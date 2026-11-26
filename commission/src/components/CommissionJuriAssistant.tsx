@@ -462,10 +462,11 @@ export const CommissionJuriAssistant: React.FC<CommissionJuriAssistantProps> = (
         s.id === activeSessionId
           ? {
               ...s,
-              title:
-                s.title === 'New State Counsel Consultation'
-                  ? cleanText.slice(0, 32)
-                  : s.title,
+              title: !s.messages.some((m) => m.sender === 'user')
+                ? cleanText.length > 32
+                  ? cleanText.slice(0, 32) + '...'
+                  : cleanText
+                : s.title,
               timestamp: nowIso,
               messages: [...s.messages, userMsg]
             }

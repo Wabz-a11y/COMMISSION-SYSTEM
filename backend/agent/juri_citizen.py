@@ -13,9 +13,27 @@ import re
 from typing import Any, Callable, Dict, List, Optional
 
 from api.seed_data import CASE_STAGES, STATUTORY_MANDATE
-from .llm_client import call_gemini, detect_kiswahili, get_active_model, list_available_models
+from .guardrails import check_input_guardrails, filter_output_guardrails
+from .llm_client import call_gemini, detect_kiswahili, get_active_model, get_runtime_context_block, list_available_models
 from .rag import acc_rag
 from .tools import format_kes, scan_complaint_and_attachments
+
+
+_GREETING_PHRASES = {
+    'hi', 'hi there', 'hello', 'hello there', 'hey', 'hey there', 'hii', 'helo',
+    'good morning', 'good afternoon', 'good evening', 'greetings',
+    'habari', 'habari yako', 'jambo', 'hujambo', 'mambo', 'sasa', 'niaje', 'shikamoo',
+}
+
+
+def _is_simple_greeting(q: str) -> bool:
+    clean = re.sub(r'[^a-z\s]', '', (q or '').lower()).strip()
+    if not clean:
+        return True
+    if clean in _GREETING_PHRASES:
+        return True
+    words = clean.split()
+    return len(words) <= 3 and any(clean.startswith(p + ' ') for p in ('hi', 'hello', 'hey', 'habari', 'jambo', 'mambo'))
 
 
 def _citizen_suggestions(complaints: List[Dict[str, Any]], is_sw: bool) -> List[str]:
@@ -48,6 +66,32 @@ def handle_citizen_query(
     is_sw = detect_kiswahili(q, user)
     tools_used: List[Dict[str, Any]] = []
     suggestions = _citizen_suggestions(complaints, is_sw)
+
+    # 0A. Input Security Guardrail (Prompt Injection / Jailbreak / NoSQL probing)
+    is_safe, refusal_msg, rule_tag = check_input_guardrails(q, is_sw=is_sw)
+    if not is_safe:
+        return {
+            'agent': 'juri_citizen',
+            'toolsUsed': [{'toolName': 'input_security_guardrail', 'args': {'rule': rule_tag}, 'resultSummary': 'Blocked unsafe prompt'}],
+            'answer': refusal_msg,
+            'language': 'Kiswahili' if is_sw else 'English',
+            'suggestions': [],
+        }
+
+    # 0B. Simple greeting — concise 1-2 sentence reply in ONE language, no unsolicited info dump
+    if _is_simple_greeting(q):
+        greeting_reply = (
+            'Habari! Mimi ni **Juri Citizen**. Unahitaji taarifa au maelekezo gani leo?'
+            if is_sw
+            else 'Hello! I am **Juri Citizen**. How can I help you today?'
+        )
+        return {
+            'agent': 'juri_citizen',
+            'toolsUsed': [],
+            'answer': greeting_reply,
+            'language': 'Kiswahili' if is_sw else 'English',
+            'suggestions': [],
+        }
 
     # 1. Explicit Scan / Priority / Admissibility Check on a complaint (uses complaint_scanner + A2A handoff to Juri Counsel)
     case_match = re.search(r'ACC-\d{4}-\d{3,6}', q, flags=re.IGNORECASE)
@@ -150,20 +194,21 @@ def handle_citizen_query(
         })
 
     lang_rule = (
-        'Respond strictly in clear, respectful Kiswahili.'
+        'Respond 100% in Kiswahili ONLY. Do not mix English sentences.'
         if is_sw
-        else 'Match the exact language of the user (Kiswahili or English).'
+        else 'Respond 100% in English ONLY. Do not mix Kiswahili words or greetings.'
     )
 
     system_prompt = (
         'You are **Juri Citizen** (`juri_citizen`), the official Information & Intake Assistant for the Advocates Complaints Commission (ACC) of Kenya.\n'
         f'Statutory framework: {STATUTORY_MANDATE}.\n'
-        'STRICT ROLE BOUNDARY — INFORMATION & PROCEDURAL DIRECTIVES ONLY (NO ADVICE):\n'
-        '- You provide ONLY factual ACC information (grounded in the RAG knowledge below) and clear, neutral procedural directives.\n'
-        '- NEVER give legal advice, strategic advice, personal recommendations, or opinions on case merits.\n'
-        '- If asked for legal advice or "what should I do?", state clearly that you provide official ACC information and procedural directives only, direct the user to an independent advocate or legal aid service (such as NLAS) for legal advice, and state the relevant ACC procedure.\n'
-        '- Always communicate ACC limits accurately: ACC handles Advocates/Law Firms/employees only (Judges/Magistrates -> JSC; Police -> IPOA; civil/land disputes -> Courts); ACC cannot handle complaints where the advocate has already sued for unpaid fees (Q11i) or matters already before a court/Tribunal; ACC cannot award court damages/compensation; services are free of charge; forms must be signed and copies only submitted.\n'
-        f'LANGUAGE: {lang_rule}\n'
+        f'{get_runtime_context_block("citizen")}'
+        'STRICT ROLE & RESPONSE RULES:\n'
+        f'1. LANGUAGE: {lang_rule}\n'
+        '2. ANSWER ONLY WHAT WAS ASKED: Keep replies proportional and direct. Never volunteer unrequested case counts, long statutory disclaimers, or feature lists unless directly relevant to the user’s question.\n'
+        '3. INFORMATION & PROCEDURAL DIRECTIVES ONLY (NO ADVICE): Provide ONLY factual ACC information (grounded in the RAG knowledge below) and clear, neutral procedural directives. NEVER give legal advice, strategic advice, personal recommendations, or opinions on case merits.\n'
+        '4. If asked for legal advice or "what should I do?", state clearly that you provide official ACC information and procedural directives only, direct the user to an independent advocate or legal aid service (such as NLAS) for legal advice, and state the relevant ACC procedure.\n'
+        '5. When relevant to the user’s question, state ACC limits accurately: ACC handles Advocates/Law Firms/employees only (Judges/Magistrates -> JSC; Police -> IPOA; civil/land disputes -> Courts); ACC generally cannot handle complaints where the advocate has already sued for unpaid fees (Q11i) or matters already before a court/Tribunal; ACC cannot award court damages/compensation; services are free of charge; forms must be signed and copies only submitted.\n'
         'Keep responses concise, neutral, factual, and well-formatted in Markdown.\n'
         f'\nOFFICIAL ACC RAG KNOWLEDGE (acc.go.ke & Advocates Act Cap 16):\n{rag_context or "No specific RAG match."}\n'
     )
@@ -173,12 +218,13 @@ def handle_citizen_query(
         query=q,
         requested_model=requested_model,
         history=history,
+        portal='citizen',
     )
     if gemini_reply:
         return {
             'agent': 'juri_citizen',
             'toolsUsed': tools_used,
-            'answer': gemini_reply,
+            'answer': filter_output_guardrails(gemini_reply, portal='citizen'),
             'model': used_model,
             'active_model': get_active_model(),
             'switched_from': failed_models,

@@ -574,10 +574,10 @@ export const FloatingJuriChat: React.FC<FloatingJuriChatProps> = ({
     setSessions((prev) =>
       prev.map((s) => {
         if (s.id === activeSessionId) {
-          const isDefaultTitle = s.title === 'New Juri Legal Consultation';
+          const isFirstUserMessage = !s.messages.some((m) => m.sender === 'user');
           return {
             ...s,
-            title: isDefaultTitle
+            title: isFirstUserMessage
               ? cleanText.length > 32
                 ? cleanText.slice(0, 32) + '...'
                 : cleanText

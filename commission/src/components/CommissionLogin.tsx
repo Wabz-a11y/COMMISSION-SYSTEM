@@ -202,22 +202,6 @@ export const CommissionLogin: React.FC<CommissionLoginProps> = ({ onAuthenticate
             <span>{loading ? 'Signing In...' : 'Sign In to Commission Console'}</span>
           </button>
         </form>
-
-        <div
-          style={{
-            padding: '10px 12px',
-            borderRadius: '8px',
-            background: 'var(--subtle-surface)',
-            border: '1px solid var(--subtle-border)',
-            fontSize: '0.75rem',
-            color: 'var(--text-muted)',
-            textAlign: 'center',
-            lineHeight: 1.45
-          }}
-        >
-          <i className="fa-solid fa-lock" style={{ color: 'var(--acc-accent)', marginRight: '6px' }}></i>
-          Public self-registration is disabled. New staff accounts and roles are created and assigned exclusively by the Commission Administrator.
-        </div>
       </div>
     </div>
   );

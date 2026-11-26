@@ -679,7 +679,7 @@ def _sanitize_staff(staff: dict) -> dict:
         'permissions': perms,
         'status': staff.get('status', 'active'),
         'createdAt': staff.get('createdAt', ''),
-        'assignedBy': staff.get('assignedBy', 'System (.env)' if is_main else ''),
+        'assignedBy': staff.get('assignedBy', ''),
     }
 
 

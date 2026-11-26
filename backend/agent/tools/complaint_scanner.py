@@ -10,6 +10,7 @@ import re
 from typing import Any, Callable, Dict, List, Optional
 
 from ..a2a_bus import a2a_bus
+from ..guardrails import sanitize_untrusted_text
 from .mcp_registry import register_mcp_tool
 
 
@@ -76,10 +77,10 @@ def scan_complaint_and_attachments(
     publish_to_counsel: bool = True,
 ) -> Dict[str, Any]:
     case_id = str(case_doc.get('id') or 'UNASSIGNED')
-    narrative = str(case_doc.get('narrative') or '')
+    narrative = sanitize_untrusted_text(str(case_doc.get('narrative') or ''), max_len=3000)
     hf = case_doc.get('helpFormDetails') or {}
-    work_desc = str(hf.get('workInstructedDescription') or '')
-    work_status = str(hf.get('workStatusSoFar') or '')
+    work_desc = sanitize_untrusted_text(str(hf.get('workInstructedDescription') or ''), max_len=1500)
+    work_status = sanitize_untrusted_text(str(hf.get('workStatusSoFar') or ''), max_len=1500)
     evidence = case_doc.get('evidence') or []
 
     # 1. Scan attachments

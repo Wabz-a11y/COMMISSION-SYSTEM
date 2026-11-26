@@ -15,7 +15,8 @@ from typing import Any, Callable, Dict, List, Optional
 
 from api.seed_data import STATUTORY_MANDATE
 from .a2a_bus import a2a_bus
-from .llm_client import call_gemini, detect_kiswahili, get_active_model, list_available_models
+from .guardrails import check_input_guardrails, filter_output_guardrails
+from .llm_client import call_gemini, detect_kiswahili, get_active_model, get_runtime_context_block, list_available_models
 from .rag import acc_rag
 from .tools import (
     analyze_advocate_repeat_reports,
@@ -26,6 +27,23 @@ from .tools import (
     rank_docket_by_priority,
     scan_complaint_and_attachments,
 )
+
+
+_GREETING_PHRASES = {
+    'hi', 'hi there', 'hello', 'hello there', 'hey', 'hey there', 'hii', 'helo',
+    'good morning', 'good afternoon', 'good evening', 'greetings',
+    'habari', 'habari yako', 'jambo', 'hujambo', 'mambo', 'sasa', 'niaje', 'shikamoo',
+}
+
+
+def _is_simple_greeting(q: str) -> bool:
+    clean = re.sub(r'[^a-z\s]', '', (q or '').lower()).strip()
+    if not clean:
+        return True
+    if clean in _GREETING_PHRASES:
+        return True
+    words = clean.split()
+    return len(words) <= 3 and any(clean.startswith(p + ' ') for p in ('hi', 'hello', 'hey', 'habari', 'jambo', 'mambo'))
 
 
 def _counsel_suggestions(complaints: List[Dict[str, Any]], is_sw: bool) -> List[str]:
@@ -57,6 +75,32 @@ def handle_counsel_query(
     is_sw = detect_kiswahili(q, user)
     tools_used: List[Dict[str, Any]] = []
     suggestions = _counsel_suggestions(complaints, is_sw)
+
+    # 0A. Input Security Guardrail (Prompt Injection / Jailbreak / Secret Exfiltration)
+    is_safe, refusal_msg, rule_tag = check_input_guardrails(q, is_sw=is_sw)
+    if not is_safe:
+        return {
+            'agent': 'juri_counsel',
+            'toolsUsed': [{'toolName': 'input_security_guardrail', 'args': {'rule': rule_tag}, 'resultSummary': 'Blocked unsafe prompt'}],
+            'answer': refusal_msg,
+            'language': 'Kiswahili' if is_sw else 'English',
+            'suggestions': [],
+        }
+
+    # 0B. Simple greeting — reply concisely in 1-2 sentences in ONE language, never dump unrequested docket stats
+    if _is_simple_greeting(q):
+        greeting_reply = (
+            'Habari! Mimi ni **Juri Counsel**. Ninaweza kukusaidiaje leo?'
+            if is_sw
+            else 'Hello! I am **Juri Counsel**. How can I assist you today?'
+        )
+        return {
+            'agent': 'juri_counsel',
+            'toolsUsed': [],
+            'answer': greeting_reply,
+            'language': 'Kiswahili' if is_sw else 'English',
+            'suggestions': [],
+        }
 
     # Always compute live Commission intelligence snapshot (fast in-memory)
     ranked = rank_docket_by_priority(complaints, advocates)
@@ -275,11 +319,18 @@ def handle_counsel_query(
     # 7. Grounded Gemini Response for Juri Counsel with full Commission Intelligence Context + RAG
     rag_context = acc_rag.build_context_snippet(q, top_k=2)
     lang_rule = (
-        'Respond strictly in clear, professional Kiswahili.'
+        'Respond 100% in Kiswahili ONLY. Do not mix English sentences.'
         if is_sw
-        else 'Match the exact language of the user (Kiswahili or English).'
+        else 'Respond 100% in English ONLY. Do not mix Kiswahili words or greetings.'
     )
 
+    needs_docket_context = any(
+        k in q_lower
+        for k in (
+            'case', 'complaint', 'docket', 'priority', 'rank', 'repeat', 'advocate',
+            'lawyer', 'handoff', 'a2a', 'citizen', 'notice', 'adr', 'kesi', 'malalamiko', 'wakili'
+        )
+    )
     counsel_context = {
         'totalComplaints': len(complaints),
         'topRankedCases': ranked[:8],
@@ -290,17 +341,20 @@ def handle_counsel_query(
             for m in a2a_msgs[:5]
         ],
     }
+    docket_block = f'\nLIVE COMMISSION INTELLIGENCE SNAPSHOT:\n{json.dumps(counsel_context)}\n' if needs_docket_context else ''
 
     system_prompt = (
-        'You are **Juri Counsel** (`juri_counsel`), the dedicated internal AI State Counsel Intelligence Agent for the Advocates Complaints Commission (ACC) Commission Portal.\n'
+        'You are **Juri Counsel** (`juri_counsel`), the dedicated internal AI State Counsel Copilot for the Advocates Complaints Commission (ACC) Commission Portal.\n'
         'You are a SEPARATE agent from **Juri Citizen** (who handles citizen intake, scans attachments, and sends structured Intake Briefs to you over the Agent-to-Agent bus).\n'
         f'Statutory framework: {STATUTORY_MANDATE}.\n'
-        'COMMISSION COUNSEL DIRECTIVES:\n'
-        '1. Speak to Commission State Counsel as an internal analytical copilot—NEVER answer like a public citizen FAQ widget.\n'
-        '2. Use ONLY the live docket intelligence provided below (priority rankings, misconduct frequency, repeat-offender patterns showing same vs different complainants, admissibility flags like Q11i/sub judice, and A2A handoffs from Juri Citizen). Never invent cases or figures.\n'
-        '3. Provide factual analytical summaries and procedural/docket directives.\n'
-        f'4. LANGUAGE: {lang_rule}\n'
-        f'\nLIVE COMMISSION INTELLIGENCE SNAPSHOT:\n{json.dumps(counsel_context)}\n'
+        f'{get_runtime_context_block("commission")}'
+        'STRICT RESPONSE RULES:\n'
+        f'1. LANGUAGE: {lang_rule}\n'
+        '2. ANSWER ONLY WHAT WAS ASKED: Match the length and scope of the user’s prompt. For short greetings or brief messages, reply warmly in 1–2 concise sentences. NEVER volunteer unrequested docket counts ("0 total complaints"), A2A handoff counts, statutory citations, or feature lists.\n'
+        '3. Speak to Commission State Counsel as an internal analytical copilot—NEVER answer like a public citizen FAQ widget.\n'
+        '4. Only cite live docket records, priorities, repeat-offender patterns, or A2A handoffs when the user asks for them. Never invent cases or figures.\n'
+        '5. Provide factual analytical summaries and procedural/docket directives only.\n'
+        f'{docket_block}'
         f'\nACC STATUTORY RAG REFERENCE:\n{rag_context or "None"}\n'
     )
 
@@ -309,6 +363,7 @@ def handle_counsel_query(
         query=q,
         requested_model=requested_model,
         history=history,
+        portal='commission',
     )
     if gemini_reply:
         return {
@@ -318,7 +373,7 @@ def handle_counsel_query(
                 'args': {'cases_analyzed': len(complaints), 'a2a_briefs': len(a2a_msgs), 'model': used_model},
                 'resultSummary': f'Grounded State Counsel intelligence via {used_model}',
             }],
-            'answer': gemini_reply,
+            'answer': filter_output_guardrails(gemini_reply, portal='commission'),
             'model': used_model,
             'active_model': get_active_model(),
             'switched_from': failed_models,

@@ -216,7 +216,7 @@ export const TeamRolesPage: React.FC<TeamRolesPageProps> = ({ token, currentStaf
             Commission Roles &amp; Staff Assignment
           </h2>
           <p style={{ margin: '3px 0 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-            Signed in as <strong>{currentStaff.name}</strong> ({currentStaff.role}). Public self-registration is disabled—only assigned personnel can sign in.
+            Signed in as <strong>{currentStaff.name}</strong> ({currentStaff.role}).
           </p>
         </div>
 
@@ -407,13 +407,13 @@ export const TeamRolesPage: React.FC<TeamRolesPageProps> = ({ token, currentStaf
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                       <strong style={{ color: 'var(--acc-brand-heading)' }}>{member.name}</strong>
-                      {isRoot && <span className="pill-tag gold">Main Admin (.env)</span>}
+                      {isRoot && <span className="pill-tag gold">Main Admin</span>}
                       <span className={`pill-tag ${member.status === 'suspended' ? 'danger' : 'green'}`}>
                         {member.status === 'suspended' ? 'Suspended' : 'Active'}
                       </span>
                     </div>
                     <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                      {member.email} • {member.department} • Assigned by: {member.assignedBy || 'System'}
+                      {member.email} • {member.department}
                     </div>
                     <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap', marginTop: '6px' }}>
                       {(member.permissions || []).map((p) => (
