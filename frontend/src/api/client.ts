@@ -153,13 +153,17 @@ export interface LskCertificateYear {
 export interface LskLiveAdvocate {
   id: string;
   name: string;
+  otherName?: string;
   p105Number: string;
   lskNumber: string;
   practiceNumber: string;
   lawFirm: string;
   town: string;
   physicalAddress: string;
+  building?: string;
+  street?: string;
   postalAddress: string;
+  postalCode?: string;
   practicingYear: number | string;
   practicingStatus: string;
   specialDesignation?: string;

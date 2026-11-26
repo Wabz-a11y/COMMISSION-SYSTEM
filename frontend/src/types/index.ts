@@ -254,9 +254,17 @@ export interface ComplaintCase {
 export interface AdvocateRecord {
   id: string;
   name: string;
+  otherName?: string;
   lskNumber: string;
+  p105Number?: string;
   lawFirm: string;
   county: string;
+  town?: string;
+  postalAddress?: string;
+  postalCode?: string;
+  physicalAddress?: string;
+  building?: string;
+  street?: string;
   practisingStatus: 'Valid 2026' | 'Suspended' | 'Inactive / Expired' | 'Under ACC Investigation';
   admissionYear: number;
   specialties: string[];

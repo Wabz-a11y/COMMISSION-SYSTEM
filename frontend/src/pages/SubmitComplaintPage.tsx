@@ -130,12 +130,77 @@ interface FieldValidationIssue {
 
 const splitName = (fullName: string) => {
   const cleaned = fullName.replace(/^Adv\.?\s*/i, '').trim();
-  if (!cleaned) return { firstName: '', surname: '' };
+  if (!cleaned) return { firstName: '', otherName: '', surname: '' };
   const parts = cleaned.split(/\s+/);
-  if (parts.length === 1) return { firstName: '', surname: parts[0] };
+  if (parts.length === 1) return { firstName: '', otherName: '', surname: parts[0] };
+  if (parts.length === 2) return { firstName: parts[0], otherName: '', surname: parts[1] };
   return {
-    firstName: parts.slice(0, -1).join(' '),
+    firstName: parts[0],
+    otherName: parts.slice(1, -1).join(' '),
     surname: parts[parts.length - 1]
+  };
+};
+
+const cleanPrefillValue = (value?: string, disallowKenya = false): string => {
+  const s = (value || '').trim();
+  if (!s) return '';
+  const low = s.toLowerCase();
+  if (low === '-' || low === 'n/a' || low === 'not specified' || low === 'unknown') return '';
+  if (disallowKenya && low === 'kenya') return '';
+  return s;
+};
+
+const extractAdvocatePrefill = (adv?: AdvocateRecord | null) => {
+  if (!adv) {
+    return {
+      surname: '',
+      firstName: '',
+      otherName: '',
+      lskNumber: '',
+      lawFirm: '',
+      postalAddress: '',
+      postcode: '',
+      town: '',
+      building: '',
+      street: '',
+      physicalTown: ''
+    };
+  }
+  const sp = splitName(adv.name || '');
+  const explicitOther = cleanPrefillValue(adv.otherName);
+  const otherName =
+    sp.otherName ||
+    (explicitOther &&
+    explicitOther.toLowerCase() !== sp.firstName.toLowerCase() &&
+    explicitOther.toLowerCase() !== sp.surname.toLowerCase()
+      ? explicitOther
+      : '');
+
+  const postalAddress = cleanPrefillValue(adv.postalAddress);
+  let postcode = cleanPrefillValue(adv.postalCode);
+  if (!postcode && postalAddress) {
+    const match = postalAddress.match(/\b(\d{5})\b/);
+    if (match) postcode = match[1];
+  }
+
+  const town =
+    cleanPrefillValue(adv.town, true) ||
+    cleanPrefillValue((adv.county || '').replace(/\s*County$/i, ''), true);
+  const building = cleanPrefillValue(adv.building) || cleanPrefillValue(adv.physicalAddress);
+  const street = cleanPrefillValue(adv.street);
+
+  return {
+    surname: sp.surname,
+    firstName: sp.firstName,
+    otherName,
+    lskNumber: cleanPrefillValue(adv.lskNumber) || cleanPrefillValue(adv.p105Number),
+    lawFirm: cleanPrefillValue(adv.lawFirm),
+    postalAddress,
+    postcode,
+    town,
+    building,
+    street,
+    physicalTown: town
   };
 };
 
@@ -191,29 +256,37 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
   // =========================================================================
   // STEP 2: ADVOCATE / FIRM DETAILS (PDF Section Two A: Q8–Q10)
   // =========================================================================
-  const initAdv = splitName(preselectedAdvocate?.name || '');
+  const initAdv = extractAdvocatePrefill(preselectedAdvocate);
   const [respondentType, setRespondentType] = useState<'Advocate' | 'Law Firm' | 'Employee of Law Firm'>(
     d.respondentType || 'Advocate'
   );
   const [advocateSurname, setAdvocateSurname] = useState<string>(d.advocateSurname ?? initAdv.surname);
   const [advocateFirstName, setAdvocateFirstName] = useState<string>(d.advocateFirstName ?? initAdv.firstName);
-  const [advocateOtherName, setAdvocateOtherName] = useState<string>(d.advocateOtherName || '');
+  const [advocateOtherName, setAdvocateOtherName] = useState<string>(d.advocateOtherName ?? initAdv.otherName);
   const [advocateLskNumber, setAdvocateLskNumber] = useState<string>(
-    d.advocateLskNumber ?? (preselectedAdvocate?.lskNumber || '')
+    d.advocateLskNumber ?? initAdv.lskNumber
   );
-  const [lawFirmName, setLawFirmName] = useState<string>(d.lawFirmName ?? (preselectedAdvocate?.lawFirm || ''));
+  const [lawFirmName, setLawFirmName] = useState<string>(d.lawFirmName ?? initAdv.lawFirm);
   const [advocateFirmSize, setAdvocateFirmSize] = useState<'Sole Practitioner' | '2-10' | 'Above 11' | 'Unknown'>(
     d.advocateFirmSize || 'Unknown'
   );
-  const [advocatePostalAddress, setAdvocatePostalAddress] = useState<string>(d.advocatePostalAddress || '');
-  const [advocatePostcode, setAdvocatePostcode] = useState<string>(d.advocatePostcode || '');
-  const [advocateTown, setAdvocateTown] = useState<string>(
-    d.advocateTown ?? (preselectedAdvocate?.county?.replace(' County', '') || '')
+  const [advocatePostalAddress, setAdvocatePostalAddress] = useState<string>(
+    d.advocatePostalAddress ?? initAdv.postalAddress
   );
-  const [advocateBuilding, setAdvocateBuilding] = useState<string>(d.advocateBuilding || '');
-  const [advocateStreet, setAdvocateStreet] = useState<string>(d.advocateStreet || '');
+  const [advocatePostcode, setAdvocatePostcode] = useState<string>(
+    d.advocatePostcode ?? initAdv.postcode
+  );
+  const [advocateTown, setAdvocateTown] = useState<string>(
+    d.advocateTown ?? initAdv.town
+  );
+  const [advocateBuilding, setAdvocateBuilding] = useState<string>(
+    d.advocateBuilding ?? initAdv.building
+  );
+  const [advocateStreet, setAdvocateStreet] = useState<string>(
+    d.advocateStreet ?? initAdv.street
+  );
   const [advocatePhysicalTown, setAdvocatePhysicalTown] = useState<string>(
-    d.advocatePhysicalTown ?? (preselectedAdvocate?.county?.replace(' County', '') || '')
+    d.advocatePhysicalTown ?? initAdv.physicalTown
   );
   const [advocateOfficePhone, setAdvocateOfficePhone] = useState<string>(
     d.advocateOfficePhone || d.advocateContacts || ''
@@ -664,13 +737,19 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
 
   useEffect(() => {
     if (preselectedAdvocate) {
-      const sp = splitName(preselectedAdvocate.name);
-      setAdvocateSurname(sp.surname);
-      setAdvocateFirstName(sp.firstName);
-      setAdvocateLskNumber(preselectedAdvocate.lskNumber);
-      setLawFirmName(preselectedAdvocate.lawFirm);
-      setAdvocateTown(preselectedAdvocate.county.replace(' County', ''));
-      setAdvocatePhysicalTown(preselectedAdvocate.county.replace(' County', ''));
+      const prefill = extractAdvocatePrefill(preselectedAdvocate);
+      setRespondentType('Advocate');
+      setAdvocateSurname(prefill.surname);
+      setAdvocateFirstName(prefill.firstName);
+      setAdvocateOtherName(prefill.otherName);
+      setAdvocateLskNumber(prefill.lskNumber);
+      setLawFirmName(prefill.lawFirm);
+      setAdvocatePostalAddress(prefill.postalAddress);
+      setAdvocatePostcode(prefill.postcode);
+      setAdvocateTown(prefill.town);
+      setAdvocateBuilding(prefill.building);
+      setAdvocateStreet(prefill.street);
+      setAdvocatePhysicalTown(prefill.physicalTown);
     }
   }, [preselectedAdvocate]);
 
@@ -692,13 +771,19 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
   const handleSelectAdvocateRegistry = (lsk: string) => {
     const found = advocates.find((a) => a.lskNumber === lsk);
     if (found) {
-      const sp = splitName(found.name);
-      setAdvocateSurname(sp.surname);
-      setAdvocateFirstName(sp.firstName);
-      setAdvocateLskNumber(found.lskNumber);
-      setLawFirmName(found.lawFirm);
-      setAdvocateTown(found.county.replace(' County', ''));
-      setAdvocatePhysicalTown(found.county.replace(' County', ''));
+      const prefill = extractAdvocatePrefill(found);
+      setRespondentType('Advocate');
+      setAdvocateSurname(prefill.surname);
+      setAdvocateFirstName(prefill.firstName);
+      setAdvocateOtherName(prefill.otherName);
+      setAdvocateLskNumber(prefill.lskNumber);
+      setLawFirmName(prefill.lawFirm);
+      setAdvocatePostalAddress(prefill.postalAddress);
+      setAdvocatePostcode(prefill.postcode);
+      setAdvocateTown(prefill.town);
+      setAdvocateBuilding(prefill.building);
+      setAdvocateStreet(prefill.street);
+      setAdvocatePhysicalTown(prefill.physicalTown);
     }
   };
 
@@ -1644,6 +1729,65 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       <li>...and {validationIssues.length - 8} more item(s).</li>
                     )}
                   </ul>
+                </div>
+              )}
+
+              {preselectedAdvocate && (currentStep === 1 || currentStep === 2) && (
+                <div
+                  style={{
+                    marginBottom: '16px',
+                    padding: '12px 16px',
+                    borderRadius: '10px',
+                    background: 'var(--acc-green-soft)',
+                    border: '1px solid var(--acc-green-border)',
+                    color: 'var(--acc-green-text)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    flexWrap: 'wrap',
+                    fontSize: '0.84rem'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: '1 1 280px' }}>
+                    <i className="fa-solid fa-user-check" style={{ fontSize: '1rem' }}></i>
+                    <div>
+                      <strong>Advocate details pre-filled:</strong> {preselectedAdvocate.name}
+                      {preselectedAdvocate.lskNumber ? ` (${preselectedAdvocate.lskNumber})` : ''}
+                      {preselectedAdvocate.lawFirm ? ` · ${preselectedAdvocate.lawFirm}` : ''}
+                      {currentStep === 1 && (
+                        <span style={{ display: 'block', fontSize: '0.78rem', opacity: 0.9, marginTop: '2px' }}>
+                          Their name, admission number, firm, and address have already been filled in under Step 2 (Advocate Details).
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    {currentStep === 1 && (
+                      <button
+                        type="button"
+                        className="acc-back-btn"
+                        style={{ padding: '6px 12px', fontSize: '0.78rem' }}
+                        onClick={() => {
+                          setCurrentStep(2);
+                          scrollTop();
+                        }}
+                      >
+                        View Step 2
+                      </button>
+                    )}
+                    {onClearPreselectedAdvocate && (
+                      <button
+                        type="button"
+                        className="acc-back-btn"
+                        style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+                        onClick={() => onClearPreselectedAdvocate()}
+                        title="Dismiss pre-filled notice"
+                      >
+                        Dismiss
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
 

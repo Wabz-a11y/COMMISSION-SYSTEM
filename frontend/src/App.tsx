@@ -421,8 +421,10 @@ export const App: React.FC = () => {
                 advocates={advocates}
                 onRefreshRegistry={syncFromBackend}
                 onSelectAdvocateForComplaint={(adv) => {
+                  setActiveDraftId(null);
                   setPreselectedAdvocate(adv);
-                  setCurrentTab('submit');
+                  setSubmitFormKey((k) => k + 1);
+                  handleNavigateTab('submit');
                 }}
               />
             )}

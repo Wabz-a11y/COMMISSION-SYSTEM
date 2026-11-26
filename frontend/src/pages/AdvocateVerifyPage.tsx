@@ -86,12 +86,26 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
   });
 
   const handleFileComplaintWithLskAdvocate = (adv: LskLiveAdvocate) => {
+    const cleanVal = (v?: string) => {
+      const s = (v || '').trim();
+      if (!s || s === '-' || s.toLowerCase() === 'n/a' || s.toLowerCase() === 'not specified') return '';
+      return s;
+    };
+    const resolvedLsk = cleanVal(adv.lskNumber) || cleanVal(adv.p105Number);
     const mapped: AdvocateRecord = {
       id: adv.id,
       name: adv.name,
-      lskNumber: adv.lskNumber !== 'N/A' ? adv.lskNumber : adv.p105Number,
-      lawFirm: adv.lawFirm,
+      otherName: cleanVal(adv.otherName),
+      lskNumber: resolvedLsk,
+      p105Number: cleanVal(adv.p105Number),
+      lawFirm: cleanVal(adv.lawFirm),
       county: adv.town || 'Kenya',
+      town: adv.town && adv.town !== 'Kenya' ? adv.town : '',
+      postalAddress: cleanVal(adv.postalAddress),
+      postalCode: cleanVal(adv.postalCode),
+      physicalAddress: cleanVal(adv.physicalAddress),
+      building: cleanVal(adv.building),
+      street: cleanVal(adv.street),
       practisingStatus: mapLskStatusToRecordStatus(adv.practicingStatus),
       admissionYear: Number(adv.practicingYear) || new Date().getFullYear(),
       specialties: adv.specialties,
