@@ -23,6 +23,7 @@ export interface CommissionStaff {
   id: string;
   email: string;
   name: string;
+  phone?: string;
   role: string;
   department: string;
   access_level?: 'readonly' | 'standard' | 'manager' | 'full';
@@ -150,6 +151,7 @@ export async function assignCommissionStaffApi(
   payload: {
     name: string;
     email: string;
+    phone?: string;
     password: string;
     role: string;
     department: string;
@@ -169,6 +171,7 @@ export async function updateCommissionStaffApi(
   staffId: string,
   payload: Partial<{
     name: string;
+    phone: string;
     department: string;
     role: string;
     access_level: 'readonly' | 'standard' | 'manager' | 'full';
@@ -197,20 +200,71 @@ export async function commissionMeApi(token: string): Promise<CommissionStaff> {
   return data.staff;
 }
 
+export interface StaffNotification {
+  id: string;
+  recipientId: string;
+  title: string;
+  message: string;
+  time: string;
+  type: 'info' | 'success' | 'warning' | 'error';
+  read: boolean;
+  caseId?: string;
+}
+
+export async function fetchCommissionNotificationsApi(token: string): Promise<StaffNotification[]> {
+  const data = await requestJson<{ notifications: StaffNotification[] }>('/commission/notifications', token);
+  return data.notifications || [];
+}
+
+export async function markCommissionNotificationReadApi(
+  token: string,
+  notifId: string,
+  read = true
+): Promise<StaffNotification> {
+  const data = await requestJson<{ notification: StaffNotification }>(
+    `/commission/notifications/${encodeURIComponent(notifId)}`,
+    token,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ read })
+    }
+  );
+  return data.notification;
+}
+
+export async function markAllCommissionNotificationsReadApi(token: string): Promise<void> {
+  await requestJson('/commission/notifications/mark-all-read', token, { method: 'POST' });
+}
+
+export async function deleteCommissionNotificationApi(token: string, notifId: string): Promise<void> {
+  await requestJson(`/commission/notifications/${encodeURIComponent(notifId)}`, token, {
+    method: 'DELETE'
+  });
+}
+
+export async function clearCommissionNotificationsApi(token: string): Promise<void> {
+  await requestJson('/commission/notifications/clear', token, { method: 'DELETE' });
+}
+
 export async function fetchCommissionBundle(token: string): Promise<{
   complaints: ComplaintCase[];
   advocates: AdvocateRecord[];
   analytics: CommissionAnalytics;
+  notifications: StaffNotification[];
 }> {
-  const [compRes, advRes, analytics] = await Promise.all([
+  const [compRes, advRes, analytics, notifRes] = await Promise.all([
     requestJson<{ complaints: ComplaintCase[] }>('/complaints', token),
     requestJson<{ advocates: AdvocateRecord[] }>('/advocates', token),
-    requestJson<CommissionAnalytics>('/commission/analytics', token)
+    requestJson<CommissionAnalytics>('/commission/analytics', token),
+    requestJson<{ notifications: StaffNotification[] }>('/commission/notifications', token).catch(() => ({
+      notifications: []
+    }))
   ]);
   return {
     complaints: compRes.complaints,
     advocates: advRes.advocates,
-    analytics
+    analytics,
+    notifications: notifRes.notifications || []
   };
 }
 

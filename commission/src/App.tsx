@@ -3,8 +3,13 @@ import { AdvocateRecord, ComplaintCase } from './types';
 import {
   CommissionAnalytics,
   CommissionStaff,
+  StaffNotification,
+  clearCommissionNotificationsApi,
   commissionMeApi,
+  deleteCommissionNotificationApi,
   fetchCommissionBundle,
+  markAllCommissionNotificationsReadApi,
+  markCommissionNotificationReadApi,
   staffHasPermission
 } from './api/client';
 import { AppBackground } from './components/AppBackground';
@@ -53,6 +58,7 @@ export const App: React.FC = () => {
   const [complaints, setComplaints] = useState<ComplaintCase[]>([]);
   const [advocates, setAdvocates] = useState<AdvocateRecord[]>([]);
   const [analytics, setAnalytics] = useState<CommissionAnalytics | null>(null);
+  const [notifications, setNotifications] = useState<StaffNotification[]>([]);
   const [selectedCase, setSelectedCase] = useState<ComplaintCase | null>(null);
 
   const [isJuriOpen, setIsJuriOpen] = useState(false);
@@ -89,6 +95,9 @@ export const App: React.FC = () => {
     setToken(null);
     setStaff(null);
     setSelectedCase(null);
+    setNotifications([]);
+    setIsJuriOpen(false);
+    setCurrentTab('overview');
     try {
       localStorage.removeItem(TOKEN_STORAGE_KEY);
       localStorage.removeItem(STAFF_STORAGE_KEY);
@@ -103,6 +112,7 @@ export const App: React.FC = () => {
       setComplaints(bundle.complaints);
       setAdvocates(bundle.advocates);
       setAnalytics(bundle.analytics);
+      setNotifications(bundle.notifications);
       setSelectedCase((prev) => {
         if (!prev) return null;
         return bundle.complaints.find((c) => c.id === prev.id) || prev;
@@ -171,6 +181,9 @@ export const App: React.FC = () => {
   }, []);
 
   const handleAuthenticated = (newToken: string, newStaff: CommissionStaff) => {
+    setNotifications([]);
+    setIsJuriOpen(false);
+    setCurrentTab('overview');
     setToken(newToken);
     setStaff(newStaff);
     try {
@@ -178,6 +191,38 @@ export const App: React.FC = () => {
       localStorage.setItem(STAFF_STORAGE_KEY, JSON.stringify(newStaff));
     } catch {}
     showToast(`Signed in as ${newStaff.name} (${newStaff.role})`);
+  };
+
+  const handleMarkNotificationRead = async (notifId: string) => {
+    if (!token) return;
+    setNotifications((prev) => prev.map((n) => (n.id === notifId ? { ...n, read: true } : n)));
+    try {
+      await markCommissionNotificationReadApi(token, notifId, true);
+    } catch {}
+  };
+
+  const handleMarkAllNotificationsRead = async () => {
+    if (!token) return;
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    try {
+      await markAllCommissionNotificationsReadApi(token);
+    } catch {}
+  };
+
+  const handleDeleteNotification = async (notifId: string) => {
+    if (!token) return;
+    setNotifications((prev) => prev.filter((n) => n.id !== notifId));
+    try {
+      await deleteCommissionNotificationApi(token, notifId);
+    } catch {}
+  };
+
+  const handleClearNotifications = async () => {
+    if (!token) return;
+    setNotifications([]);
+    try {
+      await clearCommissionNotificationsApi(token);
+    } catch {}
   };
 
   const handleCaseUpdated = (updated: ComplaintCase, summaryToast: string) => {
@@ -254,6 +299,11 @@ export const App: React.FC = () => {
               activeQueueCount={activeQueueCount}
               adrCount={adrCount}
               staff={staff}
+              notifications={notifications}
+              onMarkNotificationRead={handleMarkNotificationRead}
+              onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
+              onDeleteNotification={handleDeleteNotification}
+              onClearNotifications={handleClearNotifications}
               theme={theme}
               onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
               onNavigateTab={(tab) => {
@@ -340,6 +390,7 @@ export const App: React.FC = () => {
 
       {staffHasPermission(staff, 'juri_counsel') && (
         <CommissionJuriAssistant
+          key={staff.id}
           staffId={staff.id}
           isOpen={isJuriOpen}
           mode={juriMode}

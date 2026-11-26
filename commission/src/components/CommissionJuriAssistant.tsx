@@ -367,19 +367,24 @@ export const CommissionJuriAssistant: React.FC<CommissionJuriAssistantProps> = (
   onToggleOpen
 }) => {
   const storageKey = `acc_commission_chats_${staffId}`;
-  const [initialSession] = useState<ChatSession>(createDefaultSession);
-  const [sessions, setSessions] = useState<ChatSession[]>(() => {
+  const loadSessionsForKey = (key: string): ChatSession[] => {
+    const fresh = createDefaultSession();
     try {
-      const raw = localStorage.getItem(storageKey);
+      const raw = localStorage.getItem(key);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) return [initialSession, ...parsed];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const nonEmpty = parsed.filter((s: ChatSession) => Array.isArray(s.messages) && s.messages.length > 0);
+          return nonEmpty.length > 0 ? [fresh, ...nonEmpty] : [fresh];
+        }
       }
     } catch {}
-    return [initialSession];
-  });
+    return [fresh];
+  };
 
-  const [activeSessionId, setActiveSessionId] = useState<string>(initialSession.id);
+  const [sessions, setSessions] = useState<ChatSession[]>(() => loadSessionsForKey(storageKey));
+  const [activeSessionId, setActiveSessionId] = useState<string>(() => sessions[0]?.id || createDefaultSession().id);
+  const loadedKeyRef = useRef<string>(storageKey);
   const [inputVal, setInputVal] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [thinkingStages, setThinkingStages] = useState<string[]>(['Juri is thinking...']);
@@ -395,9 +400,22 @@ export const CommissionJuriAssistant: React.FC<CommissionJuriAssistantProps> = (
 
   const chatEndRef = useRef<HTMLDivElement>(null);
 
+  // Strictly reload isolated chat history when switching staff accounts
   useEffect(() => {
+    if (loadedKeyRef.current !== storageKey) {
+      loadedKeyRef.current = storageKey;
+      const nextSessions = loadSessionsForKey(storageKey);
+      setSessions(nextSessions);
+      setActiveSessionId(nextSessions[0].id);
+      setInputVal('');
+    }
+  }, [storageKey]);
+
+  useEffect(() => {
+    if (loadedKeyRef.current !== storageKey) return;
     try {
-      localStorage.setItem(storageKey, JSON.stringify(sessions));
+      const toPersist = sessions.filter((s) => Array.isArray(s.messages) && s.messages.length > 0);
+      localStorage.setItem(storageKey, JSON.stringify(toPersist));
     } catch {}
   }, [sessions, storageKey]);
 
@@ -421,7 +439,7 @@ export const CommissionJuriAssistant: React.FC<CommissionJuriAssistantProps> = (
     };
   }, [isOpen]);
 
-  const activeSession = sessions.find((s) => s.id === activeSessionId) || sessions[0] || initialSession;
+  const activeSession = sessions.find((s) => s.id === activeSessionId) || sessions[0] || createDefaultSession();
   const activeMessages = activeSession.messages || [];
   const historySessions = sessions.filter((s) => s.messages && s.messages.some((m) => m.sender === 'user'));
 

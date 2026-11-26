@@ -40,6 +40,7 @@ export const TeamRolesPage: React.FC<TeamRolesPageProps> = ({ token, currentStaf
   // Assign New Staff Form
   const [newName, setNewName] = useState('');
   const [newEmail, setNewEmail] = useState('');
+  const [newPhone, setNewPhone] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [newDept, setNewDept] = useState('Complaints & Investigations');
   const [selectedRoleName, setSelectedRoleName] = useState('State Counsel');
@@ -106,6 +107,7 @@ export const TeamRolesPage: React.FC<TeamRolesPageProps> = ({ token, currentStaf
       const created = await assignCommissionStaffApi(token, {
         name: newName.trim(),
         email: newEmail.trim().toLowerCase(),
+        phone: newPhone.trim(),
         password: newPassword.trim(),
         role: selectedRoleName,
         department: newDept.trim() || 'Complaints & Investigations',
@@ -115,6 +117,7 @@ export const TeamRolesPage: React.FC<TeamRolesPageProps> = ({ token, currentStaf
       setStaffList((prev) => [...prev, created]);
       setNewName('');
       setNewEmail('');
+      setNewPhone('');
       setNewPassword('');
       onNotify(`Assigned account for ${created.name} (${created.role}).`);
     } catch (err: any) {
@@ -293,6 +296,16 @@ export const TeamRolesPage: React.FC<TeamRolesPageProps> = ({ token, currentStaf
                 />
               </div>
               <div>
+                <label className="form-label">Phone Number (SMS Alerts)</label>
+                <input
+                  type="tel"
+                  className="form-input"
+                  placeholder="+254712345678"
+                  value={newPhone}
+                  onChange={(e) => setNewPhone(e.target.value)}
+                />
+              </div>
+              <div>
                 <label className="form-label">Initial Password (min 8 chars) *</label>
                 <input
                   type="password"
@@ -413,7 +426,9 @@ export const TeamRolesPage: React.FC<TeamRolesPageProps> = ({ token, currentStaf
                       </span>
                     </div>
                     <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                      {member.email} • {member.department}
+                      {member.email}
+                      {member.phone ? ` • ${member.phone}` : ''}
+                      {` • ${member.department}`}
                     </div>
                     <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap', marginTop: '6px' }}>
                       {(member.permissions || []).map((p) => (

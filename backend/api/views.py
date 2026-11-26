@@ -30,6 +30,13 @@ from .database import (
 )
 from .lsk_service import search_lsk_advocates_live
 from .seed_data import CASE_STAGES, INITIAL_CITIZEN_PROFILE
+from services.notification_dispatcher import (
+    dispatch_case_updated_notifications,
+    dispatch_complaint_filed_notifications,
+    dispatch_staff_welcome_notification,
+    dispatch_test_notifications_sync,
+    get_notification_channels_status,
+)
 
 STAGE_LABELS = [st['label'] for st in CASE_STAGES]
 
@@ -247,6 +254,11 @@ def complaints_collection_view(request):
                 )
                 break
 
+        # Dispatch real Email (via email-api) and SMS (via TalkSasa) notifications
+        dispatch_result = dispatch_complaint_filed_notifications(new_case, profile=profile)
+        if dispatch_result.get('channelsDispatched'):
+            channels = dispatch_result['channelsDispatched']
+
         notif = {
             'id': f'notif-{int(time.time() * 1000)}',
             'title': f'Complaint Filed & Digitized: {case_id}',
@@ -259,8 +271,22 @@ def complaints_collection_view(request):
             'read': False,
             'caseId': case_id,
             'channelsDispatched': channels,
+            'deliveryReport': dispatch_result.get('deliveryReport', {}),
         }
         db.notifications.insert_one(notif)
+
+        # Create isolated Commission staff notification for the assigned counsel (or root admin if unassigned)
+        assigned_staff_id = _find_staff_id_by_name(new_case.get('assignedCounsel', '')) or 'staff-root-admin'
+        _create_staff_notification(
+            recipient_id=assigned_staff_id,
+            title=f'New Complaint Assigned ({case_id})',
+            message=(
+                f'{complainant_name} filed a {urgency} priority complaint against {advocate_name} '
+                f'({category} • {format_kes(claimed)}).'
+            ),
+            notif_type='warning' if urgency == 'Critical' else 'info',
+            case_id=case_id,
+        )
 
         _record_audit(
             actor=complainant_name,
@@ -365,21 +391,45 @@ def complaint_detail_view(request, case_id: str):
         db.complaints.update_one({'id': case_id}, {'$set': updates})
         updated_doc = strip_mongo_id(db.complaints.find_one({'id': case_id}))
 
+        notif_title = (
+            f'Commission Action on {case_id}: {updated_doc["status"]}'
+            if portal == 'commission'
+            else f'Case Progress & Audit Update ({case_id})'
+        )
+        notif_message = notify_reason or f'Case {case_id} updated by {actor}.'
+        dispatch_result = dispatch_case_updated_notifications(
+            updated_doc,
+            title=notif_title,
+            message=notif_message,
+            actor=actor,
+            profile=profile,
+        )
+        dispatched_channels = dispatch_result.get('channelsDispatched') or channels
+
         notif = {
             'id': f'notif-upd-{int(time.time() * 1000)}',
-            'title': (
-                f'Commission Action on {case_id}: {updated_doc["status"]}'
-                if portal == 'commission'
-                else f'Case Progress & Audit Update ({case_id})'
-            ),
-            'message': notify_reason or f'Case {case_id} updated by {actor}.',
+            'title': notif_title,
+            'message': notif_message,
             'time': now,
             'type': 'success' if int(updated_doc.get('stageIndex', 0)) == 4 else 'info',
             'read': False,
             'caseId': case_id,
-            'channelsDispatched': channels,
+            'channelsDispatched': dispatched_channels,
+            'deliveryReport': dispatch_result.get('deliveryReport', {}),
         }
         db.notifications.insert_one(notif)
+
+        # Notify the specifically assigned Commission staff member (isolated to their account)
+        assigned_staff_id = _find_staff_id_by_name(updated_doc.get('assignedCounsel', ''))
+        actor_staff_id = (comm_user or {}).get('id') or ''
+        if assigned_staff_id and assigned_staff_id != actor_staff_id:
+            _create_staff_notification(
+                recipient_id=assigned_staff_id,
+                title=f'Case Updated ({case_id}): {updated_doc["status"]}',
+                message=notif_message,
+                notif_type='success' if int(updated_doc.get('stageIndex', 0)) == 4 else 'info',
+                case_id=case_id,
+            )
 
         _record_audit(
             actor=actor,
@@ -610,6 +660,12 @@ def notifications_clear_view(request):
     return JsonResponse({'ok': True})
 
 
+def notifications_status_view(request):
+    if request.method != 'GET':
+        return JsonResponse({'error': 'Method not allowed'}, status=405)
+    return JsonResponse({'channels': get_notification_channels_status()})
+
+
 @csrf_exempt
 def notifications_test_view(request):
     if request.method != 'POST':
@@ -617,30 +673,45 @@ def notifications_test_view(request):
     db = get_db()
     body = _json_body(request)
     settings_obj = body.get('settings') or {}
-    channels_map = settings_obj.get('channels') or {'in_app': True}
-    active = [('In-App' if k == 'in_app' else k.upper()) for k, v in channels_map.items() if v]
+    profile = strip_mongo_id(db.profiles.find_one({'user_id': 'dejury_portal_guest'})) or INITIAL_CITIZEN_PROFILE
 
     top_case = strip_mongo_id(next(iter(db.complaints.find({}).sort('submittedAt', -1)), None))
     cid = (top_case or {}).get('id', 'General Alert')
     st_idx = int((top_case or {}).get('stageIndex', 0)) + 1
     st_label = (top_case or {}).get('status', 'Active Registry')
 
+    dispatch_res = dispatch_test_notifications_sync(
+        settings_obj=settings_obj,
+        profile=profile,
+        case_id=cid,
+        stage_num=st_idx,
+        status_label=st_label,
+    )
+    active = dispatch_res.get('channelsDispatched') or ['In-App']
+    delivery_report = dispatch_res.get('deliveryReport') or {}
+    target_phone = dispatch_res.get('targetPhone') or 'registered phone'
+    target_email = dispatch_res.get('targetEmail') or 'registered email'
+
     notif = {
         'id': f'notif-test-{int(time.time() * 1000)}',
         'title': f'Multi-Channel Progress Alert ({cid})',
         'message': (
             f"[{settings_obj.get('language', 'English')}] Case {cid} is at Stage {st_idx}/5 "
-            f"({st_label}). Dispatched to {settings_obj.get('phone_number') or 'registered phone'} "
-            f"& {settings_obj.get('custom_email') or 'registered email'}."
+            f"({st_label}). Dispatched via {', '.join(active)} "
+            f"({target_phone} / {target_email})."
         ),
         'time': _now_iso(),
         'type': 'success',
         'read': False,
         'caseId': cid,
         'channelsDispatched': active,
+        'deliveryReport': delivery_report,
     }
     db.notifications.insert_one(notif)
-    return JsonResponse({'notification': strip_mongo_id(notif)}, status=201)
+    return JsonResponse(
+        {'notification': strip_mongo_id(notif), 'deliveryReport': delivery_report},
+        status=201,
+    )
 
 
 @csrf_exempt
@@ -663,6 +734,41 @@ def citizen_profile_view(request):
 EMAIL_REGEX = re.compile(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$')
 
 
+def _create_staff_notification(
+    recipient_id: str,
+    title: str,
+    message: str,
+    notif_type: str = 'info',
+    case_id: str = '',
+) -> dict:
+    """Create a notification strictly scoped to a single Commission staff member."""
+    comm_db = get_commission_db()
+    doc = {
+        'id': f'snotif-{int(time.time() * 1000)}-{uuid.uuid4().hex[:5]}',
+        'recipientId': recipient_id,
+        'title': title,
+        'message': message,
+        'time': _now_iso(),
+        'type': notif_type,
+        'read': False,
+        'caseId': case_id,
+    }
+    comm_db.staff_notifications.insert_one(doc)
+    return strip_mongo_id(doc)
+
+
+def _find_staff_id_by_name(name_hint: str) -> str:
+    hint = (name_hint or '').strip().lower()
+    if not hint:
+        return ''
+    comm_db = get_commission_db()
+    for s in comm_db.staff.find({}):
+        sname = (s.get('name') or '').strip().lower()
+        if sname and (sname == hint or sname in hint or hint in sname):
+            return s.get('id', '')
+    return ''
+
+
 def _sanitize_staff(staff: dict) -> dict:
     is_main = bool(staff.get('is_main_admin')) or staff.get('id') == 'staff-root-admin'
     perms = staff.get('permissions')
@@ -672,6 +778,7 @@ def _sanitize_staff(staff: dict) -> dict:
         'id': staff.get('id', ''),
         'email': staff.get('email', ''),
         'name': staff.get('name', ''),
+        'phone': staff.get('phone', ''),
         'role': staff.get('role', 'State Counsel'),
         'department': staff.get('department', 'Complaints & Investigations'),
         'access_level': staff.get('access_level', 'full' if is_main else 'standard'),
@@ -883,6 +990,7 @@ def commission_staff_collection_view(request):
         body = _json_body(request)
         name = (body.get('name') or '').strip()
         email = (body.get('email') or '').strip().lower()
+        phone = (body.get('phone') or '').strip()
         password = (body.get('password') or '').strip()
         role_name = (body.get('role') or 'State Counsel').strip()
         department = (body.get('department') or 'Complaints & Investigations').strip()
@@ -916,6 +1024,7 @@ def commission_staff_collection_view(request):
             'id': f'staff-{uuid.uuid4().hex[:8]}',
             'email': email,
             'name': name,
+            'phone': phone,
             'role': role_name,
             'department': department,
             'access_level': access_level,
@@ -928,6 +1037,15 @@ def commission_staff_collection_view(request):
         }
         comm_db.staff.insert_one(staff_doc)
         public_staff = _sanitize_staff(staff_doc)
+
+        # Notify newly assigned staff member via Email API + TalkSasa SMS + personal in-app notification
+        dispatch_staff_welcome_notification(public_staff)
+        _create_staff_notification(
+            recipient_id=public_staff['id'],
+            title=f'Welcome to ACC Commission Portal ({role_name})',
+            message=f"Your account has been assigned the '{role_name}' role in {department} by {admin['name']}.",
+            notif_type='success',
+        )
 
         _record_audit(
             actor=admin['name'],
@@ -957,6 +1075,8 @@ def commission_staff_detail_view(request, staff_id: str):
         updates = {}
         if 'name' in body and (body.get('name') or '').strip():
             updates['name'] = body['name'].strip()
+        if 'phone' in body:
+            updates['phone'] = (body.get('phone') or '').strip()
         if 'department' in body and (body.get('department') or '').strip():
             updates['department'] = body['department'].strip()
         if not is_root:
@@ -973,6 +1093,13 @@ def commission_staff_detail_view(request, staff_id: str):
         if updates:
             comm_db.staff.update_one({'id': staff_id}, {'$set': updates})
         updated = _sanitize_staff(strip_mongo_id(comm_db.staff.find_one({'id': staff_id})))
+        if 'role' in updates or 'permissions' in updates or 'status' in updates:
+            _create_staff_notification(
+                recipient_id=staff_id,
+                title='Your Commission Role / Access Was Updated',
+                message=f"Updated by {admin['name']}: Role is now '{updated['role']}' ({updated['status']}).",
+                notif_type='info',
+            )
         _record_audit(
             actor=admin['name'],
             portal='commission',
@@ -994,6 +1121,85 @@ def commission_staff_detail_view(request, staff_id: str):
         return JsonResponse({'deleted': True})
 
     return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+
+# ==============================================================================
+# 6B. PER-STAFF ISOLATED COMMISSION NOTIFICATIONS
+# ==============================================================================
+@csrf_exempt
+def commission_notifications_collection_view(request):
+    user = extract_bearer_user(request)
+    if not user:
+        return JsonResponse({'error': 'Unauthorized'}, status=401)
+    staff_id = user.get('id') or ''
+    comm_db = get_commission_db()
+
+    if request.method == 'GET':
+        items = [
+            strip_mongo_id(n)
+            for n in comm_db.staff_notifications.find({'recipientId': staff_id}).sort('time', -1)
+        ]
+        return JsonResponse({'notifications': items})
+
+    return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+
+@csrf_exempt
+def commission_notification_detail_view(request, notif_id: str):
+    user = extract_bearer_user(request)
+    if not user:
+        return JsonResponse({'error': 'Unauthorized'}, status=401)
+    staff_id = user.get('id') or ''
+    comm_db = get_commission_db()
+    existing = strip_mongo_id(
+        comm_db.staff_notifications.find_one({'id': notif_id, 'recipientId': staff_id})
+    )
+    if not existing:
+        return JsonResponse({'error': 'Notification not found'}, status=404)
+
+    if request.method == 'PATCH':
+        body = _json_body(request)
+        new_read = body.get('read', not existing.get('read', False))
+        comm_db.staff_notifications.update_one(
+            {'id': notif_id, 'recipientId': staff_id},
+            {'$set': {'read': bool(new_read)}},
+        )
+        updated = strip_mongo_id(
+            comm_db.staff_notifications.find_one({'id': notif_id, 'recipientId': staff_id})
+        )
+        return JsonResponse({'notification': updated})
+
+    if request.method == 'DELETE':
+        comm_db.staff_notifications.delete_one({'id': notif_id, 'recipientId': staff_id})
+        return JsonResponse({'deleted': True})
+
+    return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+
+@csrf_exempt
+def commission_notifications_mark_all_read_view(request):
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Method not allowed'}, status=405)
+    user = extract_bearer_user(request)
+    if not user:
+        return JsonResponse({'error': 'Unauthorized'}, status=401)
+    staff_id = user.get('id') or ''
+    comm_db = get_commission_db()
+    comm_db.staff_notifications.update_many({'recipientId': staff_id}, {'$set': {'read': True}})
+    return JsonResponse({'ok': True})
+
+
+@csrf_exempt
+def commission_notifications_clear_view(request):
+    if request.method != 'DELETE':
+        return JsonResponse({'error': 'Method not allowed'}, status=405)
+    user = extract_bearer_user(request)
+    if not user:
+        return JsonResponse({'error': 'Unauthorized'}, status=401)
+    staff_id = user.get('id') or ''
+    comm_db = get_commission_db()
+    comm_db.staff_notifications.delete_many({'recipientId': staff_id})
+    return JsonResponse({'ok': True})
 
 
 def commission_analytics_view(request):

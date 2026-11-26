@@ -281,16 +281,18 @@ def _initialize_clean_store(db, comm_db):
         for role_doc in DEFAULT_COMMISSION_ROLES:
             comm_db.roles.insert_one(copy.deepcopy(role_doc))
 
-    # Bootstrap / sync Root Commission Admin strictly from .env (COMMISSION_ADMIN_EMAIL / PASSWORD / NAME)
+    # Bootstrap / sync Root Commission Admin strictly from .env (COMMISSION_ADMIN_EMAIL / PASSWORD / NAME / PHONE)
     admin_email = (os.getenv('COMMISSION_ADMIN_EMAIL') or '').strip().lower()
     admin_password = (os.getenv('COMMISSION_ADMIN_PASSWORD') or '').strip()
     admin_name = (os.getenv('COMMISSION_ADMIN_NAME') or 'ACC Commission Administrator').strip()
+    admin_phone = (os.getenv('COMMISSION_ADMIN_PHONE') or os.getenv('ACC_SUPPORT_PHONE') or '').strip()
 
     if admin_email and admin_password:
         root_doc = {
             'id': 'staff-root-admin',
             'email': admin_email,
             'name': admin_name,
+            'phone': admin_phone,
             'role': 'Commission Administrator',
             'department': 'Office of the Secretary / Administration',
             'access_level': 'full',
