@@ -6,6 +6,7 @@ import { formatDateTime, getTimeBasedGreeting } from '../utils/triageEngine';
 interface DashboardPageProps {
   user: CitizenProfile;
   complaints: ComplaintCase[];
+  draftsCount: number;
   onNavigateTab: (tab: NavTab) => void;
   onOpenCaseDetail: (complaint: ComplaintCase, editMode?: boolean) => void;
   onOpenVoiceAgent: () => void;
@@ -33,6 +34,7 @@ const getShortStageBadge = (stageIndex: number): string => {
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({
   complaints,
+  draftsCount,
   onNavigateTab,
   onOpenCaseDetail
 }) => {
@@ -218,19 +220,21 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <h3 className="acc-submissions-heading" style={{ borderBottom: 'none', paddingBottom: 0 }}>
                 Complaints In Progress ({activeCount})
               </h3>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('cases')}
-                style={{
-                  background: 'transparent',
-                  color: 'var(--acc-accent)',
-                  fontSize: '0.8rem',
-                  fontWeight: 700,
-                  cursor: 'pointer'
-                }}
-              >
-                View All & Drafts →
-              </button>
+              {draftsCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('cases')}
+                  style={{
+                    background: 'transparent',
+                    color: 'var(--acc-accent)',
+                    fontSize: '0.8rem',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  View All & Drafts ({draftsCount}) →
+                </button>
+              )}
             </div>
 
             <input
@@ -266,7 +270,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           className="action-btn-secondary"
                           onClick={() => onNavigateTab('cases')}
                         >
-                          <span>View My Complaints & Drafts</span>
+                          <span>View My Complaints</span>
                         </button>
                       </div>
                     </div>

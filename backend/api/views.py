@@ -9,9 +9,13 @@ from django.views.decorators.csrf import csrf_exempt
 
 from .agent_service import (
     format_kes,
+    get_active_model,
     get_elevenlabs_voice_session,
+    has_llm_api_key,
+    list_available_models,
     process_juri_chat_query,
     run_juri_triage,
+    set_active_model,
 )
 from .auth_utils import create_commission_jwt, extract_bearer_user, hash_password, verify_password
 from .database import get_commission_db, get_db, get_storage_mode, strip_mongo_id
@@ -736,7 +740,6 @@ def commission_analytics_view(request):
             'repeatOffendersCount': repeat_offenders,
         },
         'stageDistribution': stage_distribution,
-        'gazetteBenchmarks': ACC_GAZETTE_BENCHMARKS,
         'auditLogs': audits,
     })
 
@@ -752,6 +755,7 @@ def agent_chat_view(request):
     body = _json_body(request)
     query = body.get('query') or ''
     portal = body.get('portal') or 'citizen'
+    requested_model = body.get('model') or None
 
     db = get_db()
     complaints = [strip_mongo_id(c) for c in db.complaints.find({}).sort('submittedAt', -1)]
@@ -764,8 +768,34 @@ def agent_chat_view(request):
         user=user,
         complaints=complaints,
         advocates=advocates,
+        requested_model=requested_model,
     )
     return JsonResponse(response)
+
+
+def agent_models_view(request):
+    if request.method != 'GET':
+        return JsonResponse({'error': 'Method not allowed'}, status=405)
+    return JsonResponse({
+        'active_model': get_active_model(),
+        'available_models': list_available_models(),
+        'llm_configured': has_llm_api_key(),
+    })
+
+
+@csrf_exempt
+def agent_select_model_view(request):
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Method not allowed'}, status=405)
+    body = _json_body(request)
+    model_id = (body.get('model') or '').strip()
+    if not model_id:
+        return JsonResponse({'error': 'Model ID is required.'}, status=400)
+    try:
+        updated = set_active_model(model_id)
+        return JsonResponse({'success': True, **updated})
+    except ValueError as exc:
+        return JsonResponse({'error': str(exc)}, status=400)
 
 
 @csrf_exempt

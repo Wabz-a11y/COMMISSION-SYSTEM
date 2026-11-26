@@ -20,6 +20,8 @@ urlpatterns = [
     path('commission/auth/me', views.commission_me_view),
     path('commission/analytics', views.commission_analytics_view),
     path('agent/chat', views.agent_chat_view),
+    path('agent/models', views.agent_models_view),
+    path('agent/models/select', views.agent_select_model_view),
     path('agent/triage', views.agent_triage_view),
     path('agent/voice-session', views.agent_voice_session_view),
 ]

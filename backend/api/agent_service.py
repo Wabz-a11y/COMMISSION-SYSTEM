@@ -1,9 +1,116 @@
 import json
 import os
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 import httpx
 from .seed_data import CASE_STAGES, STATUTORY_MANDATE
+
+_DEFAULT_PRIMARY_MODEL = (
+    os.getenv('GEMINI_MODEL')
+    or 'gemini-3.5-flash-lite'
+).strip()
+
+_RAW_FALLBACKS = (
+    os.getenv('GEMINI_FALLBACK_MODELS')
+    or 'gemini-3.8-flash,gemini-3.6-flash,gemini-flash-latest,gemini-2.5-flash,gemini-2.5-flash-lite'
+)
+
+
+def _build_initial_model_pool() -> List[str]:
+    pool: List[str] = []
+    for m in [_DEFAULT_PRIMARY_MODEL, *_RAW_FALLBACKS.split(','), 'gemini-2.5-flash', 'gemini-flash-latest']:
+        cleaned = (m or '').strip()
+        if cleaned and cleaned not in pool:
+            pool.append(cleaned)
+    return pool
+
+
+MODEL_POOL: List[str] = _build_initial_model_pool()
+_ACTIVE_MODEL: str = MODEL_POOL[0]
+
+_MODEL_LABELS: Dict[str, str] = {
+    'gemini-3.5-flash-lite': 'Gemini 3.5 Flash Lite (Fastest)',
+    'gemini-3.8-flash': 'Gemini 3.8 Flash (Balanced)',
+    'gemini-3.6-flash': 'Gemini 3.6 Flash',
+    'gemini-flash-latest': 'Gemini Flash Latest (Auto)',
+    'gemini-2.5-flash': 'Gemini 2.5 Flash',
+    'gemini-2.5-flash-lite': 'Gemini 2.5 Flash Lite',
+    'gemini-2.5-pro': 'Gemini 2.5 Pro (Deep Reasoning)',
+}
+
+_SWAHILI_MARKERS = {
+    'habari', 'jambo', 'mambo', 'sasa', 'niaje', 'hujambo', 'sijambo', 'shikamoo',
+    'asante', 'tafadhali', 'nataka', 'naomba', 'malalamiko', 'lalamiko', 'wakili',
+    'mawakili', 'kesi', 'hali', 'maendeleo', 'hatua', 'kusajili', 'kuwasilisha',
+    'wasilisha', 'ushahidi', 'nyaraka', 'pesa', 'fedha', 'fomu', 'msaada', 'vipi',
+    'nini', 'je', 'kuhusu', 'yangu', 'zangu', 'orodha', 'onyesha', 'hakiki', 'tume',
+    'sheria', 'notisi', 'muhtasari', 'sajili', 'ninawezaje', 'niko', 'wapi', 'kwa',
+    'ya', 'na', 'ni', 'za', 'hii', 'hiyo', 'gani', 'ndio', 'hapana', 'karibu',
+}
+
+_ENGLISH_MARKERS = {
+    'hello', 'hi', 'hey', 'how', 'what', 'where', 'check', 'status', 'progress',
+    'complaint', 'complaints', 'advocate', 'lawyer', 'verify', 'submit', 'file',
+    'list', 'show', 'draft', 'notice', 'brief', 'summary', 'summarize', 'help',
+    'documents', 'evidence', 'my', 'all', 'the', 'case', 'cases',
+}
+
+
+def _detect_kiswahili(query: str, user: Optional[Dict[str, Any]] = None) -> bool:
+    tokens = set(re.findall(r'[a-zA-Z]+', (query or '').lower()))
+    sw_hits = len(tokens & _SWAHILI_MARKERS)
+    en_hits = len(tokens & _ENGLISH_MARKERS)
+    if sw_hits > 0 and sw_hits >= en_hits:
+        return True
+    if en_hits > 0 and sw_hits == 0:
+        return False
+    # If neutral (e.g. only a case ID), fall back to user's saved language preference
+    pref_lang = ((user or {}).get('notification_settings') or {}).get('language', '')
+    return pref_lang == 'Kiswahili'
+
+
+def get_active_model() -> str:
+    return _ACTIVE_MODEL
+
+
+def has_llm_api_key() -> bool:
+    return bool((os.getenv('GEMINI_API_KEY') or '').strip())
+
+
+def list_available_models() -> List[Dict[str, Any]]:
+    return [
+        {
+            'id': m,
+            'label': _MODEL_LABELS.get(m, m),
+            'is_active': m == _ACTIVE_MODEL,
+            'priority': idx + 1,
+        }
+        for idx, m in enumerate(MODEL_POOL)
+    ]
+
+
+def set_active_model(model_id: str) -> Dict[str, Any]:
+    """Switch the default active Gemini model at runtime (adds custom model ID if needed)."""
+    global _ACTIVE_MODEL
+    cleaned = (model_id or '').strip()
+    if not cleaned:
+        raise ValueError('Model ID cannot be empty.')
+    if cleaned not in MODEL_POOL:
+        MODEL_POOL.insert(0, cleaned)
+    _ACTIVE_MODEL = cleaned
+    return {
+        'active_model': _ACTIVE_MODEL,
+        'available_models': list_available_models(),
+    }
+
+
+def _get_candidate_models(requested_model: Optional[str] = None) -> List[str]:
+    ordered: List[str] = []
+    for m in [requested_model, _ACTIVE_MODEL, *MODEL_POOL]:
+        cleaned = (m or '').strip()
+        if cleaned and cleaned not in ordered:
+            ordered.append(cleaned)
+    return ordered
 
 
 def format_kes(amount: float) -> str:
@@ -14,6 +121,7 @@ def _dynamic_suggestions(
     portal: str,
     complaints: List[Dict[str, Any]],
     advocates: List[Dict[str, Any]],
+    is_sw: bool = False,
 ) -> List[str]:
     suggestions: List[str] = []
     if complaints:
@@ -21,28 +129,54 @@ def _dynamic_suggestions(
         cid = top_case.get('id', '')
         if cid:
             if portal == 'commission':
-                suggestions.append(f'Draft Show Cause notice for {cid}')
-                suggestions.append(f'Generate State Counsel brief for {cid}')
+                suggestions.append(
+                    f'Andaa notisi ya siku 21 kwa kesi {cid}' if is_sw else f'Draft Show Cause notice for {cid}'
+                )
+                suggestions.append(
+                    f'Tengeneza muhtasari wa kesi {cid}' if is_sw else f'Generate State Counsel brief for {cid}'
+                )
             else:
-                suggestions.append(f'Check progress of {cid}')
-                suggestions.append(f'Summarize case {cid}')
+                suggestions.append(
+                    f'Angalia maendeleo ya kesi {cid}' if is_sw else f'Check progress of {cid}'
+                )
+                suggestions.append(
+                    f'Muhtasari wa kesi {cid}' if is_sw else f'Summarize case {cid}'
+                )
     if advocates:
         top_adv = advocates[0]
         if top_adv.get('name'):
-            suggestions.append(f"Verify {top_adv['name']} LSK status")
+            suggestions.append(
+                f"Hakiki hali ya LSK ya {top_adv['name']}" if is_sw else f"Verify {top_adv['name']} LSK status"
+            )
 
     if not suggestions:
         if portal == 'commission':
-            return [
-                'Summarize Commission docket status',
-                'Check LSK advocate registry',
-                'How does Section 53(1) ADR routing work?',
+            return (
+                [
+                    'Onyesha muhtasari wa kesi zote za Tume',
+                    'Angalia sajili ya mawakili (LSK)',
+                    'Usuluhishi wa mapema (ADR) unafanyaje kazi?',
+                ]
+                if is_sw
+                else [
+                    'Summarize Commission docket status',
+                    'Check LSK advocate registry',
+                    'How does Section 53(1) ADR routing work?',
+                ]
+            )
+        return (
+            [
+                'Ninawezaje kuwasilisha malalamiko dhidi ya wakili?',
+                'Ni nyaraka gani za ushahidi ninazohitaji?',
+                'Onyesha malalamiko yangu yaliyowasilishwa',
             ]
-        return [
-            'How do I file a complaint against an advocate?',
-            'What documents do I need to submit?',
-            'Check my submitted complaints',
-        ]
+            if is_sw
+            else [
+                'How do I file a complaint against an advocate?',
+                'What documents do I need to submit?',
+                'Check my submitted complaints',
+            ]
+        )
     return suggestions[:3]
 
 
@@ -51,10 +185,13 @@ def _call_gemini_grounded(
     portal: str,
     complaints: List[Dict[str, Any]],
     advocates: List[Dict[str, Any]],
-) -> Optional[str]:
-    api_key = os.getenv('GEMINI_API_KEY', '').strip()
+    requested_model: Optional[str] = None,
+    is_sw: bool = False,
+) -> Tuple[Optional[str], str, List[str]]:
+    api_key = (os.getenv('GEMINI_API_KEY') or '').strip()
+    candidates = _get_candidate_models(requested_model)
     if not api_key:
-        return None
+        return None, candidates[0], []
 
     live_cases_summary = [
         {
@@ -91,42 +228,56 @@ def _call_gemini_grounded(
         else 'You are Juri, the official AI Legal Registry Assistant for the Advocates Complaints Commission (ACC) of Kenya (Dejury Portal).'
     )
 
+    lang_rule = (
+        'Respond strictly in clear, natural, respectful Kiswahili (the user is communicating in Kiswahili).'
+        if is_sw
+        else 'Match the exact language of the user. If the user writes in Kiswahili, reply completely in natural Kiswahili; if in English, reply in English.'
+    )
+
     system_prompt = (
         f'{role_desc}\n'
         f'Statutory framework: {STATUTORY_MANDATE}.\n'
         'STRICT RULES:\n'
-        '1. Use ONLY the live database records provided below. NEVER invent or fabricate case IDs, advocate names, or KES figures.\n'
-        '2. If the database currently has 0 complaints or 0 advocates, state that honestly and guide the user on what to do next.\n'
-        '3. Keep replies concise, helpful, and formatted in clean Markdown.\n\n'
+        f'1. LANGUAGE: {lang_rule}\n'
+        '2. Use ONLY the live database records provided below. NEVER invent or fabricate case IDs, advocate names, or KES figures.\n'
+        '3. If the database currently has 0 complaints or 0 advocates, state that honestly and guide the user on what to do next.\n'
+        '4. Keep replies concise, helpful, and formatted in clean Markdown.\n\n'
         f'LIVE_COMPLAINTS ({len(complaints)} total): {json.dumps(live_cases_summary)}\n'
         f'LIVE_ADVOCATES ({len(advocates)} total): {json.dumps(live_advocates_summary)}\n'
     )
 
-    try:
-        url = (
-            'https://generativelanguage.googleapis.com/v1beta/models/'
-            f'gemini-2.0-flash:generateContent?key={api_key}'
-        )
-        resp = httpx.post(
-            url,
-            json={
-                'system_instruction': {'parts': [{'text': system_prompt}]},
-                'contents': [{'role': 'user', 'parts': [{'text': query}]}],
-                'generationConfig': {'temperature': 0.3, 'maxOutputTokens': 700},
-            },
-            timeout=12.0,
-        )
-        if resp.status_code == 200:
-            data = resp.json()
-            candidates = data.get('candidates') or []
-            if candidates:
-                parts = candidates[0].get('content', {}).get('parts', [])
-                text = ''.join(p.get('text', '') for p in parts).strip()
-                if text:
-                    return text
-    except Exception as exc:
-        print(f'[ACC-Backend] Gemini live chat fallback ({exc})')
-    return None
+    failed_models: List[str] = []
+    for model_id in candidates:
+        try:
+            url = (
+                'https://generativelanguage.googleapis.com/v1beta/models/'
+                f'{model_id}:generateContent?key={api_key}'
+            )
+            resp = httpx.post(
+                url,
+                json={
+                    'system_instruction': {'parts': [{'text': system_prompt}]},
+                    'contents': [{'role': 'user', 'parts': [{'text': query}]}],
+                    'generationConfig': {'temperature': 0.3, 'maxOutputTokens': 700},
+                },
+                timeout=14.0,
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                candidates_out = data.get('candidates') or []
+                if candidates_out:
+                    parts = candidates_out[0].get('content', {}).get('parts', [])
+                    text = ''.join(p.get('text', '') for p in parts).strip()
+                    if text:
+                        return text, model_id, failed_models
+            print(f'[JURI MODEL SWITCH] {model_id} returned HTTP {resp.status_code}; trying next fallback model.')
+            failed_models.append(model_id)
+        except Exception as exc:
+            print(f'[JURI MODEL SWITCH] {model_id} failed ({exc}); trying next fallback model.')
+            failed_models.append(model_id)
+            continue
+
+    return None, candidates[0], failed_models
 
 
 def run_juri_triage(
@@ -231,38 +382,63 @@ def process_juri_chat_query(
     user: Dict[str, Any],
     complaints: List[Dict[str, Any]],
     advocates: List[Dict[str, Any]],
+    requested_model: Optional[str] = None,
 ) -> Dict[str, Any]:
     q = (query or '').strip()
     q_lower = q.lower()
+    is_sw = _detect_kiswahili(q, user)
     tools_used: List[Dict[str, Any]] = []
-    dyn_suggestions = _dynamic_suggestions(portal, complaints, advocates)
+    dyn_suggestions = _dynamic_suggestions(portal, complaints, advocates, is_sw=is_sw)
 
-    # 1. Conversational Greetings — respond naturally instead of dumping a full docket table
+    # 1. Conversational Greetings (English & Kiswahili)
     clean_greeting = re.sub(r'[^a-z\s]', '', q_lower).strip()
     greeting_phrases = {
-        'hi', 'hello', 'hey', 'hii', 'helo', 'jambo', 'habari', 'sasa', 'niaje',
+        'hi', 'hello', 'hey', 'hii', 'helo', 'jambo', 'habari', 'habari yako', 'habari za asubuhi',
+        'habari za mchana', 'habari za jioni', 'mambo', 'sasa', 'niaje', 'hujambo', 'shikamoo',
         'good morning', 'good afternoon', 'good evening', 'greetings',
     }
-    if clean_greeting in greeting_phrases or (len(clean_greeting.split()) <= 2 and any(clean_greeting.startswith(g) for g in ('hi ', 'hello ', 'hey '))):
-        if portal == 'commission':
-            intro = (
-                f"Hello! I am **Juri**, your ACC State Counsel Copilot. "
-                f"There are currently **{len(complaints)} complaint(s)** in the live docket and **{len(advocates)} advocate(s)** in the registry.\n\n"
-                "How can I assist you? I can summarize active cases, draft 21-day Section 53(1) Show Cause notices, or check advocate records."
-            )
+    if clean_greeting in greeting_phrases or (
+        len(clean_greeting.split()) <= 2
+        and any(clean_greeting.startswith(g) for g in ('hi ', 'hello ', 'hey ', 'habari ', 'jambo ', 'mambo '))
+    ):
+        if is_sw:
+            if portal == 'commission':
+                intro = (
+                    f"Habari! Mimi ni **Juri**, msaidizi wako wa kisheria katika Tume ya Malalamiko ya Mawakili (ACC). "
+                    f"Kwa sasa kuna **kesi {len(complaints)}** na **mawakili {len(advocates)}** katika sajili ya mfumo.\n\n"
+                    "Ninawezaje kukusaidia leo? Ninaweza kutoa muhtasari wa kesi, kuandaa notisi ya siku 21 chini ya Kifungu cha 53(1), au kuhakiki rekodi za mawakili."
+                )
+            else:
+                case_note = (
+                    f"Kwa sasa una **malalamiko {len(complaints)}** yaliyosajiliwa."
+                    if complaints
+                    else "Kwa sasa huna malalamiko yoyote yaliyowasilishwa bado."
+                )
+                intro = (
+                    f"Habari! Mimi ni **Juri**, msaidizi wako wa Tume ya Malalamiko ya Mawakili (ACC). {case_note}\n\n"
+                    "Unaweza kuniuliza jinsi ya kuwasilisha malalamiko, nyaraka za ushahidi zinazohitajika, kuhakiki wakili, au kuangalia maendeleo ya kesi zako."
+                )
         else:
-            case_note = (
-                f"You currently have **{len(complaints)} submitted complaint(s)** on record."
-                if complaints
-                else "You do not have any submitted complaints on record yet."
-            )
-            intro = (
-                f"Hello! I am **Juri**, your Advocates Complaints Commission (ACC) assistant. {case_note}\n\n"
-                "Ask me how to file a complaint, what supporting evidence to attach, how to check an advocate's standing, or check the live status of your cases."
-            )
+            if portal == 'commission':
+                intro = (
+                    f"Hello! I am **Juri**, your ACC State Counsel Copilot. "
+                    f"There are currently **{len(complaints)} complaint(s)** in the live docket and **{len(advocates)} advocate(s)** in the registry.\n\n"
+                    "How can I assist you? I can summarize active cases, draft 21-day Section 53(1) Show Cause notices, or check advocate records."
+                )
+            else:
+                case_note = (
+                    f"You currently have **{len(complaints)} submitted complaint(s)** on record."
+                    if complaints
+                    else "You do not have any submitted complaints on record yet."
+                )
+                intro = (
+                    f"Hello! I am **Juri**, your Advocates Complaints Commission (ACC) assistant. {case_note}\n\n"
+                    "Ask me how to file a complaint, what supporting evidence to attach, how to check an advocate's standing, or check the live status of your cases."
+                )
         return {
             'toolsUsed': [],
             'answer': intro,
+            'language': 'Kiswahili' if is_sw else 'English',
             'suggestions': dyn_suggestions,
         }
 
@@ -273,23 +449,34 @@ def process_juri_chat_query(
         cid = case_match.group(0).lower()
         matched_case = next((c for c in complaints if c.get('id', '').lower() == cid), None)
         if not matched_case:
+            ref_upper = case_match.group(0).upper()
             return {
                 'toolsUsed': [{
                     'toolName': 'check_complaint_progress',
-                    'args': {'case_id': case_match.group(0).upper()},
-                    'resultSummary': 'Case ID not found in live MongoDB docket',
+                    'args': {'case_id': ref_upper},
+                    'resultSummary': 'Case ID not found in live docket',
                 }],
-                'answer': f"I could not find a complaint with reference **`{case_match.group(0).upper()}`** in the live database. Currently there are **{len(complaints)}** complaint(s) on record.",
+                'answer': (
+                    f"Sikupata malalamiko yenye nambari **`{ref_upper}`** katika sajili. Kwa sasa kuna **kesi {len(complaints)}** zilizosajiliwa."
+                    if is_sw
+                    else f"I could not find a complaint with reference **`{ref_upper}`** in the live database. Currently there are **{len(complaints)}** complaint(s) on record."
+                ),
+                'language': 'Kiswahili' if is_sw else 'English',
                 'suggestions': dyn_suggestions,
             }
 
     # 2. Commission-specific tool: Draft 21-Day Show Cause / ADR Notice
-    if portal == 'commission' and any(k in q_lower for k in ('show cause', 'notice', 'summons', 'draft letter')):
+    if portal == 'commission' and any(k in q_lower for k in ('show cause', 'notice', 'summons', 'draft letter', 'notisi', 'andaa notisi')):
         target = matched_case or (complaints[0] if complaints else None)
         if not target:
             return {
                 'toolsUsed': [],
-                'answer': 'There are currently **0 complaints** in the live docket, so there is no case file to draft a Show Cause notice for yet. Once a citizen submits a complaint, I can draft the statutory notice directly from the live record.',
+                'answer': (
+                    'Kwa sasa hakuna malalamiko yoyote (**kesi 0**) katika sajili ili kuandaa notisi ya siku 21.'
+                    if is_sw
+                    else 'There are currently **0 complaints** in the live docket, so there is no case file to draft a Show Cause notice for yet.'
+                ),
+                'language': 'Kiswahili' if is_sw else 'English',
                 'suggestions': dyn_suggestions,
             }
         tools_used.append({
@@ -297,9 +484,21 @@ def process_juri_chat_query(
             'args': {'case_id': target['id'], 'statute': STATUTORY_MANDATE},
             'resultSummary': f"Drafted 21-Day Notice for {target['advocateName']}",
         })
-        return {
-            'toolsUsed': tools_used,
-            'answer': '\n'.join([
+        if is_sw:
+            answer = '\n'.join([
+                f"### Rasimu ya Notisi ya Siku 21 (Kifungu cha 53(1)) — **{target['id']}**",
+                f"**Kwa:** {target['advocateName']} ({target['advocateLskNumber']}), *{target['lawFirmName']}*",
+                f"**Mlalamikaji:** {target['complainantName']} (Kitambulisho: {target['complainantIdNumber']})",
+                '',
+                f"- **KUHUSU: KESI NAMBARI {target['id']} — {target['title'].upper()}**",
+                f"- Chini ya **Kifungu cha 53(1) cha Sheria ya Mawakili (Sura ya 16, Sheria za Kenya)**, Tume imepokea malalamiko ya **{target['category']}** yanayohusu **{format_kes(target.get('claimedAmountKes', 0))}**.",
+                '- Unatakiwa ndani ya **siku ishirini na moja (21)** kuwasilisha:',
+                '  1. Majibu yako ya maandishi kuhusu madai yaliyotolewa;',
+                '  2. Taarifa za akaunti ya mteja na risiti zilizothibitishwa; na',
+                f"  3. Utayari wako kwa **{'Usuluhishi wa Mapema (ADR)' if target.get('adrEligible') else 'Uchunguzi Rasmi wa Akaunti'}**.",
+            ])
+        else:
+            answer = '\n'.join([
                 f"### Statutory 21-Day Show-Cause & ADR Notice Draft — **{target['id']}**",
                 f"**To:** {target['advocateName']} ({target['advocateLskNumber']}), *{target['lawFirmName']}*",
                 f"**Complainant:** {target['complainantName']} (ID: {target['complainantIdNumber']})",
@@ -310,12 +509,16 @@ def process_juri_chat_query(
                 '  1. File your written response to the allegations;',
                 '  2. Produce certified client-account bank statements and disbursement vouchers; and',
                 f"  3. Indicate readiness for **{'Fast-Track Early ADR Mediation' if target.get('adrEligible') else 'Forensic Account Inspection'}**.",
-            ]),
+            ])
+        return {
+            'toolsUsed': tools_used,
+            'answer': answer,
+            'language': 'Kiswahili' if is_sw else 'English',
             'suggestions': dyn_suggestions,
         }
 
     # 3. Specific Case Progress / Status Check
-    if matched_case and any(k in q_lower for k in ('progress', 'status', 'stage', 'check', 'where', 'update')) and 'brief' not in q_lower:
+    if matched_case and any(k in q_lower for k in ('progress', 'status', 'stage', 'check', 'where', 'update', 'hali', 'maendeleo', 'hatua', 'angalia')) and not any(k in q_lower for k in ('brief', 'muhtasari')):
         c = matched_case
         stage_idx = int(c.get('stageIndex', 0))
         pct = int(round(((stage_idx + 1) / 5) * 100))
@@ -330,9 +533,21 @@ def process_juri_chat_query(
         timeline = c.get('timeline') or []
         latest = timeline[-1] if timeline else {'title': c['status'], 'description': 'File registered.'}
 
-        return {
-            'toolsUsed': tools_used,
-            'answer': '\n'.join([
+        if is_sw:
+            answer = '\n'.join([
+                f"### Ripoti ya Maendeleo ya Kesi: **{c['id']}**",
+                f"**Kichwa:** {c['title']}",
+                '',
+                f"- **Hatua ya Sasa ({stage_idx + 1} kati ya 5):** **{c['status']}** ({pct}% Imekamilika)",
+                f"- **Kipaumbele na Aina:** **{c['urgency']}** — {c['category']}",
+                f"- **Wakili Anayelalamikiwa:** {c['advocateName']} ({c['advocateLskNumber']}) — *{c['lawFirmName']}*",
+                f"- **Wakili wa Serikali (ACC):** {c['assignedCounsel']}",
+                f"- **Hali ya Fedha:** Zinazodaiwa **{format_kes(c.get('claimedAmountKes', 0))}** | Zilizorejeshwa **{format_kes(c.get('recoveredAmountKes', 0))}**",
+                f"- **Hali ya Usuluhishi (ADR):** **{c['adrStatus']}**",
+                f"- **Hatua ya Hivi Karibuni:** **{latest.get('title')}** — {latest.get('description')}",
+            ])
+        else:
+            answer = '\n'.join([
                 f"### Case Progress Report: **{c['id']}**",
                 f"**Title:** {c['title']}",
                 '',
@@ -348,17 +563,26 @@ def process_juri_chat_query(
                     if next_stage
                     else '- **Final Determination:** *Case concluded and restitution verified.*'
                 ),
-            ]),
+            ])
+        return {
+            'toolsUsed': tools_used,
+            'answer': answer,
+            'language': 'Kiswahili' if is_sw else 'English',
             'suggestions': dyn_suggestions,
         }
 
     # 4. State Counsel Brief / Case Summary
-    if any(k in q_lower for k in ('brief', 'summarize', 'summary')) and (matched_case or 'case' in q_lower or 'counsel' in q_lower):
+    if any(k in q_lower for k in ('brief', 'summarize', 'summary', 'muhtasari')) and (matched_case or any(k in q_lower for k in ('case', 'counsel', 'kesi'))):
         target = matched_case or (complaints[0] if complaints else None)
         if not target:
             return {
                 'toolsUsed': [],
-                'answer': 'There are currently **0 complaints** in the live database to generate a case brief for.',
+                'answer': (
+                    'Kwa sasa hakuna malalamiko (**kesi 0**) katika sajili ya kuandalia muhtasari.'
+                    if is_sw
+                    else 'There are currently **0 complaints** in the live database to generate a case brief for.'
+                ),
+                'language': 'Kiswahili' if is_sw else 'English',
                 'suggestions': dyn_suggestions,
             }
         evs = target.get('evidence') or []
@@ -367,23 +591,28 @@ def process_juri_chat_query(
             'args': {'case_id': target['id'], 'include_ocr_exhibits': True},
             'resultSummary': f"Generated legal brief for {target['id']} ({len(evs)} exhibits)",
         })
-        lines = [
-            f"### Juri AI Structured State Counsel Brief: **{target['id']}**",
-            f"**Complainant:** {target['complainantName']} vs. **Respondent:** {target['advocateName']} ({target['advocateLskNumber']})",
-            '',
-            target.get('aiSummaryBrief', ''),
-            '',
-            f"### Indexed Supporting Exhibits ({len(evs)})",
-        ]
+        heading = (
+            f"### Muhtasari wa Kisheria wa Kesi: **{target['id']}**"
+            if is_sw
+            else f"### Juri AI Structured State Counsel Brief: **{target['id']}**"
+        )
+        parties = (
+            f"**Mlalamikaji:** {target['complainantName']} dhidi ya **Wakili:** {target['advocateName']} ({target['advocateLskNumber']})"
+            if is_sw
+            else f"**Complainant:** {target['complainantName']} vs. **Respondent:** {target['advocateName']} ({target['advocateLskNumber']})"
+        )
+        exhibits_hdr = f"### Nyaraka za Ushahidi ({len(evs)})" if is_sw else f"### Indexed Supporting Exhibits ({len(evs)})"
+        lines = [heading, parties, '', target.get('aiSummaryBrief', ''), '', exhibits_hdr]
         if evs:
             for idx, ev in enumerate(evs, 1):
                 lines.append(f"- **{idx}. {ev.get('name')}** ({ev.get('documentCategory')}) — *{ev.get('ocrExtractedSummary', 'Attached')}*")
         else:
-            lines.append('- No digital exhibits uploaded yet.')
+            lines.append('- Hakuna nyaraka za ushahidi zilizopakiwa bado.' if is_sw else '- No digital exhibits uploaded yet.')
 
         return {
             'toolsUsed': tools_used,
             'answer': '\n'.join(lines),
+            'language': 'Kiswahili' if is_sw else 'English',
             'suggestions': dyn_suggestions,
         }
 
@@ -398,16 +627,25 @@ def process_juri_chat_query(
             matched_adv = a
             break
 
-    if matched_adv or any(k in q_lower for k in ('advocate', 'lsk', 'practising', 'repeat offender', 'registry')):
+    if matched_adv or any(k in q_lower for k in ('advocate', 'lsk', 'practising', 'repeat offender', 'registry', 'wakili', 'mawakili', 'sajili', 'hakiki')):
         if matched_adv:
             tools_used.append({
                 'toolName': 'verify_advocate_lsk_status',
                 'args': {'advocate_name': matched_adv['name'], 'lsk_number': matched_adv['lskNumber']},
                 'resultSummary': f"Status: {matched_adv['practisingStatus']} • Active Files: {matched_adv.get('activeComplaintsCount', 0)}",
             })
-            return {
-                'toolsUsed': tools_used,
-                'answer': '\n'.join([
+            if is_sw:
+                answer = '\n'.join([
+                    f"### Uhakiki wa Sajili ya Mawakili (LSK & ACC): **{matched_adv['name']}**",
+                    '',
+                    f"- **Nambari ya LSK:** **{matched_adv['lskNumber']}** (Alisajiliwa {matched_adv.get('admissionYear', 'N/A')})",
+                    f"- **Kampuni ya Sheria:** {matched_adv.get('lawFirm', 'N/A')} ({matched_adv.get('county', 'N/A')})",
+                    f"- **Hali ya Leseni:** **{matched_adv['practisingStatus']}**",
+                    f"- **Rekodi ya ACC:** **Kesi {matched_adv.get('activeComplaintsCount', 0)} zinazoendelea** / {matched_adv.get('resolvedComplaintsCount', 0)} zilizokamilika",
+                    f"- **Tathmini ya Hatari:** **{matched_adv.get('riskLevel', 'Low')}**",
+                ])
+            else:
+                answer = '\n'.join([
                     f"### LSK & ACC Registry Verification: **{matched_adv['name']}**",
                     '',
                     f"- **LSK Number:** **{matched_adv['lskNumber']}** (Admitted {matched_adv.get('admissionYear', 'N/A')})",
@@ -415,36 +653,51 @@ def process_juri_chat_query(
                     f"- **Practising Status:** **{matched_adv['practisingStatus']}**",
                     f"- **ACC Record:** **{matched_adv.get('activeComplaintsCount', 0)} active** / {matched_adv.get('resolvedComplaintsCount', 0)} resolved",
                     f"- **Risk Assessment:** **{matched_adv.get('riskLevel', 'Low')}**",
-                ]),
+                ])
+            return {
+                'toolsUsed': tools_used,
+                'answer': answer,
+                'language': 'Kiswahili' if is_sw else 'English',
                 'suggestions': dyn_suggestions,
             }
 
         tools_used.append({
             'toolName': 'verify_advocate_lsk_status',
             'args': {'filter': 'all_registry_advocates'},
-            'resultSummary': f"Scanned {len(advocates)} LSK advocate(s) in live MongoDB registry",
+            'resultSummary': f"Scanned {len(advocates)} LSK advocate(s) in live registry",
         })
         if not advocates:
             return {
                 'toolsUsed': tools_used,
-                'answer': 'There are currently **0 advocates** registered in the live ACC/LSK database. Commission staff can enroll advocates via the **LSK Advocate Registry** tab.',
+                'answer': (
+                    'Kwa sasa kuna **mawakili 0** waliosajiliwa katika sajili ya mfumo. Maafisa wa Tume wanaweza kuongeza mawakili kupitia sehemu ya **LSK Advocate Registry**.'
+                    if is_sw
+                    else 'There are currently **0 advocates** registered in the live ACC/LSK database. Commission staff can enroll advocates via the **LSK Advocate Registry** tab.'
+                ),
+                'language': 'Kiswahili' if is_sw else 'English',
                 'suggestions': dyn_suggestions,
             }
+        hdr = (
+            f'### Sajili ya Mawakili ya LSK & ACC (Rekodi {len(advocates)})'
+            if is_sw
+            else f'### Live LSK & ACC Advocate Registry ({len(advocates)} Records)'
+        )
         return {
             'toolsUsed': tools_used,
             'answer': '\n'.join([
-                f'### Live LSK & ACC Advocate Registry ({len(advocates)} Records)',
+                hdr,
                 '',
                 *[
                     f"- **{a['name']} ({a['lskNumber']})** — *{a.get('lawFirm', '')}*: **{a['practisingStatus']}** | Active Files: **{a.get('activeComplaintsCount', 0)}** {'**[REPEAT OFFENDER]**' if a.get('repeatOffenderFlag') else ''}"
                     for a in advocates
                 ],
             ]),
+            'language': 'Kiswahili' if is_sw else 'English',
             'suggestions': dyn_suggestions,
         }
 
     # 6. Explicit Docket / Complaints List Request
-    if any(k in q_lower for k in ('list', 'docket', 'my complaint', 'submitted complaint', 'all case', 'cases', 'backlog')):
+    if any(k in q_lower for k in ('list', 'docket', 'my complaint', 'submitted complaint', 'all case', 'cases', 'backlog', 'orodha', 'malalamiko yangu', 'kesi zangu', 'kesi zote', 'onyesha malalamiko')):
         total_claimed = sum(float(c.get('claimedAmountKes', 0)) for c in complaints)
         total_recovered = sum(float(c.get('recoveredAmountKes', 0)) for c in complaints)
         critical_count = sum(1 for c in complaints if c.get('urgency') == 'Critical' and int(c.get('stageIndex', 0)) < 4)
@@ -456,27 +709,54 @@ def process_juri_chat_query(
         })
 
         if not complaints:
-            return {
-                'toolsUsed': tools_used,
-                'answer': (
+            if is_sw:
+                empty_msg = (
+                    'Kwa sasa hakuna malalamiko yoyote (**kesi 0**) yaliyosajiliwa katika mfumo.\n\n'
+                    + (
+                        'Malalamiko mapya yanayowasilishwa na wananchi yataonekana hapa moja kwa moja.'
+                        if portal == 'commission'
+                        else 'Unaweza kuwasilisha malalamiko mapya wakati wowote kupitia sehemu ya **Submit Complaint**.'
+                    )
+                )
+            else:
+                empty_msg = (
                     'There are currently **0 complaints** recorded in the live database.\n\n'
                     + (
                         'New citizen filings from the Dejury Citizen Portal will appear here automatically in real time.'
                         if portal == 'commission'
                         else 'You can file a new complaint anytime using the **Submit Complaint** tab in the navigation bar.'
                     )
-                ),
+                )
+            return {
+                'toolsUsed': tools_used,
+                'answer': empty_msg,
+                'language': 'Kiswahili' if is_sw else 'English',
                 'suggestions': dyn_suggestions,
             }
 
-        heading = (
-            f"### Live Commission Docket ({len(complaints)} File(s))"
-            if portal == 'commission'
-            else f"### Your Submitted Complaints ({len(complaints)} File(s))"
-        )
-        return {
-            'toolsUsed': tools_used,
-            'answer': '\n'.join([
+        if is_sw:
+            heading = (
+                f"### Orodha ya Kesi za Tume (Kesi {len(complaints)})"
+                if portal == 'commission'
+                else f"### Malalamiko Yako Yaliyowasilishwa (Kesi {len(complaints)})"
+            )
+            answer = '\n'.join([
+                heading,
+                '',
+                *[
+                    f"- **{c['id']} ({c['status']} — Hatua {int(c.get('stageIndex', 0)) + 1}/5):** *{c['title']}* dhidi ya **{c['advocateName']}** | Madai: **{format_kes(c.get('claimedAmountKes', 0))}** | Zilizorejeshwa: **{format_kes(c.get('recoveredAmountKes', 0))}**"
+                    for c in complaints[:10]
+                ],
+                '',
+                f"- **Jumla ya Madai:** **{format_kes(total_claimed)}** | **Zilizorejeshwa:** **{format_kes(total_recovered)}**",
+            ])
+        else:
+            heading = (
+                f"### Live Commission Docket ({len(complaints)} File(s))"
+                if portal == 'commission'
+                else f"### Your Submitted Complaints ({len(complaints)} File(s))"
+            )
+            answer = '\n'.join([
                 heading,
                 '',
                 *[
@@ -486,43 +766,69 @@ def process_juri_chat_query(
                 '',
                 f"- **Total Claimed Value:** **{format_kes(total_claimed)}** | **Restituted:** **{format_kes(total_recovered)}**",
                 f"- **Statutory Mandate:** {STATUTORY_MANDATE}",
-            ]),
+            ])
+        return {
+            'toolsUsed': tools_used,
+            'answer': answer,
+            'language': 'Kiswahili' if is_sw else 'English',
             'suggestions': dyn_suggestions,
         }
 
-    # 7. General Legal / Open-Ended Question — use live Gemini grounded in MongoDB if available
-    gemini_reply = _call_gemini_grounded(q, portal, complaints, advocates)
+    # 7. General Legal / Open-Ended Question — use live Gemini with automatic multi-model switching
+    gemini_reply, used_model, failed_models = _call_gemini_grounded(
+        q, portal, complaints, advocates, requested_model=requested_model, is_sw=is_sw
+    )
     if gemini_reply:
         return {
             'toolsUsed': [{
                 'toolName': 'juri_live_legal_assistant',
-                'args': {'live_cases': len(complaints), 'live_advocates': len(advocates)},
-                'resultSummary': 'Grounded response generated from live MongoDB records',
+                'args': {'live_cases': len(complaints), 'live_advocates': len(advocates), 'model': used_model},
+                'resultSummary': f'Grounded response via {used_model}',
             }],
             'answer': gemini_reply,
+            'model': used_model,
+            'active_model': get_active_model(),
+            'switched_from': failed_models,
+            'available_models': list_available_models(),
+            'language': 'Kiswahili' if is_sw else 'English',
             'suggestions': dyn_suggestions,
         }
 
-    # Clean real-data fallback if offline / no Gemini key
-    if any(k in q_lower for k in ('file', 'submit', 'how', 'document', 'evidence', 'help')):
-        return {
-            'toolsUsed': [],
-            'answer': '\n'.join([
+    # Clean bilingual fallback if offline / remote models unreachable
+    if any(k in q_lower for k in ('file', 'submit', 'how', 'document', 'evidence', 'help', 'kuwasilisha', 'wasilisha', 'fomu', 'ushahidi', 'nyaraka', 'msaada', 'ninawezaje')):
+        if is_sw:
+            guide = '\n'.join([
+                '### Jinsi ya Kuwasilisha Malalamiko kwa Tume ya Malalamiko ya Mawakili (ACC)',
+                '',
+                '- **Hatua ya 1:** Fungua sehemu ya **Submit Complaint** na ujaze Fomu Rasmi ya ACC (Maelezo yako, maelezo ya wakili, kazi uliyompa, na suluhu unayotaka).',
+                '- **Hatua ya 2:** Ambatanisha nyaraka za ushahidi kama **Hati ya Kiapo (Affidavit)**, **Mkataba wa Ada**, **Risiti za Benki / M-Pesa**, au **Barua za Madai**.',
+                '- **Hatua ya 3:** Baada ya kuwasilisha, kesi yako itahifadhiwa moja kwa moja kwenye sajili ya ACC na kupewa nambari rasmi (`ACC-YYYY-XXXX`) kwa ufuatiliaji chini ya **Kifungu cha 53(1) cha Sheria ya Mawakili (Sura ya 16)**.',
+            ])
+        else:
+            guide = '\n'.join([
                 '### Filing a Complaint with the Advocates Complaints Commission (ACC)',
                 '',
                 '- **Step 1:** Open the **Submit Complaint** tab and complete the Official ACC Help Form (Complainant details, Respondent Advocate details, Matter particulars, and Remedies sought).',
                 '- **Step 2:** Attach supporting evidence such as your **Sworn Affidavit**, **Fee Agreement**, **Bank / M-Pesa Receipts**, or **Demand Letters**.',
                 '- **Step 3:** Once submitted, your complaint is saved directly to the ACC Registry, assigned a live reference number (`ACC-YYYY-XXXX`), and synced to State Counsel for assessment under **Section 53(1) of the Advocates Act (Cap 16)**.',
-            ]),
+            ])
+        return {
+            'toolsUsed': [],
+            'answer': guide,
+            'language': 'Kiswahili' if is_sw else 'English',
             'suggestions': dyn_suggestions,
         }
 
     return {
         'toolsUsed': [],
         'answer': (
-            f"I am connected to the live ACC database (**{len(complaints)} complaint(s)** and **{len(advocates)} advocate(s)** on record). "
+            f"Nimeunganishwa na sajili ya ACC (**kesi {len(complaints)}** na **mawakili {len(advocates)}**). "
+            "Unaweza kuniuliza kuangalia maendeleo ya kesi (`ACC-YYYY-XXXX`), kuonyesha malalamiko yako, kuhakiki wakili, au kukuongoza kuwasilisha malalamiko chini ya **Kifungu cha 53(1) cha Sheria ya Mawakili (Sura ya 16)**."
+            if is_sw
+            else f"I am connected to the live ACC database (**{len(complaints)} complaint(s)** and **{len(advocates)} advocate(s)** on record). "
             "You can ask me to check a specific complaint reference (`ACC-YYYY-XXXX`), list submitted complaints, verify an advocate in the registry, or guide you through filing under **Section 53(1) of the Advocates Act (Cap 16)**."
         ),
+        'language': 'Kiswahili' if is_sw else 'English',
         'suggestions': dyn_suggestions,
     }
 

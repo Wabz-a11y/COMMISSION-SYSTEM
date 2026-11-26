@@ -374,6 +374,7 @@ export const App: React.FC = () => {
               <DashboardPage
                 user={user}
                 complaints={complaints}
+                draftsCount={drafts.length}
                 onNavigateTab={handleNavigateTab}
                 onOpenCaseDetail={handleOpenCaseDetail}
                 onOpenVoiceAgent={handleOpenJuriVoice}
@@ -413,6 +414,7 @@ export const App: React.FC = () => {
             {currentTab === 'advocates' && (
               <AdvocateVerifyPage
                 advocates={advocates}
+                onRefreshRegistry={syncFromBackend}
                 onSelectAdvocateForComplaint={(adv) => {
                   setPreselectedAdvocate(adv);
                   setCurrentTab('submit');
