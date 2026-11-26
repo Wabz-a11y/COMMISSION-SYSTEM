@@ -557,16 +557,75 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
                 <p style={{ fontSize: '0.86rem', lineHeight: 1.6, color: 'var(--text-main)', whiteSpace: 'pre-wrap' }}>
                   {complaint.narrative}
                 </p>
-                {complaint.helpFormDetails?.remediesSought && complaint.helpFormDetails.remediesSought.length > 0 && (
-                  <div style={{ marginTop: '12px', paddingTop: '10px', borderTop: '1px solid var(--subtle-border)' }}>
-                    <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '6px' }}>
-                      Remedies Sought (Help Form Section 6):
+                {complaint.helpFormDetails && (
+                  <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid var(--subtle-border)', display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.82rem' }}>
+                    {(complaint.helpFormDetails.suedForUnpaidFees === 'Yes' ||
+                      complaint.helpFormDetails.alreadyBeforeCourtOrTribunal === 'Yes') && (
+                      <div
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: '8px',
+                          background: 'var(--acc-red-soft)',
+                          border: '1px solid var(--acc-red-border)',
+                          color: 'var(--acc-red-text)',
+                          fontWeight: 700
+                        }}
+                      >
+                        <i className="fa-solid fa-triangle-exclamation" style={{ marginRight: '6px' }}></i>
+                        JURISDICTIONAL SCREENING ALERT:{' '}
+                        {complaint.helpFormDetails.suedForUnpaidFees === 'Yes'
+                          ? `Advocate sued for unpaid fees on ${complaint.helpFormDetails.suedCommencementDate || 'unspecified date'} (Q11i). `
+                          : ''}
+                        {complaint.helpFormDetails.alreadyBeforeCourtOrTribunal === 'Yes'
+                          ? `Matter already before Court/Tribunal (${complaint.helpFormDetails.alreadyBeforeCourtDetails || 'see file'}).`
+                          : ''}
+                      </div>
+                    )}
+
+                    <div className="form-grid-2">
+                      <div>
+                        <strong>Prior Steps & Fees (Q11):</strong>
+                        <div style={{ color: 'var(--text-muted)', marginTop: '2px' }}>
+                          Raised in writing: {complaint.helpFormDetails.raisedInWriting ? 'Yes' : 'No'} • Firm size:{' '}
+                          {complaint.helpFormDetails.advocateFirmSize} • Written fee agreement:{' '}
+                          {complaint.helpFormDetails.hadWrittenFeeAgreement ? 'Yes' : 'No'} • Sued for fees:{' '}
+                          {complaint.helpFormDetails.suedForUnpaidFees}
+                        </div>
+                      </div>
+                      <div>
+                        <strong>Work & Suit Particulars (Q15):</strong>
+                        <div style={{ color: 'var(--text-muted)', marginTop: '2px' }}>
+                          {complaint.helpFormDetails.workInstructedDescription}
+                          {complaint.helpFormDetails.suitParticulars ? ` — ${complaint.helpFormDetails.suitParticulars}` : ''}
+                        </div>
+                      </div>
                     </div>
-                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                      {complaint.helpFormDetails.remediesSought.map((r, idx) => (
-                        <span key={idx} className="pill-tag bronze">{r}</span>
-                      ))}
-                    </div>
+
+                    {complaint.helpFormDetails.remediesSought && complaint.helpFormDetails.remediesSought.length > 0 && (
+                      <div>
+                        <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '6px' }}>
+                          Remedies Sought (Help Form Section 6):
+                        </div>
+                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                          {complaint.helpFormDetails.remediesSought.map((r, idx) => (
+                            <span key={idx} className="pill-tag bronze">{r}</span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {complaint.helpFormDetails.signatureDataUrl && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                        <img
+                          src={complaint.helpFormDetails.signatureDataUrl}
+                          alt="Complainant Signature"
+                          style={{ height: '44px', background: '#fff', borderRadius: '6px', border: '1px solid var(--subtle-border)', padding: '3px' }}
+                        />
+                        <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                          Digitally Signed by <strong>{complaint.helpFormDetails.signatureName}</strong> ({complaint.helpFormDetails.signatureDate})
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

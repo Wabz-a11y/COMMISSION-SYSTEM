@@ -13,6 +13,7 @@ import {
 import { formatFileSize, formatKes, runJuriAITriage } from '../utils/triageEngine';
 import { uploadEvidenceFileApi } from '../api/client';
 import { ConfirmDialog, ConfirmDialogState } from '../components/ConfirmDialog';
+import { SignaturePad } from '../components/SignaturePad';
 
 interface SubmitComplaintPageProps {
   user: CitizenProfile;
@@ -21,8 +22,9 @@ interface SubmitComplaintPageProps {
   activeDraft?: ComplaintDraft | null;
   onSaveDraft: (draft: ComplaintDraft) => void;
   onDraftSubmitted: (draftId: string) => void;
-  onSubmitComplaint: (newCase: ComplaintCase) => void;
+  onSubmitComplaint: (newCase: ComplaintCase) => Promise<ComplaintCase | void> | void;
   onCancel?: () => void;
+  onGoToCases?: () => void;
   onClearPreselectedAdvocate?: () => void;
 }
 
@@ -41,7 +43,9 @@ const LEGAL_MATTER_TYPES: LegalMatterType[] = [
   'Probate & Succession Estate',
   'Commercial / Civil Litigation',
   'Employment / Labor Award',
-  'Matrimonial / Family Property'
+  'Matrimonial / Family Property',
+  'Criminal Defence / Appeal',
+  'Other'
 ];
 
 const MISCONDUCT_CATEGORIES: MisconductCategory[] = [
@@ -50,7 +54,14 @@ const MISCONDUCT_CATEGORIES: MisconductCategory[] = [
   'Professional Negligence',
   'Acting Without Instructions',
   'Overcharging / Fee Dispute',
-  'Dishonoring Professional Undertaking'
+  'Dishonoring Professional Undertaking',
+  'Conflict of Interest',
+  'Failure to Keep Client Informed',
+  'Failure to Maintain Separate Client Account / Co-mingling',
+  'Undercutting',
+  'Failure to Respond to Commission Correspondence',
+  'Delay / Failure to Prosecute Matter',
+  'Other'
 ];
 
 const DOC_CATEGORIES: DocumentExhibitCategory[] = [
@@ -73,6 +84,12 @@ const REMEDY_OPTIONS = [
   'Resolve my dispute with the advocate'
 ];
 
+interface FieldValidationIssue {
+  step: number;
+  fieldId: string;
+  message: string;
+}
+
 const splitName = (fullName: string) => {
   const cleaned = fullName.replace(/^Adv\.?\s*/i, '').trim();
   if (!cleaned) return { firstName: '', surname: '' };
@@ -93,100 +110,258 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
   onDraftSubmitted,
   onSubmitComplaint,
   onCancel,
+  onGoToCases,
   onClearPreselectedAdvocate
 }) => {
   const d = activeDraft?.data || {};
   const [draftId] = useState<string>(() => activeDraft?.id || `draft-${Date.now()}`);
   const [currentStep, setCurrentStep] = useState<number>(() => activeDraft?.currentStep || 1);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [validationIssues, setValidationIssues] = useState<FieldValidationIssue[]>([]);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(activeDraft?.updatedAt || null);
+  const [showScopeNotice, setShowScopeNotice] = useState<boolean>(true);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [submittedReceipt, setSubmittedReceipt] = useState<ComplaintCase | null>(null);
 
-  // Step 1: Essential Personal Details (Section One)
+  // =========================================================================
+  // STEP 1: PERSONAL DETAILS (PDF Section One: Q1–Q7)
+  // =========================================================================
   const [titlePrefix, setTitlePrefix] = useState<string>(d.titlePrefix || 'Mr');
+  const [titleOtherText, setTitleOtherText] = useState<string>(d.titleOtherText || '');
   const [surname, setSurname] = useState<string>(d.surname || '');
   const [firstName, setFirstName] = useState<string>(d.firstName || '');
+  const [otherNames, setOtherNames] = useState<string>(d.otherNames || '');
   const [idNumber, setIdNumber] = useState<string>(d.idNumber || '');
-  const [mobilePhone, setMobilePhone] = useState<string>(d.mobilePhone || '');
-  const [email, setEmail] = useState<string>(d.email || '');
+  const [postalAddress, setPostalAddress] = useState<string>(d.postalAddress || d.address || '');
+  const [physicalAddress, setPhysicalAddress] = useState<string>(d.physicalAddress || '');
+  const [town, setTown] = useState<string>(d.town || '');
   const [county, setCounty] = useState<string>(d.county || '');
-  const [address, setAddress] = useState<string>(d.address || '');
+  const [subCounty, setSubCounty] = useState<string>(d.subCounty || '');
+  const [division, setDivision] = useState<string>(d.division || '');
+  const [location, setLocation] = useState<string>(d.location || '');
+  const [subLocation, setSubLocation] = useState<string>(d.subLocation || '');
+  const [mobilePhone, setMobilePhone] = useState<string>(d.mobilePhone || '');
+  const [officePhone, setOfficePhone] = useState<string>(d.officePhone || '');
+  const [homePhone, setHomePhone] = useState<string>(d.homePhone || '');
+  const [email, setEmail] = useState<string>(d.email || '');
   const [onBehalfOfAnother, setOnBehalfOfAnother] = useState<boolean>(Boolean(d.onBehalfOfAnother));
   const [representedPerson, setRepresentedPerson] = useState<string>(d.representedPerson || '');
   const [reasonOnBehalf, setReasonOnBehalf] = useState<string>(d.reasonOnBehalf || '');
+  const [authorisedOnBehalf, setAuthorisedOnBehalf] = useState<'Yes' | 'No'>(d.authorisedOnBehalf || 'Yes');
 
-  // Step 2: Essential Advocate Details (Section Two A)
+  // =========================================================================
+  // STEP 2: ADVOCATE / FIRM DETAILS (PDF Section Two A: Q8–Q10)
+  // =========================================================================
   const initAdv = splitName(preselectedAdvocate?.name || '');
+  const [respondentType, setRespondentType] = useState<'Advocate' | 'Law Firm' | 'Employee of Law Firm'>(
+    d.respondentType || 'Advocate'
+  );
   const [advocateSurname, setAdvocateSurname] = useState<string>(d.advocateSurname ?? initAdv.surname);
   const [advocateFirstName, setAdvocateFirstName] = useState<string>(d.advocateFirstName ?? initAdv.firstName);
-  const [advocateLskNumber, setAdvocateLskNumber] = useState<string>(d.advocateLskNumber ?? (preselectedAdvocate?.lskNumber || ''));
+  const [advocateOtherName, setAdvocateOtherName] = useState<string>(d.advocateOtherName || '');
+  const [advocateLskNumber, setAdvocateLskNumber] = useState<string>(
+    d.advocateLskNumber ?? (preselectedAdvocate?.lskNumber || '')
+  );
   const [lawFirmName, setLawFirmName] = useState<string>(d.lawFirmName ?? (preselectedAdvocate?.lawFirm || ''));
-  const [advocateTown, setAdvocateTown] = useState<string>(d.advocateTown ?? (preselectedAdvocate?.county?.replace(' County', '') || ''));
-  const [advocateContacts, setAdvocateContacts] = useState<string>(d.advocateContacts || '');
+  const [advocateFirmSize, setAdvocateFirmSize] = useState<'Sole Practitioner' | '2-10' | 'Above 11' | 'Unknown'>(
+    d.advocateFirmSize || 'Unknown'
+  );
+  const [advocatePostalAddress, setAdvocatePostalAddress] = useState<string>(d.advocatePostalAddress || '');
+  const [advocatePostcode, setAdvocatePostcode] = useState<string>(d.advocatePostcode || '');
+  const [advocateTown, setAdvocateTown] = useState<string>(
+    d.advocateTown ?? (preselectedAdvocate?.county?.replace(' County', '') || '')
+  );
+  const [advocateBuilding, setAdvocateBuilding] = useState<string>(d.advocateBuilding || '');
+  const [advocateStreet, setAdvocateStreet] = useState<string>(d.advocateStreet || '');
+  const [advocatePhysicalTown, setAdvocatePhysicalTown] = useState<string>(
+    d.advocatePhysicalTown ?? (preselectedAdvocate?.county?.replace(' County', '') || '')
+  );
+  const [advocateOfficePhone, setAdvocateOfficePhone] = useState<string>(
+    d.advocateOfficePhone || d.advocateContacts || ''
+  );
+  const [advocateMobilePhone, setAdvocateMobilePhone] = useState<string>(d.advocateMobilePhone || '');
+  const [advocateEmail, setAdvocateEmail] = useState<string>(d.advocateEmail || '');
   const [relationshipToAdvocate, setRelationshipToAdvocate] = useState<
     'I am a client' | 'I am a former client' | 'I am an opposing party' | 'I am an opposing advocate' | 'Other'
   >(d.relationshipToAdvocate || 'I am a client');
+  const [relationshipOtherText, setRelationshipOtherText] = useState<string>(d.relationshipOtherText || '');
   const [firstContactDate, setFirstContactDate] = useState<string>(d.firstContactDate || '');
   const [lastContactDate, setLastContactDate] = useState<string>(d.lastContactDate || '');
 
-  // Step 3: Essential Prior Steps & Fees (Section Two B)
+  // =========================================================================
+  // STEP 3: PRIOR STEPS, FEES & NEW ADVOCATE (PDF Section Two B: Q11–Q14)
+  // =========================================================================
   const [raisedInWriting, setRaisedInWriting] = useState<'Yes' | 'No'>(d.raisedInWriting || 'Yes');
-  const [raisedDetailsOrReason, setRaisedDetailsOrReason] = useState<string>(d.raisedDetailsOrReason || '');
+  const [raisedWithWhom, setRaisedWithWhom] = useState<string>(
+    d.raisedWithWhom || (d.raisedInWriting !== 'No' ? d.raisedDetailsOrReason || '' : '')
+  );
+  const [correspondenceStatus, setCorrespondenceStatus] = useState<'Enclosed' | 'Not Enclosed'>(
+    d.correspondenceStatus || 'Not Enclosed'
+  );
+  const [reasonNotRaisedInWriting, setReasonNotRaisedInWriting] = useState<string>(
+    d.reasonNotRaisedInWriting || (d.raisedInWriting === 'No' ? d.raisedDetailsOrReason || '' : '')
+  );
   const [advocateFileRef, setAdvocateFileRef] = useState<string>(d.advocateFileRef || '');
+  const [dateFirstRaisedComplaint, setDateFirstRaisedComplaint] = useState<string>(d.dateFirstRaisedComplaint || '');
+  const [advocateCeasedActing, setAdvocateCeasedActing] = useState<'Yes' | 'No'>(d.advocateCeasedActing || 'No');
+  const [lastContactDetailsAndOccurrence, setLastContactDetailsAndOccurrence] = useState<string>(
+    d.lastContactDetailsAndOccurrence || ''
+  );
+  const [receivedFeeNote, setReceivedFeeNote] = useState<'Yes' | 'No'>(d.receivedFeeNote || 'No');
   const [hadWrittenFeeAgreement, setHadWrittenFeeAgreement] = useState<'Yes' | 'No'>(d.hadWrittenFeeAgreement || 'Yes');
+  const [feeUnderstandingExplanation, setFeeUnderstandingExplanation] = useState<string>(
+    d.feeUnderstandingExplanation || ''
+  );
   const [paidAnyFee, setPaidAnyFee] = useState<'Yes' | 'No'>(d.paidAnyFee || 'No');
   const [amountFeePaidKes, setAmountFeePaidKes] = useState<string>(d.amountFeePaidKes || '');
-  const [suedForUnpaidFees, setSuedForUnpaidFees] = useState<'No' | 'Yes' | 'I do not know'>(d.suedForUnpaidFees || 'No');
+  const [issuedWithReceipts, setIssuedWithReceipts] = useState<'Yes' | 'No'>(d.issuedWithReceipts || 'No');
+  const [suedForUnpaidFees, setSuedForUnpaidFees] = useState<'No' | 'Yes' | 'I do not know'>(
+    d.suedForUnpaidFees || 'No'
+  );
+  const [suedCommencementDate, setSuedCommencementDate] = useState<string>(d.suedCommencementDate || '');
+  const [alreadyBeforeCourtOrTribunal, setAlreadyBeforeCourtOrTribunal] = useState<'No' | 'Yes' | 'I do not know'>(
+    d.alreadyBeforeCourtOrTribunal || 'No'
+  );
+  const [alreadyBeforeCourtDetails, setAlreadyBeforeCourtDetails] = useState<string>(
+    d.alreadyBeforeCourtDetails || ''
+  );
   const [instructedNewAdvocate, setInstructedNewAdvocate] = useState<'No' | 'Yes'>(d.instructedNewAdvocate || 'No');
-  const [newAdvocateDetails, setNewAdvocateDetails] = useState<string>(d.newAdvocateDetails || '');
+  const [newAdvocateSurname, setNewAdvocateSurname] = useState<string>(d.newAdvocateSurname || '');
+  const [newAdvocateMiddleName, setNewAdvocateMiddleName] = useState<string>(d.newAdvocateMiddleName || '');
+  const [newAdvocateOtherName, setNewAdvocateOtherName] = useState<string>(d.newAdvocateOtherName || '');
+  const [newAdvocateFirm, setNewAdvocateFirm] = useState<string>(d.newAdvocateFirm || '');
+  const [newAdvocatePostalAddress, setNewAdvocatePostalAddress] = useState<string>(d.newAdvocatePostalAddress || '');
+  const [newAdvocatePostcode, setNewAdvocatePostcode] = useState<string>(d.newAdvocatePostcode || '');
+  const [newAdvocateBuilding, setNewAdvocateBuilding] = useState<string>(d.newAdvocateBuilding || '');
+  const [newAdvocateStreet, setNewAdvocateStreet] = useState<string>(d.newAdvocateStreet || '');
+  const [newAdvocateTown, setNewAdvocateTown] = useState<string>(d.newAdvocateTown || '');
+  const [newAdvocateOfficePhone, setNewAdvocateOfficePhone] = useState<string>(d.newAdvocateOfficePhone || '');
+  const [newAdvocateMobilePhone, setNewAdvocateMobilePhone] = useState<string>(d.newAdvocateMobilePhone || '');
+  const [newAdvocateEmail, setNewAdvocateEmail] = useState<string>(d.newAdvocateEmail || '');
+  const [newAdvocateInstructedDate, setNewAdvocateInstructedDate] = useState<string>(
+    d.newAdvocateInstructedDate || ''
+  );
+  const [canContactNewAdvocate, setCanContactNewAdvocate] = useState<'Yes' | 'No'>(d.canContactNewAdvocate || 'Yes');
 
-  // Step 4: Essential Work Involved & Matter Particulars (Sections Three & Four)
-  const [legalMatterType, setLegalMatterType] = useState<LegalMatterType>(d.legalMatterType || 'Conveyancing / Land Sale Proceeds');
+  // =========================================================================
+  // STEP 4: WORK INVOLVED & FURTHER INFORMATION (PDF Sections Three & Four: Q15–Q21)
+  // =========================================================================
+  const [legalMatterType, setLegalMatterType] = useState<LegalMatterType>(
+    d.legalMatterType || 'Conveyancing / Land Sale Proceeds'
+  );
+  const [legalMatterOtherText, setLegalMatterOtherText] = useState<string>(d.legalMatterOtherText || '');
   const [claimedAmountKes, setClaimedAmountKes] = useState<string>(d.claimedAmountKes || '');
-  const [workInstructedDescription, setWorkInstructedDescription] = useState<string>(d.workInstructedDescription || '');
+  const [conductOccurrenceDate, setConductOccurrenceDate] = useState<string>(d.conductOccurrenceDate || '');
+  const [workInstructedDescription, setWorkInstructedDescription] = useState<string>(
+    d.workInstructedDescription || ''
+  );
   const [workStatusSoFar, setWorkStatusSoFar] = useState<string>(d.workStatusSoFar || '');
-  const [suitParticulars, setSuitParticulars] = useState<string>(d.suitParticulars || '');
-  const [deceasedName, setDeceasedName] = useState<string>(d.deceasedName || '');
-  const [accidentInsurerAndClaimNo, setAccidentInsurerAndClaimNo] = useState<string>(d.accidentInsurerAndClaimNo || '');
+  const [suitFiled, setSuitFiled] = useState<'No' | 'Yes'>(d.suitFiled || (d.suitParticulars ? 'Yes' : 'No'));
+  const [suitNumber, setSuitNumber] = useState<string>(d.suitNumber || '');
+  const [suitCourt, setSuitCourt] = useState<string>(d.suitCourt || '');
+  const [suitParties, setSuitParties] = useState<string>(d.suitParties || '');
+  const [suitStage, setSuitStage] = useState<string>(d.suitStage || d.suitParticulars || '');
+  const [courtDocsEnclosed, setCourtDocsEnclosed] = useState<'Enclosed' | 'Not Enclosed'>(
+    d.courtDocsEnclosed || 'Not Enclosed'
+  );
 
-  // Step 5: Essential Complaint & Remedy (Sections Five & Six)
+  // Section 4A: Probate / Deceased Estate (Q16–Q20)
+  const [involvesDeceasedEstate, setInvolvesDeceasedEstate] = useState<boolean>(
+    Boolean(d.involvesDeceasedEstate || d.legalMatterType === 'Probate & Succession Estate')
+  );
+  const [deceasedName, setDeceasedName] = useState<string>(d.deceasedName || '');
+  const [dateOfDeath, setDateOfDeath] = useState<string>(d.dateOfDeath || '');
+  const [estateAdministratorsDetails, setEstateAdministratorsDetails] = useState<string>(
+    d.estateAdministratorsDetails || ''
+  );
+  const [isEstateBeneficiary, setIsEstateBeneficiary] = useState<'Yes' | 'No'>(d.isEstateBeneficiary || 'No');
+  const [otherBeneficiariesDetails, setOtherBeneficiariesDetails] = useState<string>(
+    d.otherBeneficiariesDetails || ''
+  );
+
+  // Section 4B: Road Accident / Insurance (Q21a–g)
+  const [involvesRoadAccident, setInvolvesRoadAccident] = useState<boolean>(
+    Boolean(d.involvesRoadAccident || d.legalMatterType === 'Insurance Payout / Personal Injury')
+  );
+  const [policeAbstractEnclosed, setPoliceAbstractEnclosed] = useState<'Enclosed' | 'Not Enclosed'>(
+    d.policeAbstractEnclosed || 'Not Enclosed'
+  );
+  const [injuredOrKilledDetails, setInjuredOrKilledDetails] = useState<string>(d.injuredOrKilledDetails || '');
+  const [insuredDefendantDetails, setInsuredDefendantDetails] = useState<string>(d.insuredDefendantDetails || '');
+  const [insurerDetails, setInsurerDetails] = useState<string>(
+    d.insurerDetails || d.accidentInsurerAndClaimNo || ''
+  );
+  const [insurancePolicyNumber, setInsurancePolicyNumber] = useState<string>(d.insurancePolicyNumber || '');
+  const [insuranceClaimNumber, setInsuranceClaimNumber] = useState<string>(d.insuranceClaimNumber || '');
+  const [compensationAwardedKes, setCompensationAwardedKes] = useState<string>(d.compensationAwardedKes || '');
+  const [amountPaidToComplainantKes, setAmountPaidToComplainantKes] = useState<string>(
+    d.amountPaidToComplainantKes || ''
+  );
+
+  // =========================================================================
+  // STEP 5: COMPLAINT & REMEDY (PDF Sections Five & Six: Q22–Q23)
+  // =========================================================================
   const [complaintTitle, setComplaintTitle] = useState<string>(d.complaintTitle || '');
   const [category, setCategory] = useState<MisconductCategory>(d.category || 'Withholding Client Funds');
+  const [misconductOtherText, setMisconductOtherText] = useState<string>(d.misconductOtherText || '');
   const [dissatisfactionDetails, setDissatisfactionDetails] = useState<string>(d.dissatisfactionDetails || '');
-  const [remediesSought, setRemediesSought] = useState<string[]>(Array.isArray(d.remediesSought) ? d.remediesSought : []);
+  const [remediesSought, setRemediesSought] = useState<string[]>(
+    Array.isArray(d.remediesSought) ? d.remediesSought : []
+  );
   const [documentsToBeReturned, setDocumentsToBeReturned] = useState<string>(d.documentsToBeReturned || '');
   const [otherRemedySpecification, setOtherRemedySpecification] = useState<string>(d.otherRemedySpecification || '');
 
-  // Step 6: Supporting Copies & Declaration
-  const [evidenceList, setEvidenceList] = useState<EvidenceAttachment[]>(Array.isArray(d.evidenceList) ? d.evidenceList : []);
+  // =========================================================================
+  // STEP 6: DOCUMENTS, DATA PROTECTION, DECLARATION & E-SIGNATURE
+  // =========================================================================
+  const [evidenceList, setEvidenceList] = useState<EvidenceAttachment[]>(
+    Array.isArray(d.evidenceList) ? d.evidenceList : []
+  );
+  const [attachedDocumentsList, setAttachedDocumentsList] = useState<string>(d.attachedDocumentsList || '');
   const [selectedDocCategory, setSelectedDocCategory] = useState<DocumentExhibitCategory>('Correspondence Copy');
   const [previewEvidence, setPreviewEvidence] = useState<EvidenceAttachment | null>(null);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
+  const [dataProtectionConsent, setDataProtectionConsent] = useState<boolean>(Boolean(d.dataProtectionConsent));
   const [swornDeclaration, setSwornDeclaration] = useState<boolean>(Boolean(d.swornDeclaration));
   const [signatureName, setSignatureName] = useState<string>(d.signatureName || '');
-  const [signatureDate, setSignatureDate] = useState<string>(d.signatureDate || new Date().toISOString().slice(0, 10));
+  const [signatureDate, setSignatureDate] = useState<string>(
+    d.signatureDate || new Date().toISOString().slice(0, 10)
+  );
+  const [signatureDataUrl, setSignatureDataUrl] = useState<string>(d.signatureDataUrl || '');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const inlineFileCategoryRef = useRef<DocumentExhibitCategory | null>(null);
   const formBodyRef = useRef<HTMLDivElement | null>(null);
   const submittedRef = useRef<boolean>(false);
 
-  // Auto-save draft progress continuously as user fills or switches steps
+  // Auto-toggle estate/road-accident blocks when Legal Matter changes
+  useEffect(() => {
+    if (legalMatterType === 'Probate & Succession Estate') {
+      setInvolvesDeceasedEstate(true);
+    }
+    if (legalMatterType === 'Insurance Payout / Personal Injury') {
+      setInvolvesRoadAccident(true);
+    }
+  }, [legalMatterType]);
+
+  // Auto-save draft continuously
   useEffect(() => {
     if (submittedRef.current) return;
     const hasStarted = Boolean(
       surname.trim() ||
-      firstName.trim() ||
-      idNumber.trim() ||
-      mobilePhone.trim() ||
-      email.trim() ||
-      advocateSurname.trim() ||
-      advocateFirstName.trim() ||
-      lawFirmName.trim() ||
-      workInstructedDescription.trim() ||
-      dissatisfactionDetails.trim() ||
-      complaintTitle.trim() ||
-      claimedAmountKes.trim() ||
-      evidenceList.length > 0 ||
-      currentStep > 1
+        firstName.trim() ||
+        idNumber.trim() ||
+        mobilePhone.trim() ||
+        email.trim() ||
+        advocateSurname.trim() ||
+        advocateFirstName.trim() ||
+        lawFirmName.trim() ||
+        workInstructedDescription.trim() ||
+        dissatisfactionDetails.trim() ||
+        complaintTitle.trim() ||
+        claimedAmountKes.trim() ||
+        evidenceList.length > 0 ||
+        currentStep > 1
     );
     if (!hasStarted) return;
 
@@ -207,51 +382,121 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
       advocatePreview: advLabel,
       data: {
         titlePrefix,
+        titleOtherText,
         surname,
         firstName,
+        otherNames,
         idNumber,
-        mobilePhone,
-        email,
+        postalAddress,
+        physicalAddress,
+        town,
         county,
-        address,
+        subCounty,
+        division,
+        location,
+        subLocation,
+        mobilePhone,
+        officePhone,
+        homePhone,
+        email,
         onBehalfOfAnother,
         representedPerson,
         reasonOnBehalf,
+        authorisedOnBehalf,
+        respondentType,
         advocateSurname,
         advocateFirstName,
+        advocateOtherName,
         advocateLskNumber,
         lawFirmName,
+        advocateFirmSize,
+        advocatePostalAddress,
+        advocatePostcode,
         advocateTown,
-        advocateContacts,
+        advocateBuilding,
+        advocateStreet,
+        advocatePhysicalTown,
+        advocateOfficePhone,
+        advocateMobilePhone,
+        advocateEmail,
         relationshipToAdvocate,
+        relationshipOtherText,
         firstContactDate,
         lastContactDate,
         raisedInWriting,
-        raisedDetailsOrReason,
+        raisedWithWhom,
+        correspondenceStatus,
+        reasonNotRaisedInWriting,
         advocateFileRef,
+        dateFirstRaisedComplaint,
+        advocateCeasedActing,
+        lastContactDetailsAndOccurrence,
+        receivedFeeNote,
         hadWrittenFeeAgreement,
+        feeUnderstandingExplanation,
         paidAnyFee,
         amountFeePaidKes,
+        issuedWithReceipts,
         suedForUnpaidFees,
+        suedCommencementDate,
+        alreadyBeforeCourtOrTribunal,
+        alreadyBeforeCourtDetails,
         instructedNewAdvocate,
-        newAdvocateDetails,
+        newAdvocateSurname,
+        newAdvocateMiddleName,
+        newAdvocateOtherName,
+        newAdvocateFirm,
+        newAdvocatePostalAddress,
+        newAdvocatePostcode,
+        newAdvocateBuilding,
+        newAdvocateStreet,
+        newAdvocateTown,
+        newAdvocateOfficePhone,
+        newAdvocateMobilePhone,
+        newAdvocateEmail,
+        newAdvocateInstructedDate,
+        canContactNewAdvocate,
         legalMatterType,
+        legalMatterOtherText,
         claimedAmountKes,
+        conductOccurrenceDate,
         workInstructedDescription,
         workStatusSoFar,
-        suitParticulars,
+        suitFiled,
+        suitNumber,
+        suitCourt,
+        suitParties,
+        suitStage,
+        courtDocsEnclosed,
+        involvesDeceasedEstate,
         deceasedName,
-        accidentInsurerAndClaimNo,
+        dateOfDeath,
+        estateAdministratorsDetails,
+        isEstateBeneficiary,
+        otherBeneficiariesDetails,
+        involvesRoadAccident,
+        policeAbstractEnclosed,
+        injuredOrKilledDetails,
+        insuredDefendantDetails,
+        insurerDetails,
+        insurancePolicyNumber,
+        insuranceClaimNumber,
+        compensationAwardedKes,
+        amountPaidToComplainantKes,
         complaintTitle,
         category,
+        misconductOtherText,
         dissatisfactionDetails,
         remediesSought,
         documentsToBeReturned,
         otherRemedySpecification,
         evidenceList,
+        attachedDocumentsList,
+        dataProtectionConsent,
         swornDeclaration,
         signatureName,
-        signatureDate
+        signatureDate,
+        signatureDataUrl
       }
     });
     setDraftSavedAt(now);
@@ -259,51 +504,121 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
     draftId,
     currentStep,
     titlePrefix,
+    titleOtherText,
     surname,
     firstName,
+    otherNames,
     idNumber,
-    mobilePhone,
-    email,
+    postalAddress,
+    physicalAddress,
+    town,
     county,
-    address,
+    subCounty,
+    division,
+    location,
+    subLocation,
+    mobilePhone,
+    officePhone,
+    homePhone,
+    email,
     onBehalfOfAnother,
     representedPerson,
     reasonOnBehalf,
+    authorisedOnBehalf,
+    respondentType,
     advocateSurname,
     advocateFirstName,
+    advocateOtherName,
     advocateLskNumber,
     lawFirmName,
+    advocateFirmSize,
+    advocatePostalAddress,
+    advocatePostcode,
     advocateTown,
-    advocateContacts,
+    advocateBuilding,
+    advocateStreet,
+    advocatePhysicalTown,
+    advocateOfficePhone,
+    advocateMobilePhone,
+    advocateEmail,
     relationshipToAdvocate,
+    relationshipOtherText,
     firstContactDate,
     lastContactDate,
     raisedInWriting,
-    raisedDetailsOrReason,
+    raisedWithWhom,
+    correspondenceStatus,
+    reasonNotRaisedInWriting,
     advocateFileRef,
+    dateFirstRaisedComplaint,
+    advocateCeasedActing,
+    lastContactDetailsAndOccurrence,
+    receivedFeeNote,
     hadWrittenFeeAgreement,
+    feeUnderstandingExplanation,
     paidAnyFee,
     amountFeePaidKes,
+    issuedWithReceipts,
     suedForUnpaidFees,
+    suedCommencementDate,
+    alreadyBeforeCourtOrTribunal,
+    alreadyBeforeCourtDetails,
     instructedNewAdvocate,
-    newAdvocateDetails,
+    newAdvocateSurname,
+    newAdvocateMiddleName,
+    newAdvocateOtherName,
+    newAdvocateFirm,
+    newAdvocatePostalAddress,
+    newAdvocatePostcode,
+    newAdvocateBuilding,
+    newAdvocateStreet,
+    newAdvocateTown,
+    newAdvocateOfficePhone,
+    newAdvocateMobilePhone,
+    newAdvocateEmail,
+    newAdvocateInstructedDate,
+    canContactNewAdvocate,
     legalMatterType,
+    legalMatterOtherText,
     claimedAmountKes,
+    conductOccurrenceDate,
     workInstructedDescription,
     workStatusSoFar,
-    suitParticulars,
+    suitFiled,
+    suitNumber,
+    suitCourt,
+    suitParties,
+    suitStage,
+    courtDocsEnclosed,
+    involvesDeceasedEstate,
     deceasedName,
-    accidentInsurerAndClaimNo,
+    dateOfDeath,
+    estateAdministratorsDetails,
+    isEstateBeneficiary,
+    otherBeneficiariesDetails,
+    involvesRoadAccident,
+    policeAbstractEnclosed,
+    injuredOrKilledDetails,
+    insuredDefendantDetails,
+    insurerDetails,
+    insurancePolicyNumber,
+    insuranceClaimNumber,
+    compensationAwardedKes,
+    amountPaidToComplainantKes,
     complaintTitle,
     category,
+    misconductOtherText,
     dissatisfactionDetails,
     remediesSought,
     documentsToBeReturned,
     otherRemedySpecification,
     evidenceList,
+    attachedDocumentsList,
+    dataProtectionConsent,
     swornDeclaration,
     signatureName,
-    signatureDate
+    signatureDate,
+    signatureDataUrl
   ]);
 
   useEffect(() => {
@@ -314,12 +629,23 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
       setAdvocateLskNumber(preselectedAdvocate.lskNumber);
       setLawFirmName(preselectedAdvocate.lawFirm);
       setAdvocateTown(preselectedAdvocate.county.replace(' County', ''));
+      setAdvocatePhysicalTown(preselectedAdvocate.county.replace(' County', ''));
     }
   }, [preselectedAdvocate]);
 
   const scrollTop = () => {
     const vp = document.querySelector('.content-viewport');
     if (vp) vp.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const clearFieldError = (fieldId: string) => {
+    if (fieldErrors[fieldId]) {
+      setFieldErrors((prev) => {
+        const next = { ...prev };
+        delete next[fieldId];
+        return next;
+      });
+    }
   };
 
   const handleSelectAdvocateRegistry = (lsk: string) => {
@@ -331,25 +657,35 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
       setAdvocateLskNumber(found.lskNumber);
       setLawFirmName(found.lawFirm);
       setAdvocateTown(found.county.replace(' County', ''));
+      setAdvocatePhysicalTown(found.county.replace(' County', ''));
     }
   };
 
   const toggleRemedy = (rem: string) => {
+    clearFieldError('remedies-group');
     setRemediesSought((prev) =>
       prev.includes(rem) ? prev.filter((r) => r !== rem) : [...prev, rem]
     );
+  };
+
+  const triggerInlineUpload = (docCat: DocumentExhibitCategory) => {
+    inlineFileCategoryRef.current = docCat;
+    setSelectedDocCategory(docCat);
+    fileInputRef.current?.click();
   };
 
   const handleFilesSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
     const selectedFiles = Array.from(files);
+    const activeCat = inlineFileCategoryRef.current || selectedDocCategory;
+    inlineFileCategoryRef.current = null;
     if (fileInputRef.current) fileInputRef.current.value = '';
 
     const added: EvidenceAttachment[] = await Promise.all(
       selectedFiles.map(async (file) => {
         try {
-          return await uploadEvidenceFileApi(file, selectedDocCategory);
+          return await uploadEvidenceFileApi(file, activeCat);
         } catch {
           const mime = file.type || '';
           let fileType: 'pdf' | 'image' | 'video' = 'pdf';
@@ -366,125 +702,318 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
             sizeBytes: file.size,
             uploadedAt: new Date().toISOString(),
             url: URL.createObjectURL(file),
-            documentCategory: selectedDocCategory,
+            documentCategory: activeCat,
             ocrVerified: true,
-            ocrExtractedSummary: `Verified Copy (${selectedDocCategory})`
+            ocrExtractedSummary: `Verified Copy (${activeCat})`
           };
         }
       })
     );
 
-    setEvidenceList((prev) => [...prev, ...added]);
+    setEvidenceList((prev) => {
+      const next = [...prev, ...added];
+      // Auto-sync enclosed status indicators when inline uploads happen
+      if (activeCat === 'Correspondence Copy') setCorrespondenceStatus('Enclosed');
+      if (activeCat === 'Demand Letter / Court Order') setCourtDocsEnclosed('Enclosed');
+      if (activeCat === 'Police Abstract') setPoliceAbstractEnclosed('Enclosed');
+      // Auto-append to list of attached documents
+      const addedLines = added.map((a) => `- ${a.name} (${a.documentCategory})`).join('\n');
+      setAttachedDocumentsList((curr) => (curr.trim() ? `${curr.trim()}\n${addedLines}` : addedLines));
+      return next;
+    });
   };
 
-  const validateStep = (step: number): string | null => {
+  // Comprehensive validation across all 6 steps (enforced on Submit; Next/Back remain non-blocking)
+  const collectStepIssues = (step: number): FieldValidationIssue[] => {
+    const issues: FieldValidationIssue[] = [];
     if (step === 1) {
-      if (!surname.trim() || !firstName.trim()) return 'Please enter your Surname and First Name.';
-      if (!idNumber.trim()) return 'Please enter your ID or Passport number.';
-      if (!mobilePhone.trim()) return 'Please enter your Mobile telephone number.';
-      if (!email.trim()) return 'Please enter your Email address.';
-      if (!county.trim()) return 'Please enter your County.';
-      if (onBehalfOfAnother && !representedPerson.trim()) {
-        return 'Please enter the full name of the person you are representing.';
+      if (titlePrefix === 'Other' && !titleOtherText.trim()) {
+        issues.push({ step: 1, fieldId: 'field-title-other', message: 'Please specify your title.' });
+      }
+      if (!surname.trim()) {
+        issues.push({ step: 1, fieldId: 'field-surname', message: 'Surname is required.' });
+      }
+      if (!firstName.trim()) {
+        issues.push({ step: 1, fieldId: 'field-first-name', message: 'First name is required.' });
+      }
+      if (!idNumber.trim()) {
+        issues.push({
+          step: 1,
+          fieldId: 'field-id-number',
+          message: 'Personal identification number (ID / Passport / Driving Licence) is required.'
+        });
+      }
+      if (!mobilePhone.trim()) {
+        issues.push({ step: 1, fieldId: 'field-mobile-phone', message: 'Mobile telephone number is required.' });
+      }
+      if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())) {
+        issues.push({ step: 1, fieldId: 'field-email', message: 'A valid email address is required.' });
+      }
+      if (!county.trim()) {
+        issues.push({ step: 1, fieldId: 'field-county', message: 'County is required.' });
+      }
+      if (onBehalfOfAnother) {
+        if (!representedPerson.trim()) {
+          issues.push({
+            step: 1,
+            fieldId: 'field-represented-person',
+            message: 'Complainant’s full name and postal address is required when filing on behalf of another person.'
+          });
+        }
+        if (!reasonOnBehalf.trim()) {
+          issues.push({
+            step: 1,
+            fieldId: 'field-reason-on-behalf',
+            message: 'Reason for complaining on behalf of someone else is required.'
+          });
+        }
       }
     }
     if (step === 2) {
-      if (!advocateSurname.trim() && !advocateFirstName.trim() && !lawFirmName.trim()) {
-        return 'Please enter the Advocate’s Name or Law Firm Name.';
+      if (respondentType === 'Law Firm') {
+        if (!lawFirmName.trim()) {
+          issues.push({ step: 2, fieldId: 'field-law-firm', message: 'Please enter the Law Firm name.' });
+        }
+      } else {
+        if (!advocateSurname.trim() && !advocateFirstName.trim() && !lawFirmName.trim()) {
+          issues.push({
+            step: 2,
+            fieldId: 'field-adv-surname',
+            message: 'Please enter the Advocate’s / Employee’s name or Law Firm name.'
+          });
+        }
+      }
+      if (relationshipToAdvocate === 'Other' && !relationshipOtherText.trim()) {
+        issues.push({
+          step: 2,
+          fieldId: 'field-relationship-other',
+          message: 'Please specify your relationship to the advocate.'
+        });
       }
     }
     if (step === 3) {
-      if (!raisedDetailsOrReason.trim()) {
-        return raisedInWriting === 'Yes'
-          ? 'Please specify who you wrote to regarding this complaint.'
-          : 'Please state briefly why you have not raised the complaint in writing.';
+      if (raisedInWriting === 'Yes' && !raisedWithWhom.trim()) {
+        issues.push({
+          step: 3,
+          fieldId: 'field-raised-with-whom',
+          message: 'Please state who you raised the complaint with in writing.'
+        });
+      }
+      if (raisedInWriting === 'No' && !reasonNotRaisedInWriting.trim()) {
+        issues.push({
+          step: 3,
+          fieldId: 'field-reason-not-raised',
+          message: 'Please briefly advise why you have not raised the matter in writing.'
+        });
+      }
+      if (hadWrittenFeeAgreement === 'No' && !feeUnderstandingExplanation.trim()) {
+        issues.push({
+          step: 3,
+          fieldId: 'field-fee-understanding',
+          message: 'Please explain your understanding regarding payment of fees, expenses, and costs.'
+        });
+      }
+      if (suedForUnpaidFees === 'Yes' && !suedCommencementDate) {
+        issues.push({
+          step: 3,
+          fieldId: 'field-sued-date',
+          message: 'Please indicate when the advocate commenced legal proceedings for unpaid fees.'
+        });
       }
     }
     if (step === 4) {
-      if (!workInstructedDescription.trim()) return 'Please describe the legal work instructed.';
-      if (!workStatusSoFar.trim()) return 'Please state the current status of the legal work.';
+      if (legalMatterType === 'Other' && !legalMatterOtherText.trim()) {
+        issues.push({
+          step: 4,
+          fieldId: 'field-matter-other',
+          message: 'Please specify the nature of the legal matter.'
+        });
+      }
+      if (!workInstructedDescription.trim()) {
+        issues.push({
+          step: 4,
+          fieldId: 'field-work-instructed',
+          message: 'Please state what kind of legal work you instructed the advocate to do (Q15a).'
+        });
+      }
+      if (!workStatusSoFar.trim()) {
+        issues.push({
+          step: 4,
+          fieldId: 'field-work-status',
+          message: 'Please state the status of the legal work done so far (Q15b).'
+        });
+      }
     }
     if (step === 5) {
-      if (!dissatisfactionDetails.trim()) return 'Please describe your complaint against the advocate.';
+      if (category === 'Other' && !misconductOtherText.trim()) {
+        issues.push({
+          step: 5,
+          fieldId: 'field-misconduct-other',
+          message: 'Please specify the misconduct type.'
+        });
+      }
+      if (!dissatisfactionDetails.trim()) {
+        issues.push({
+          step: 5,
+          fieldId: 'field-dissatisfaction',
+          message: 'Please describe what you are dissatisfied with and what the advocate did wrong or failed to do (Q22).'
+        });
+      }
       if (remediesSought.length === 0 && !otherRemedySpecification.trim()) {
-        return 'Please select at least one desired remedy.';
+        issues.push({
+          step: 5,
+          fieldId: 'remedies-group',
+          message: 'Please select at least one desired remedy or specify another remedy (Q23).'
+        });
+      }
+      if (
+        remediesSought.includes('Have my documents/file returned to me') &&
+        !documentsToBeReturned.trim()
+      ) {
+        issues.push({
+          step: 5,
+          fieldId: 'field-docs-returned',
+          message: 'Please specify the documents you want returned (Q23).'
+        });
       }
     }
     if (step === 6) {
-      if (!swornDeclaration) return 'Please check the Declaration box to proceed.';
-      if (!signatureName.trim()) return 'Please enter your full name as signature.';
+      if (!dataProtectionConsent) {
+        issues.push({
+          step: 6,
+          fieldId: 'field-dp-consent',
+          message: 'Please acknowledge the Kenya Data Protection Act (2019) notice and consent.'
+        });
+      }
+      if (!swornDeclaration) {
+        issues.push({
+          step: 6,
+          fieldId: 'field-declaration',
+          message: 'Please check the Declaration box confirming truth and disclosure to the advocate.'
+        });
+      }
+      if (!signatureDataUrl) {
+        issues.push({
+          step: 6,
+          fieldId: 'field-signature-pad',
+          message: 'Please draw your signature in the signature box (ACC requires a duly signed Help Form).'
+        });
+      }
+      if (!signatureName.trim()) {
+        issues.push({
+          step: 6,
+          fieldId: 'field-signature-name',
+          message: 'Please enter your full name alongside your signature.'
+        });
+      }
+      if (!signatureDate) {
+        issues.push({
+          step: 6,
+          fieldId: 'field-signature-date',
+          message: 'Please enter the signature date.'
+        });
+      }
     }
-    return null;
+    return issues;
   };
 
-  // Allow free navigation forward/backward across steps without blocking
+  const isStepComplete = (step: number) => collectStepIssues(step).length === 0;
+
+  // Keep Next, Back, and Step Jump completely non-blocking per user requirement
   const handleNext = () => {
-    setFormError(null);
     const next = Math.min(FORM_STEPS.length, currentStep + 1);
     if (next === 6 && !signatureName.trim() && (firstName.trim() || surname.trim())) {
-      setSignatureName(`${firstName} ${surname}`.trim().toUpperCase());
+      setSignatureName(`${firstName} ${otherNames} ${surname}`.replace(/\s+/g, ' ').trim().toUpperCase());
     }
     setCurrentStep(next);
     scrollTop();
   };
 
   const handleBack = () => {
-    setFormError(null);
     setCurrentStep((prev) => Math.max(1, prev - 1));
     scrollTop();
   };
 
   const handleStepClick = (targetStep: number) => {
-    setFormError(null);
     if (targetStep === 6 && !signatureName.trim() && (firstName.trim() || surname.trim())) {
-      setSignatureName(`${firstName} ${surname}`.trim().toUpperCase());
+      setSignatureName(`${firstName} ${otherNames} ${surname}`.replace(/\s+/g, ' ').trim().toUpperCase());
     }
     setCurrentStep(targetStep);
     scrollTop();
   };
 
-  const focusFirstMissingField = () => {
+  const jumpToField = (step: number, fieldId: string) => {
+    setCurrentStep(step);
     setTimeout(() => {
-      const container = formBodyRef.current;
-      if (!container) return;
-      const inputs = Array.from(
-        container.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
-          'input:not([type="file"]):not([type="radio"]), textarea, select'
-        )
-      );
-      const firstEmpty = inputs.find((el) => {
-        if (el.type === 'checkbox') return !(el as HTMLInputElement).checked;
-        return !el.value.trim();
-      });
-      if (firstEmpty) {
-        firstEmpty.focus();
-        firstEmpty.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const el = document.getElementById(fieldId);
+      if (el) {
+        el.focus?.();
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else {
+        scrollTop();
       }
-    }, 80);
+    }, 90);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const allIssues: FieldValidationIssue[] = [];
     for (let s = 1; s <= FORM_STEPS.length; s++) {
-      const err = validateStep(s);
-      if (err) {
-        const stepTitle = FORM_STEPS[s - 1]?.title || `Step ${s}`;
-        setFormError(`Step ${s} (${stepTitle}): ${err}`);
-        setCurrentStep(s);
-        scrollTop();
-        focusFirstMissingField();
-        return;
-      }
+      allIssues.push(...collectStepIssues(s));
     }
-    setFormError(null);
+
+    if (allIssues.length > 0) {
+      setValidationIssues(allIssues);
+      const errMap: Record<string, string> = {};
+      for (const issue of allIssues) {
+        if (!errMap[issue.fieldId]) errMap[issue.fieldId] = issue.message;
+      }
+      setFieldErrors(errMap);
+      jumpToField(allIssues[0].step, allIssues[0].fieldId);
+      return;
+    }
+
+    setValidationIssues([]);
+    setFieldErrors({});
+    setIsSubmitting(true);
     submittedRef.current = true;
     onDraftSubmitted(draftId);
 
-    const complainantFullName = `${titlePrefix} ${firstName} ${surname}`.replace(/\s+/g, ' ').trim();
+    const resolvedTitle = titlePrefix === 'Other' ? titleOtherText.trim() : titlePrefix;
+    const complainantFullName = `${resolvedTitle} ${firstName} ${otherNames} ${surname}`
+      .replace(/\s+/g, ' ')
+      .trim();
     const advocateFullName =
-      [advocateFirstName, advocateSurname].filter(Boolean).length > 0
-        ? `Adv. ${[advocateFirstName, advocateSurname].filter(Boolean).join(' ')}`
+      [advocateFirstName, advocateOtherName, advocateSurname].filter(Boolean).length > 0
+        ? `${respondentType === 'Advocate' ? 'Adv. ' : ''}${[advocateFirstName, advocateOtherName, advocateSurname]
+            .filter(Boolean)
+            .join(' ')}`
         : lawFirmName.trim();
+
+    const combinedSuitParticulars =
+      suitFiled === 'Yes'
+        ? [
+            suitNumber.trim() ? `Suit No: ${suitNumber.trim()}` : '',
+            suitCourt.trim() ? `Court: ${suitCourt.trim()}` : '',
+            suitParties.trim() ? `Parties: ${suitParties.trim()}` : '',
+            suitStage.trim() ? `Stage: ${suitStage.trim()}` : ''
+          ]
+            .filter(Boolean)
+            .join(' | ')
+        : undefined;
+
+    const newAdvFullName = [newAdvocateSurname, newAdvocateMiddleName, newAdvocateOtherName]
+      .filter(Boolean)
+      .join(' ')
+      .trim();
+
+    const newAdvContactsSummary = [
+      newAdvocateOfficePhone.trim() ? `Office: ${newAdvocateOfficePhone.trim()}` : '',
+      newAdvocateMobilePhone.trim() ? `Mobile: ${newAdvocateMobilePhone.trim()}` : '',
+      newAdvocateEmail.trim() ? `Email: ${newAdvocateEmail.trim()}` : ''
+    ]
+      .filter(Boolean)
+      .join(' • ');
 
     const numericClaim = Number(claimedAmountKes || 0);
     const triage = runJuriAITriage({
@@ -493,7 +1022,9 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
       advocateName: advocateFullName,
       advocateLskNumber,
       legalMatterType,
-      evidenceCount: evidenceList.length
+      evidenceCount: evidenceList.length,
+      suedForUnpaidFees,
+      alreadyBeforeCourtOrTribunal
     });
 
     const newCaseId = `ACC-2026-${Math.floor(4200 + Math.random() * 5000)}`;
@@ -503,79 +1034,145 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
       .map(([k]) => (k === 'in_app' ? 'In-App' : k.toUpperCase()));
 
     const helpFormDetails: AccHelpFormDetails = {
-      titlePrefix,
+      titlePrefix: resolvedTitle,
+      titleOtherText: titlePrefix === 'Other' ? titleOtherText.trim() : undefined,
       surname: surname.trim(),
       firstName: firstName.trim(),
-      otherNames: '',
+      otherNames: otherNames.trim(),
       idOrPassportNumber: idNumber.trim(),
-      postalAddress: address.trim(),
-      physicalAddress: address.trim(),
-      town: county.trim(),
+      postalAddress: postalAddress.trim(),
+      physicalAddress: physicalAddress.trim(),
+      town: town.trim() || county.trim(),
       county: county.trim(),
-      subCounty: '',
-      division: '',
-      location: '',
-      subLocation: '',
+      subCounty: subCounty.trim(),
+      division: division.trim(),
+      location: location.trim(),
+      subLocation: subLocation.trim(),
       mobilePhone: mobilePhone.trim(),
-      officePhone: '',
-      homePhone: '',
+      officePhone: officePhone.trim(),
+      homePhone: homePhone.trim(),
       email: email.trim(),
       onBehalfOfAnother,
       representedPersonNameAndPostal: onBehalfOfAnother ? representedPerson.trim() : undefined,
       reasonForComplainingOnBehalf: onBehalfOfAnother ? reasonOnBehalf.trim() : undefined,
+      authorisedOnBehalf: onBehalfOfAnother ? authorisedOnBehalf : undefined,
 
+      respondentType,
       advocateSurname: advocateSurname.trim(),
       advocateFirstName: advocateFirstName.trim(),
-      advocateOtherName: '',
-      advocateFirmSize: 'Unknown',
-      advocatePostalAddress: '',
-      advocatePostcode: '',
+      advocateOtherName: advocateOtherName.trim(),
+      advocateFirmSize,
+      advocatePostalAddress: advocatePostalAddress.trim(),
+      advocatePostcode: advocatePostcode.trim(),
       advocateTown: advocateTown.trim(),
-      advocateBuilding: '',
-      advocateStreet: '',
-      advocatePhysicalTown: advocateTown.trim(),
-      advocateOfficePhone: advocateContacts.trim(),
-      advocateMobilePhone: '',
-      advocateEmail: '',
+      advocateBuilding: advocateBuilding.trim(),
+      advocateStreet: advocateStreet.trim(),
+      advocatePhysicalTown: advocatePhysicalTown.trim() || advocateTown.trim(),
+      advocateOfficePhone: advocateOfficePhone.trim(),
+      advocateMobilePhone: advocateMobilePhone.trim(),
+      advocateEmail: advocateEmail.trim(),
       relationshipToAdvocate,
+      relationshipOtherText: relationshipToAdvocate === 'Other' ? relationshipOtherText.trim() : undefined,
       firstContactDate: firstContactDate || undefined,
       lastContactDate: lastContactDate || undefined,
       raisedInWriting: raisedInWriting === 'Yes',
-      raisedWithWhom: raisedInWriting === 'Yes' ? raisedDetailsOrReason.trim() : undefined,
-      reasonNotRaisedInWriting: raisedInWriting === 'No' ? raisedDetailsOrReason.trim() : undefined,
+      raisedWithWhom: raisedInWriting === 'Yes' ? raisedWithWhom.trim() : undefined,
+      correspondenceStatus: raisedInWriting === 'Yes' ? correspondenceStatus : undefined,
+      reasonNotRaisedInWriting: raisedInWriting === 'No' ? reasonNotRaisedInWriting.trim() : undefined,
       advocateFileRefNumber: advocateFileRef.trim() || undefined,
-      advocateCeasedActing: false,
-      receivedFeeNote: false,
+      dateFirstRaisedComplaint: dateFirstRaisedComplaint || undefined,
+      advocateCeasedActing: advocateCeasedActing === 'Yes',
+      lastContactDetailsAndOccurrence: lastContactDetailsAndOccurrence.trim() || undefined,
+      receivedFeeNote: receivedFeeNote === 'Yes',
       hadWrittenFeeAgreement: hadWrittenFeeAgreement === 'Yes',
+      feeUnderstandingExplanation:
+        hadWrittenFeeAgreement === 'No' ? feeUnderstandingExplanation.trim() || undefined : undefined,
       paidAnyFee: paidAnyFee === 'Yes',
       amountFeePaidKes: paidAnyFee === 'Yes' ? Number(amountFeePaidKes || 0) : undefined,
+      issuedWithReceipts: paidAnyFee === 'Yes' ? issuedWithReceipts === 'Yes' : undefined,
       suedForUnpaidFees,
+      suedCommencementDate: suedForUnpaidFees === 'Yes' ? suedCommencementDate || undefined : undefined,
+      alreadyBeforeCourtOrTribunal,
+      alreadyBeforeCourtDetails:
+        alreadyBeforeCourtOrTribunal === 'Yes' ? alreadyBeforeCourtDetails.trim() || undefined : undefined,
       instructedNewAdvocate: instructedNewAdvocate === 'Yes',
-      newAdvocateFullName: instructedNewAdvocate === 'Yes' ? newAdvocateDetails.trim() : undefined,
+      newAdvocateSurname: instructedNewAdvocate === 'Yes' ? newAdvocateSurname.trim() || undefined : undefined,
+      newAdvocateMiddleName: instructedNewAdvocate === 'Yes' ? newAdvocateMiddleName.trim() || undefined : undefined,
+      newAdvocateOtherName: instructedNewAdvocate === 'Yes' ? newAdvocateOtherName.trim() || undefined : undefined,
+      newAdvocateFullName: instructedNewAdvocate === 'Yes' ? newAdvFullName || undefined : undefined,
+      newAdvocateFirm: instructedNewAdvocate === 'Yes' ? newAdvocateFirm.trim() || undefined : undefined,
+      newAdvocatePostalAddress:
+        instructedNewAdvocate === 'Yes' ? newAdvocatePostalAddress.trim() || undefined : undefined,
+      newAdvocatePostcode: instructedNewAdvocate === 'Yes' ? newAdvocatePostcode.trim() || undefined : undefined,
+      newAdvocateBuilding: instructedNewAdvocate === 'Yes' ? newAdvocateBuilding.trim() || undefined : undefined,
+      newAdvocateStreet: instructedNewAdvocate === 'Yes' ? newAdvocateStreet.trim() || undefined : undefined,
+      newAdvocateTown: instructedNewAdvocate === 'Yes' ? newAdvocateTown.trim() || undefined : undefined,
+      newAdvocateOfficePhone:
+        instructedNewAdvocate === 'Yes' ? newAdvocateOfficePhone.trim() || undefined : undefined,
+      newAdvocateMobilePhone:
+        instructedNewAdvocate === 'Yes' ? newAdvocateMobilePhone.trim() || undefined : undefined,
+      newAdvocateEmail: instructedNewAdvocate === 'Yes' ? newAdvocateEmail.trim() || undefined : undefined,
+      newAdvocateContacts: instructedNewAdvocate === 'Yes' ? newAdvContactsSummary || undefined : undefined,
+      newAdvocateInstructedDate:
+        instructedNewAdvocate === 'Yes' ? newAdvocateInstructedDate || undefined : undefined,
+      canContactNewAdvocate: instructedNewAdvocate === 'Yes' ? canContactNewAdvocate === 'Yes' : undefined,
 
+      legalMatterOtherText: legalMatterType === 'Other' ? legalMatterOtherText.trim() : undefined,
+      conductOccurrenceDate: conductOccurrenceDate || undefined,
       workInstructedDescription: workInstructedDescription.trim(),
       workStatusSoFar: workStatusSoFar.trim(),
-      suitParticulars: suitParticulars.trim() || undefined,
+      suitFiled: suitFiled === 'Yes',
+      suitNumber: suitFiled === 'Yes' ? suitNumber.trim() || undefined : undefined,
+      suitCourt: suitFiled === 'Yes' ? suitCourt.trim() || undefined : undefined,
+      suitParties: suitFiled === 'Yes' ? suitParties.trim() || undefined : undefined,
+      suitStage: suitFiled === 'Yes' ? suitStage.trim() || undefined : undefined,
+      courtDocsEnclosed: suitFiled === 'Yes' ? courtDocsEnclosed : undefined,
+      suitParticulars: combinedSuitParticulars,
 
-      involvesDeceasedEstate: legalMatterType === 'Probate & Succession Estate',
-      deceasedName: deceasedName.trim() || undefined,
-      involvesRoadAccident: legalMatterType === 'Insurance Payout / Personal Injury',
-      insurerDetails: accidentInsurerAndClaimNo.trim() || undefined,
+      involvesDeceasedEstate,
+      deceasedName: involvesDeceasedEstate ? deceasedName.trim() || undefined : undefined,
+      dateOfDeath: involvesDeceasedEstate ? dateOfDeath || undefined : undefined,
+      estateAdministratorsDetails: involvesDeceasedEstate
+        ? estateAdministratorsDetails.trim() || undefined
+        : undefined,
+      isEstateBeneficiary: involvesDeceasedEstate ? isEstateBeneficiary === 'Yes' : undefined,
+      otherBeneficiariesDetails: involvesDeceasedEstate
+        ? otherBeneficiariesDetails.trim() || undefined
+        : undefined,
 
+      involvesRoadAccident,
+      policeAbstractEnclosed: involvesRoadAccident ? policeAbstractEnclosed : undefined,
+      injuredOrKilledDetails: involvesRoadAccident ? injuredOrKilledDetails.trim() || undefined : undefined,
+      insuredDefendantDetails: involvesRoadAccident ? insuredDefendantDetails.trim() || undefined : undefined,
+      insurerDetails: involvesRoadAccident ? insurerDetails.trim() || undefined : undefined,
+      insurancePolicyNumber: involvesRoadAccident ? insurancePolicyNumber.trim() || undefined : undefined,
+      insuranceClaimNumber: involvesRoadAccident ? insuranceClaimNumber.trim() || undefined : undefined,
+      compensationAwardedKes:
+        involvesRoadAccident && compensationAwardedKes ? Number(compensationAwardedKes) : undefined,
+      amountPaidToComplainantKes:
+        involvesRoadAccident && amountPaidToComplainantKes ? Number(amountPaidToComplainantKes) : undefined,
+
+      misconductOtherText: category === 'Other' ? misconductOtherText.trim() : undefined,
       dissatisfactionDetails: dissatisfactionDetails.trim(),
       remediesSought,
       documentsToBeReturned: remediesSought.includes('Have my documents/file returned to me')
         ? documentsToBeReturned.trim()
         : undefined,
       otherRemedySpecification: otherRemedySpecification.trim() || undefined,
+      attachedDocumentsList: attachedDocumentsList.trim() || undefined,
 
+      dataProtectionConsent,
       signatureName: signatureName.trim(),
-      signatureDate
+      signatureDate,
+      signatureDataUrl
     };
 
+    const resolvedCategory = category === 'Other' ? 'Other' : category || triage.suggestedCategory;
     const newComplaint: ComplaintCase = {
       id: newCaseId,
-      title: complaintTitle.trim() || `${category} — ${advocateFullName}`,
+      title:
+        complaintTitle.trim() ||
+        `${category === 'Other' && misconductOtherText.trim() ? misconductOtherText.trim() : category} — ${advocateFullName}`,
       complainantName: complainantFullName,
       complainantIdNumber: idNumber.trim(),
       complainantPhone: mobilePhone.trim(),
@@ -585,10 +1182,10 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
       advocateLskNumber: advocateLskNumber.trim() || 'LSK/PENDING',
       lawFirmName: lawFirmName.trim() || `${advocateSurname.trim() || 'Respondent'} Advocates`,
       legalMatterType,
-      category: triage.suggestedCategory || category,
+      category: resolvedCategory,
       claimedAmountKes: numericClaim,
       recoveredAmountKes: 0,
-      incidentDate: firstContactDate || signatureDate,
+      incidentDate: conductOccurrenceDate || firstContactDate || signatureDate,
       submittedAt: nowIso,
       updatedAt: nowIso,
       stageIndex: 0,
@@ -607,25 +1204,25 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
         evidenceList.length > 0
           ? evidenceList
           : [
-            {
-              id: `ev-auto-${Date.now()}`,
-              name: 'ACC_Help_Form_Signed.pdf',
-              type: 'pdf',
-              mimeType: 'application/pdf',
-              sizeBytes: 210000,
-              uploadedAt: nowIso,
-              url: '#signed-form',
-              documentCategory: 'Sworn Affidavit',
-              ocrVerified: true,
-              ocrExtractedSummary: `Signed ACC Help Form (${signatureName.trim()})`
-            }
-          ],
+              {
+                id: `ev-auto-${Date.now()}`,
+                name: 'ACC_Help_Form_Signed.pdf',
+                type: 'pdf',
+                mimeType: 'application/pdf',
+                sizeBytes: 210000,
+                uploadedAt: nowIso,
+                url: '#signed-form',
+                documentCategory: 'Sworn Affidavit',
+                ocrVerified: true,
+                ocrExtractedSummary: `Signed ACC Help Form (${signatureName.trim()})`
+              }
+            ],
       timeline: [
         {
           id: `tl-${Date.now()}`,
           stageIndex: 0,
           title: 'Complaint Submitted via Official ACC Help Form',
-          description: `Classified under "${triage.suggestedCategory || category}" (${formatKes(numericClaim)}).`,
+          description: `Classified under "${resolvedCategory}" (${formatKes(numericClaim)}).`,
           timestamp: nowIso,
           actor: complainantFullName,
           channelNotified: activeChannels
@@ -633,25 +1230,203 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
       ]
     };
 
-    if (onClearPreselectedAdvocate) onClearPreselectedAdvocate();
-    onSubmitComplaint(newComplaint);
+    try {
+      if (onClearPreselectedAdvocate) onClearPreselectedAdvocate();
+      const saved = await onSubmitComplaint(newComplaint);
+      setSubmittedReceipt((saved as ComplaintCase) || newComplaint);
+      scrollTop();
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
+  const renderFieldError = (fieldId: string) =>
+    fieldErrors[fieldId] ? (
+      <div
+        role="alert"
+        style={{
+          color: 'var(--acc-red-text)',
+          fontSize: '0.75rem',
+          fontWeight: 600,
+          marginTop: '4px'
+        }}
+      >
+        {fieldErrors[fieldId]}
+      </div>
+    ) : null;
+
+  const countAttachments = (cat: DocumentExhibitCategory) =>
+    evidenceList.filter((e) => e.documentCategory === cat).length;
+
   const activeStepMeta = FORM_STEPS[currentStep - 1];
+
+  // =========================================================================
+  // POST-SUBMISSION ACKNOWLEDGEMENT RECEIPT (Printable / Saveable as PDF)
+  // =========================================================================
+  if (submittedReceipt) {
+    const hf = submittedReceipt.helpFormDetails;
+    return (
+      <div className="tab-view active">
+        <div className="acc-form-shell" style={{ maxWidth: '860px', margin: '0 auto' }}>
+          <div
+            className="glass-card"
+            style={{
+              padding: '28px',
+              borderTop: '4px solid var(--acc-green-text)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '20px'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>
+              <div>
+                <span className="pill-tag green" style={{ marginBottom: '8px', display: 'inline-flex' }}>
+                  <i className="fa-solid fa-circle-check"></i> Complaint Filed & Digitally Signed
+                </span>
+                <h2 style={{ margin: '6px 0 4px', color: 'var(--acc-brand-heading)' }}>
+                  Official Submission Acknowledgement
+                </h2>
+                <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
+                  Keep your File Reference / Tracking Number safe. The Advocates Complaints Commission will notify you of its decision in writing.
+                </p>
+              </div>
+              <div
+                style={{
+                  padding: '12px 18px',
+                  borderRadius: '10px',
+                  background: 'var(--acc-accent-soft)',
+                  border: '1px solid var(--acc-accent-border)',
+                  textAlign: 'right'
+                }}
+              >
+                <div style={{ fontSize: '0.7rem', textTransform: 'uppercase', fontWeight: 700, color: 'var(--text-muted)' }}>
+                  ACC Reference / Tracking No.
+                </div>
+                <div style={{ fontSize: '1.25rem', fontWeight: 900, fontFamily: 'JetBrains Mono', color: 'var(--acc-accent)' }}>
+                  {submittedReceipt.id}
+                </div>
+              </div>
+            </div>
+
+            {(hf?.suedForUnpaidFees === 'Yes' || hf?.alreadyBeforeCourtOrTribunal === 'Yes') && (
+              <div
+                style={{
+                  padding: '12px 16px',
+                  borderRadius: '8px',
+                  background: 'var(--acc-red-soft)',
+                  border: '1px solid var(--acc-red-border)',
+                  color: 'var(--acc-red-text)',
+                  fontSize: '0.82rem',
+                  lineHeight: 1.5
+                }}
+              >
+                <strong>Jurisdictional Review Flagged:</strong> Because you indicated that{' '}
+                {hf?.suedForUnpaidFees === 'Yes'
+                  ? 'the advocate has already commenced legal proceedings for unpaid fees'
+                  : 'this matter is already before a court or the Advocates Disciplinary Tribunal'}
+                , ACC State Counsel will review jurisdiction first during Preliminary Assessment and notify you in writing.
+              </div>
+            )}
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', fontSize: '0.84rem' }}>
+              <div style={{ padding: '12px', borderRadius: '8px', background: 'var(--subtle-surface)', border: '1px solid var(--subtle-border)' }}>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Complainant</div>
+                <strong>{submittedReceipt.complainantName}</strong>
+                <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                  ID: {submittedReceipt.complainantIdNumber} • {submittedReceipt.complainantPhone}
+                </div>
+              </div>
+              <div style={{ padding: '12px', borderRadius: '8px', background: 'var(--subtle-surface)', border: '1px solid var(--subtle-border)' }}>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Respondent ({hf?.respondentType || 'Advocate'})</div>
+                <strong>{submittedReceipt.advocateName}</strong>
+                <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                  {submittedReceipt.lawFirmName} • {submittedReceipt.advocateLskNumber}
+                </div>
+              </div>
+              <div style={{ padding: '12px', borderRadius: '8px', background: 'var(--subtle-surface)', border: '1px solid var(--subtle-border)' }}>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Classification & Priority</div>
+                <strong>{submittedReceipt.category}</strong>
+                <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                  {submittedReceipt.urgency} Priority • {submittedReceipt.evidence.length} exhibit(s)
+                </div>
+              </div>
+            </div>
+
+            {hf?.signatureDataUrl && (
+              <div style={{ padding: '12px 14px', borderRadius: '8px', background: 'var(--subtle-surface)', border: '1px solid var(--subtle-border)' }}>
+                <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '6px' }}>
+                  RECORDED ELECTRONIC SIGNATURE
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+                  <img
+                    src={hf.signatureDataUrl}
+                    alt="Complainant Signature"
+                    style={{ height: '56px', background: '#fff', borderRadius: '6px', border: '1px solid var(--subtle-border)', padding: '4px' }}
+                  />
+                  <div style={{ fontSize: '0.8rem' }}>
+                    <div><strong>Signed by:</strong> {hf.signatureName}</div>
+                    <div><strong>Date:</strong> {hf.signatureDate}</div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div style={{ padding: '14px 16px', borderRadius: '8px', background: 'var(--subtle-surface)', border: '1px solid var(--subtle-border)', fontSize: '0.82rem', lineHeight: 1.55 }}>
+              <strong style={{ color: 'var(--acc-brand-heading)' }}>What Happens Next (ACC Statutory Process — Free of Charge):</strong>
+              <ol style={{ margin: '8px 0 0 18px', padding: 0 }}>
+                <li><strong>Preliminary Assessment (7–14 days):</strong> ACC State Counsel verifies statutory jurisdiction under Section 53(1) of the Advocates Act (Cap 16).</li>
+                <li><strong>Advocate Response / ADR Routing (21 days):</strong> A 21-day notice is issued to the respondent advocate; eligible disputes may be routed to In-House Dispute Resolution (IHDR) / Early ADR.</li>
+                <li><strong>Investigation / Disciplinary Tribunal:</strong> Serious professional misconduct is investigated and prosecuted before the Advocates Disciplinary Tribunal. You will be notified of decisions in writing.</li>
+              </ol>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="action-btn-secondary"
+                onClick={() => window.print()}
+              >
+                <i className="fa-solid fa-print"></i>
+                <span>Print / Save PDF Receipt</span>
+              </button>
+
+              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                {onGoToCases && (
+                  <button type="button" className="action-btn-primary" onClick={onGoToCases}>
+                    <i className="fa-solid fa-folder-open"></i>
+                    <span>Track My Complaints</span>
+                  </button>
+                )}
+                {onCancel && (
+                  <button type="button" className="acc-back-btn" onClick={onCancel}>
+                    Return to Dashboard
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="tab-view active">
       <div className="acc-form-shell">
-        {/* Clean Minimal Header Row matching complaints.jpeg */}
+        {/* Top Bar */}
         <div className="acc-form-topbar">
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-            <h2>Complaint Application</h2>
+            <h2>Complaint Application (ACC Help Form)</h2>
             {draftSavedAt && (
               <span className="pill-tag bronze" style={{ fontSize: '0.7rem' }}>
                 <i className="fa-solid fa-cloud-arrow-up"></i>
                 Draft Saved
               </span>
             )}
+            <span className="pill-tag green" style={{ fontSize: '0.7rem' }}>
+              <i className="fa-solid fa-shield-check"></i>
+              Free of Charge
+            </span>
           </div>
           {onCancel && (
             <button type="button" className="acc-cancel-btn" onClick={onCancel}>
@@ -659,6 +1434,67 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
             </button>
           )}
         </div>
+
+        {/* Statutory Scope, Free-of-Charge & Expectations Notice */}
+        <div
+          style={{
+            marginBottom: '16px',
+            padding: '14px 18px',
+            borderRadius: '10px',
+            background: 'var(--subtle-surface)',
+            border: '1px solid var(--acc-accent-border)',
+            borderLeft: '4px solid #94510d',
+            fontSize: '0.82rem',
+            lineHeight: 1.55
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+            <strong style={{ color: 'var(--acc-brand-heading)', fontSize: '0.86rem' }}>
+              <i className="fa-solid fa-scale-balanced" style={{ color: 'var(--acc-accent)', marginRight: '8px' }}></i>
+              Before You File — Important Statutory Notice (Advocates Act, Cap 16, s.53(1) & s.60)
+            </strong>
+            <button
+              type="button"
+              onClick={() => setShowScopeNotice((v) => !v)}
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: 'var(--acc-accent)',
+                fontWeight: 700,
+                fontSize: '0.76rem',
+                cursor: 'pointer'
+              }}
+            >
+              {showScopeNotice ? 'Hide Notice' : 'Show Notice'}
+            </button>
+          </div>
+          {showScopeNotice && (
+            <ul style={{ margin: '8px 0 0 18px', padding: 0, color: 'var(--text-main)' }}>
+              <li>
+                <strong>Services Are Free of Charge:</strong> Filing a complaint with the Advocates Complaints Commission (ACC) costs nothing. Do not pay anyone to submit this form.
+              </li>
+              <li>
+                <strong>What ACC Can & Cannot Handle:</strong> ACC investigates professional misconduct by <strong>Advocates, Law Firms, and their employees only</strong>. It has <strong>no jurisdiction</strong> over Judges or Magistrates (contact the Judicial Service Commission), Police (IPOA), or ordinary civil/land/contract disputes (Courts).
+              </li>
+              <li>
+                <strong>No Court Compensation Orders:</strong> ACC conducts In-House Dispute Resolution (IHDR)/ADR and prosecutes misconduct before the Advocates Disciplinary Tribunal, but it is <strong>not a court</strong> and cannot order an advocate to pay damages or compensation.
+              </li>
+              <li>
+                <strong>Copies Only & Written Decision:</strong> Send <strong>copies only</strong>. All documents received, whether originals or copies, become the property of the Commission and are subject to future destruction. The Commission will review your complaint and notify you of its decision in writing.
+              </li>
+            </ul>
+          )}
+        </div>
+
+        {/* Hidden shared file input for both inline section uploads and Step 6 uploads */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept=".pdf,image/*,video/*"
+          onChange={handleFilesSelected}
+          style={{ display: 'none' }}
+        />
 
         {/* Two-Pane Split Form Card */}
         <div className="acc-split-card">
@@ -668,7 +1504,8 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
             <div className="acc-step-list">
               {FORM_STEPS.map((st, idx) => {
                 const isActive = st.num === currentStep;
-                const isCompleted = validateStep(st.num) === null;
+                const isCompleted = isStepComplete(st.num);
+                const stepHasErrors = validationIssues.some((i) => i.step === st.num);
                 return (
                   <div key={st.num} className="acc-step-item-wrap">
                     <button
@@ -679,7 +1516,12 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       <span className="acc-step-dot-outer">
                         <span className="acc-step-dot-inner" />
                       </span>
-                      <span>{st.title}</span>
+                      <span>
+                        {st.title}
+                        {stepHasErrors && (
+                          <span style={{ color: 'var(--acc-red-text)', marginLeft: '6px', fontWeight: 800 }}>!</span>
+                        )}
+                      </span>
                     </button>
                     {idx < FORM_STEPS.length - 1 && (
                       <div className={`acc-step-connector ${isCompleted || isActive ? 'done' : ''}`} />
@@ -700,29 +1542,69 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
             </div>
 
             <div className="acc-split-fields" ref={formBodyRef}>
-              {formError && (
+              {/* Validation Summary Banner (shown when Submit catches missing required fields) */}
+              {validationIssues.length > 0 && (
                 <div
+                  role="alert"
                   style={{
-                    padding: '10px 14px',
-                    borderRadius: '6px',
+                    padding: '12px 16px',
+                    borderRadius: '8px',
                     background: 'var(--acc-red-soft)',
                     border: '1px solid var(--acc-red-border)',
                     color: 'var(--acc-red-text)',
-                    fontSize: '0.84rem',
-                    fontWeight: 600
+                    fontSize: '0.82rem'
                   }}
                 >
-                  {formError}
+                  <div style={{ fontWeight: 800, marginBottom: '6px' }}>
+                    <i className="fa-solid fa-circle-exclamation" style={{ marginRight: '6px' }}></i>
+                    Please complete {validationIssues.length} required item(s) before submitting:
+                  </div>
+                  <ul style={{ margin: '0 0 0 18px', padding: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    {validationIssues.slice(0, 8).map((iss, idx) => (
+                      <li key={idx}>
+                        <button
+                          type="button"
+                          onClick={() => jumpToField(iss.step, iss.fieldId)}
+                          style={{
+                            background: 'transparent',
+                            border: 'none',
+                            padding: 0,
+                            color: 'inherit',
+                            textDecoration: 'underline',
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                            fontSize: '0.8rem'
+                          }}
+                        >
+                          Step {iss.step} ({FORM_STEPS[iss.step - 1]?.title}): {iss.message}
+                        </button>
+                      </li>
+                    ))}
+                    {validationIssues.length > 8 && (
+                      <li>...and {validationIssues.length - 8} more item(s).</li>
+                    )}
+                  </ul>
                 </div>
               )}
 
-              {/* STEP 1: PERSONAL DETAILS */}
+              {/* ================================================================= */}
+              {/* STEP 1: PERSONAL DETAILS (PDF SECTION ONE: Q1–Q7)                 */}
+              {/* ================================================================= */}
               {currentStep === 1 && (
                 <>
-                  <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr 1fr', gap: '14px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr 1fr 1fr', gap: '12px' }}>
                     <div>
-                      <label className="form-label">Title *</label>
-                      <select className="form-select" value={titlePrefix} onChange={(e) => setTitlePrefix(e.target.value)}>
+                      <label className="form-label" htmlFor="field-title">Title *</label>
+                      <select
+                        id="field-title"
+                        className="form-select"
+                        required
+                        value={titlePrefix}
+                        onChange={(e) => {
+                          setTitlePrefix(e.target.value);
+                          clearFieldError('field-title-other');
+                        }}
+                      >
                         <option value="Mr">Mr</option>
                         <option value="Mrs">Mrs</option>
                         <option value="Miss">Miss</option>
@@ -732,84 +1614,270 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       </select>
                     </div>
                     <div>
-                      <label className="form-label">Surname *</label>
+                      <label className="form-label" htmlFor="field-surname">Surname *</label>
                       <input
-                        id="complainant-full-name"
+                        id="field-surname"
                         type="text"
                         className="form-input"
+                        required
+                        aria-invalid={Boolean(fieldErrors['field-surname'])}
                         value={surname}
-                        onChange={(e) => setSurname(e.target.value)}
+                        onChange={(e) => {
+                          setSurname(e.target.value);
+                          clearFieldError('field-surname');
+                        }}
                       />
+                      {renderFieldError('field-surname')}
                     </div>
                     <div>
-                      <label className="form-label">First Name *</label>
+                      <label className="form-label" htmlFor="field-first-name">First Name *</label>
                       <input
+                        id="field-first-name"
                         type="text"
                         className="form-input"
+                        required
+                        aria-invalid={Boolean(fieldErrors['field-first-name'])}
                         value={firstName}
-                        onChange={(e) => setFirstName(e.target.value)}
+                        onChange={(e) => {
+                          setFirstName(e.target.value);
+                          clearFieldError('field-first-name');
+                        }}
+                      />
+                      {renderFieldError('field-first-name')}
+                    </div>
+                    <div>
+                      <label className="form-label" htmlFor="field-other-names">Other Name(s)</label>
+                      <input
+                        id="field-other-names"
+                        type="text"
+                        className="form-input"
+                        placeholder="Middle / other name"
+                        value={otherNames}
+                        onChange={(e) => setOtherNames(e.target.value)}
                       />
                     </div>
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '14px' }}>
+                  {titlePrefix === 'Other' && (
                     <div>
-                      <label className="form-label">ID / Passport Number *</label>
+                      <label className="form-label" htmlFor="field-title-other">Specify Other Title *</label>
                       <input
+                        id="field-title-other"
                         type="text"
                         className="form-input"
+                        required
+                        aria-invalid={Boolean(fieldErrors['field-title-other'])}
+                        placeholder="e.g. Prof., Rev., Hon."
+                        value={titleOtherText}
+                        onChange={(e) => {
+                          setTitleOtherText(e.target.value);
+                          clearFieldError('field-title-other');
+                        }}
+                      />
+                      {renderFieldError('field-title-other')}
+                    </div>
+                  )}
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
+                    <div>
+                      <label className="form-label" htmlFor="field-id-number">
+                        Personal ID Number (National ID / Passport / Driving Licence) *
+                      </label>
+                      <input
+                        id="field-id-number"
+                        type="text"
+                        className="form-input"
+                        required
+                        aria-invalid={Boolean(fieldErrors['field-id-number'])}
+                        placeholder="Enter National ID, Passport, or Driving Licence No."
                         value={idNumber}
-                        onChange={(e) => setIdNumber(e.target.value)}
+                        onChange={(e) => {
+                          setIdNumber(e.target.value);
+                          clearFieldError('field-id-number');
+                        }}
                       />
+                      {renderFieldError('field-id-number')}
                     </div>
                     <div>
-                      <label className="form-label">Mobile Number *</label>
+                      <label className="form-label" htmlFor="field-email">Email Address *</label>
                       <input
-                        type="text"
-                        className="form-input"
-                        placeholder="+254 7XX XXX XXX"
-                        value={mobilePhone}
-                        onChange={(e) => setMobilePhone(e.target.value)}
-                      />
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '14px' }}>
-                    <div>
-                      <label className="form-label">Email Address *</label>
-                      <input
+                        id="field-email"
                         type="email"
                         className="form-input"
+                        required
+                        aria-invalid={Boolean(fieldErrors['field-email'])}
+                        placeholder="name@example.com"
                         value={email}
-                        onChange={(e) => setEmail(e.target.value)}
+                        onChange={(e) => {
+                          setEmail(e.target.value);
+                          clearFieldError('field-email');
+                        }}
+                      />
+                      {renderFieldError('field-email')}
+                    </div>
+                  </div>
+
+                  {/* Q4: Separate Telephone Numbers */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '14px' }}>
+                    <div>
+                      <label className="form-label" htmlFor="field-mobile-phone">Mobile Telephone *</label>
+                      <input
+                        id="field-mobile-phone"
+                        type="tel"
+                        className="form-input"
+                        required
+                        aria-invalid={Boolean(fieldErrors['field-mobile-phone'])}
+                        placeholder="+254 7XX XXX XXX"
+                        value={mobilePhone}
+                        onChange={(e) => {
+                          setMobilePhone(e.target.value);
+                          clearFieldError('field-mobile-phone');
+                        }}
+                      />
+                      {renderFieldError('field-mobile-phone')}
+                    </div>
+                    <div>
+                      <label className="form-label" htmlFor="field-office-phone">Office Telephone</label>
+                      <input
+                        id="field-office-phone"
+                        type="tel"
+                        className="form-input"
+                        placeholder="Optional"
+                        value={officePhone}
+                        onChange={(e) => setOfficePhone(e.target.value)}
                       />
                     </div>
                     <div>
-                      <label className="form-label">County *</label>
+                      <label className="form-label" htmlFor="field-home-phone">Home Telephone</label>
                       <input
-                        type="text"
+                        id="field-home-phone"
+                        type="tel"
                         className="form-input"
-                        placeholder="e.g. Nairobi"
-                        value={county}
-                        onChange={(e) => setCounty(e.target.value)}
+                        placeholder="Optional"
+                        value={homePhone}
+                        onChange={(e) => setHomePhone(e.target.value)}
                       />
                     </div>
                   </div>
 
+                  {/* Q2: Postal Address (separate from physical) */}
                   <div>
-                    <label className="form-label">Postal or Physical Address</label>
+                    <label className="form-label" htmlFor="field-postal-address">Your Postal Address (Q2)</label>
                     <input
+                      id="field-postal-address"
                       type="text"
                       className="form-input"
-                      placeholder="P.O. Box or Street / Town"
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
+                      placeholder="e.g. P.O. Box 12345 - 00100, Nairobi"
+                      value={postalAddress}
+                      onChange={(e) => setPostalAddress(e.target.value)}
                     />
                   </div>
 
+                  {/* Q3: Physical Address Hierarchy */}
+                  <div
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: '8px',
+                      background: 'var(--subtle-surface)',
+                      border: '1px solid var(--subtle-border)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '12px'
+                    }}
+                  >
+                    <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--acc-brand-heading)' }}>
+                      Physical Address Details (Q3)
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
+                      <div>
+                        <label className="form-label" htmlFor="field-physical-address">Physical Address / Estate / Street</label>
+                        <input
+                          id="field-physical-address"
+                          type="text"
+                          className="form-input"
+                          value={physicalAddress}
+                          onChange={(e) => setPhysicalAddress(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label className="form-label" htmlFor="field-town">Town</label>
+                        <input
+                          id="field-town"
+                          type="text"
+                          className="form-input"
+                          value={town}
+                          onChange={(e) => setTown(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label className="form-label" htmlFor="field-county">County *</label>
+                        <input
+                          id="field-county"
+                          type="text"
+                          className="form-input"
+                          required
+                          aria-invalid={Boolean(fieldErrors['field-county'])}
+                          placeholder="e.g. Nairobi"
+                          value={county}
+                          onChange={(e) => {
+                            setCounty(e.target.value);
+                            clearFieldError('field-county');
+                          }}
+                        />
+                        {renderFieldError('field-county')}
+                      </div>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '12px' }}>
+                      <div>
+                        <label className="form-label" htmlFor="field-subcounty">Sub-County</label>
+                        <input
+                          id="field-subcounty"
+                          type="text"
+                          className="form-input"
+                          value={subCounty}
+                          onChange={(e) => setSubCounty(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label className="form-label" htmlFor="field-division">Division</label>
+                        <input
+                          id="field-division"
+                          type="text"
+                          className="form-input"
+                          value={division}
+                          onChange={(e) => setDivision(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label className="form-label" htmlFor="field-location">Location</label>
+                        <input
+                          id="field-location"
+                          type="text"
+                          className="form-input"
+                          value={location}
+                          onChange={(e) => setLocation(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label className="form-label" htmlFor="field-sublocation">Sub-Location</label>
+                        <input
+                          id="field-sublocation"
+                          type="text"
+                          className="form-input"
+                          value={subLocation}
+                          onChange={(e) => setSubLocation(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Q6 & Q7: Filing on behalf of another person */}
                   <div>
-                    <label className="form-label">Are you complaining on behalf of another person? *</label>
+                    <label className="form-label" htmlFor="field-on-behalf">
+                      Q6. Are you making this complaint on behalf of another person such as a client or relative? *
+                    </label>
                     <select
+                      id="field-on-behalf"
                       className="form-select"
                       value={onBehalfOfAnother ? 'Yes' : 'No'}
                       onChange={(e) => setOnBehalfOfAnother(e.target.value === 'Yes')}
@@ -820,122 +1888,367 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   </div>
 
                   {onBehalfOfAnother && (
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
-                      <div>
-                        <label className="form-label">Complainant’s Full Name & Address *</label>
-                        <input
-                          type="text"
-                          className="form-input"
-                          value={representedPerson}
-                          onChange={(e) => setRepresentedPerson(e.target.value)}
-                        />
+                    <div
+                      style={{
+                        padding: '14px',
+                        borderRadius: '8px',
+                        background: 'var(--subtle-surface)',
+                        border: '1px solid var(--acc-accent-border)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '12px'
+                      }}
+                    >
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+                        <div>
+                          <label className="form-label" htmlFor="field-represented-person">
+                            Q7(a). Complainant’s Full Name & Postal Address *
+                          </label>
+                          <input
+                            id="field-represented-person"
+                            type="text"
+                            className="form-input"
+                            required
+                            aria-invalid={Boolean(fieldErrors['field-represented-person'])}
+                            value={representedPerson}
+                            onChange={(e) => {
+                              setRepresentedPerson(e.target.value);
+                              clearFieldError('field-represented-person');
+                            }}
+                          />
+                          {renderFieldError('field-represented-person')}
+                        </div>
+                        <div>
+                          <label className="form-label" htmlFor="field-reason-on-behalf">
+                            Q7(b). Reason for Complaining on Behalf of Someone Else *
+                          </label>
+                          <input
+                            id="field-reason-on-behalf"
+                            type="text"
+                            className="form-input"
+                            required
+                            aria-invalid={Boolean(fieldErrors['field-reason-on-behalf'])}
+                            value={reasonOnBehalf}
+                            onChange={(e) => {
+                              setReasonOnBehalf(e.target.value);
+                              clearFieldError('field-reason-on-behalf');
+                            }}
+                          />
+                          {renderFieldError('field-reason-on-behalf')}
+                        </div>
                       </div>
-                      <div>
-                        <label className="form-label">Reason for Complaining on Their Behalf</label>
-                        <input
-                          type="text"
-                          className="form-input"
-                          value={reasonOnBehalf}
-                          onChange={(e) => setReasonOnBehalf(e.target.value)}
-                        />
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '12px', alignItems: 'end' }}>
+                        <div>
+                          <label className="form-label" htmlFor="field-authorised-on-behalf">
+                            Q7(c). Are you authorised to make this complaint on behalf of this person? *
+                          </label>
+                          <select
+                            id="field-authorised-on-behalf"
+                            className="form-select"
+                            value={authorisedOnBehalf}
+                            onChange={(e) => setAuthorisedOnBehalf(e.target.value as 'Yes' | 'No')}
+                          >
+                            <option value="Yes">Yes — I have written authorization (attach copy)</option>
+                            <option value="No">No — I do not yet have written authorization</option>
+                          </select>
+                        </div>
+                        {authorisedOnBehalf === 'Yes' && (
+                          <button
+                            type="button"
+                            className="acc-back-btn"
+                            onClick={() => triggerInlineUpload('Written Authorization')}
+                            style={{ height: '41px' }}
+                          >
+                            <i className="fa-solid fa-paperclip" style={{ marginRight: '6px' }}></i>
+                            Attach Authorization ({countAttachments('Written Authorization')})
+                          </button>
+                        )}
                       </div>
+
+                      {authorisedOnBehalf === 'No' && (
+                        <div
+                          style={{
+                            padding: '10px 12px',
+                            borderRadius: '6px',
+                            background: 'var(--acc-red-soft)',
+                            border: '1px solid var(--acc-red-border)',
+                            color: 'var(--acc-red-text)',
+                            fontSize: '0.8rem'
+                          }}
+                        >
+                          <i className="fa-solid fa-triangle-exclamation" style={{ marginRight: '6px' }}></i>
+                          <strong>Written Authorization Required:</strong> Please seek written authorization from the person you are representing. Without written authorization, the Commission may not be able to process the complaint.
+                        </div>
+                      )}
                     </div>
                   )}
                 </>
               )}
 
-              {/* STEP 2: ADVOCATE DETAILS */}
+              {/* ================================================================= */}
+              {/* STEP 2: ADVOCATE / FIRM DETAILS (PDF SECTION TWO A: Q8–Q10)       */}
+              {/* ================================================================= */}
               {currentStep === 2 && (
                 <>
-                  <div>
-                    <label className="form-label">Select Known Advocate from LSK Registry (Optional)</label>
-                    <select
-                      className="form-select"
-                      value=""
-                      onChange={(e) => {
-                        if (e.target.value) handleSelectAdvocateRegistry(e.target.value);
-                      }}
-                    >
-                      <option value="">Choose advocate or type manually below...</option>
-                      {advocates.map((a) => (
-                        <option key={a.id} value={a.lskNumber}>
-                          {a.name} ({a.lskNumber}) — {a.lawFirm}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                     <div>
-                      <label className="form-label">Advocate’s Surname *</label>
-                      <input
-                        type="text"
-                        className="form-input"
-                        value={advocateSurname}
-                        onChange={(e) => setAdvocateSurname(e.target.value)}
-                      />
+                      <label className="form-label" htmlFor="field-respondent-type">
+                        Who Is the Subject of Your Complaint? (s.53(1)) *
+                      </label>
+                      <select
+                        id="field-respondent-type"
+                        className="form-select"
+                        value={respondentType}
+                        onChange={(e) => setRespondentType(e.target.value as any)}
+                      >
+                        <option value="Advocate">An Individual Advocate</option>
+                        <option value="Law Firm">A Law Firm</option>
+                        <option value="Employee of Law Firm">An Employee of a Law Firm</option>
+                      </select>
                     </div>
                     <div>
-                      <label className="form-label">Advocate’s First Name *</label>
+                      <label className="form-label" htmlFor="field-adv-lsk">
+                        LSK Admission / Practising No. (Optional)
+                      </label>
                       <input
-                        type="text"
-                        className="form-input"
-                        value={advocateFirstName}
-                        onChange={(e) => setAdvocateFirstName(e.target.value)}
-                      />
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
-                    <div>
-                      <label className="form-label">Law Firm Name</label>
-                      <input
-                        type="text"
-                        className="form-input"
-                        value={lawFirmName}
-                        onChange={(e) => setLawFirmName(e.target.value)}
-                      />
-                    </div>
-                    <div>
-                      <label className="form-label">LSK Number (If Known)</label>
-                      <input
+                        id="field-adv-lsk"
                         type="text"
                         className="form-input"
                         placeholder="e.g. LSK/2017/11205"
                         value={advocateLskNumber}
                         onChange={(e) => setAdvocateLskNumber(e.target.value)}
                       />
+                      <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                        Unsure of the advocate’s status? Check the{' '}
+                        <a
+                          href="https://online.lsk.or.ke/"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ color: 'var(--acc-accent)', fontWeight: 700 }}
+                        >
+                          LSK Public Online Directory ↗
+                        </a>
+                      </div>
                     </div>
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+                  {advocates.length > 0 && (
                     <div>
-                      <label className="form-label">Town / Office Location</label>
+                      <label className="form-label">Quick-Fill from ACC Local Registry (Optional)</label>
+                      <select
+                        className="form-select"
+                        value=""
+                        onChange={(e) => {
+                          if (e.target.value) handleSelectAdvocateRegistry(e.target.value);
+                        }}
+                      >
+                        <option value="">Choose an advocate or type manually below...</option>
+                        {advocates.map((a) => (
+                          <option key={a.id} value={a.lskNumber}>
+                            {a.name} ({a.lskNumber}) — {a.lawFirm}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {/* Q8: Advocate Name including Other Name */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '14px' }}>
+                    <div>
+                      <label className="form-label" htmlFor="field-adv-surname">
+                        {respondentType === 'Employee of Law Firm' ? 'Employee’s Surname *' : 'Advocate’s Surname *'}
+                      </label>
                       <input
+                        id="field-adv-surname"
                         type="text"
                         className="form-input"
-                        placeholder="Building, Street & Town"
+                        aria-invalid={Boolean(fieldErrors['field-adv-surname'])}
+                        value={advocateSurname}
+                        onChange={(e) => {
+                          setAdvocateSurname(e.target.value);
+                          clearFieldError('field-adv-surname');
+                        }}
+                      />
+                      {renderFieldError('field-adv-surname')}
+                    </div>
+                    <div>
+                      <label className="form-label" htmlFor="field-adv-first">
+                        {respondentType === 'Employee of Law Firm' ? 'Employee’s First Name' : 'Advocate’s First Name'}
+                      </label>
+                      <input
+                        id="field-adv-first"
+                        type="text"
+                        className="form-input"
+                        value={advocateFirstName}
+                        onChange={(e) => setAdvocateFirstName(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label className="form-label" htmlFor="field-adv-other">Other Name</label>
+                      <input
+                        id="field-adv-other"
+                        type="text"
+                        className="form-input"
+                        value={advocateOtherName}
+                        onChange={(e) => setAdvocateOtherName(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Q8(a) & Q8(b): Firm Name & Number of Advocates */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+                    <div>
+                      <label className="form-label" htmlFor="field-law-firm">
+                        Q8(a). Name of the Advocate’s Law Firm {respondentType === 'Law Firm' ? '*' : '(If Applicable)'}
+                      </label>
+                      <input
+                        id="field-law-firm"
+                        type="text"
+                        className="form-input"
+                        aria-invalid={Boolean(fieldErrors['field-law-firm'])}
+                        value={lawFirmName}
+                        onChange={(e) => {
+                          setLawFirmName(e.target.value);
+                          clearFieldError('field-law-firm');
+                        }}
+                      />
+                      {renderFieldError('field-law-firm')}
+                    </div>
+                    <div>
+                      <label className="form-label" htmlFor="field-firm-size">
+                        Q8(b). Number of Advocates in the Law Firm
+                      </label>
+                      <select
+                        id="field-firm-size"
+                        className="form-select"
+                        value={advocateFirmSize}
+                        onChange={(e) => setAdvocateFirmSize(e.target.value as any)}
+                      >
+                        <option value="Sole Practitioner">Sole Practitioner</option>
+                        <option value="2-10">2 – 10 Advocates</option>
+                        <option value="Above 11">Above 11 Advocates</option>
+                        <option value="Unknown">Unknown</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Q8(c)–(e): Postal & Physical Address Breakdown */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: '12px' }}>
+                    <div>
+                      <label className="form-label" htmlFor="field-adv-postal">Q8(c). Advocate’s Postal Address</label>
+                      <input
+                        id="field-adv-postal"
+                        type="text"
+                        className="form-input"
+                        placeholder="P.O. Box..."
+                        value={advocatePostalAddress}
+                        onChange={(e) => setAdvocatePostalAddress(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label className="form-label" htmlFor="field-adv-postcode">Postcode</label>
+                      <input
+                        id="field-adv-postcode"
+                        type="text"
+                        className="form-input"
+                        placeholder="e.g. 00100"
+                        value={advocatePostcode}
+                        onChange={(e) => setAdvocatePostcode(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label className="form-label" htmlFor="field-adv-town">Q8(d). Town</label>
+                      <input
+                        id="field-adv-town"
+                        type="text"
+                        className="form-input"
                         value={advocateTown}
                         onChange={(e) => setAdvocateTown(e.target.value)}
                       />
                     </div>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
                     <div>
-                      <label className="form-label">Advocate Telephone / Email</label>
+                      <label className="form-label" htmlFor="field-adv-building">Q8(e). Physical Address — Building</label>
                       <input
+                        id="field-adv-building"
                         type="text"
                         className="form-input"
-                        value={advocateContacts}
-                        onChange={(e) => setAdvocateContacts(e.target.value)}
+                        value={advocateBuilding}
+                        onChange={(e) => setAdvocateBuilding(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label className="form-label" htmlFor="field-adv-street">Street</label>
+                      <input
+                        id="field-adv-street"
+                        type="text"
+                        className="form-input"
+                        value={advocateStreet}
+                        onChange={(e) => setAdvocateStreet(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label className="form-label" htmlFor="field-adv-phys-town">Town</label>
+                      <input
+                        id="field-adv-phys-town"
+                        type="text"
+                        className="form-input"
+                        value={advocatePhysicalTown}
+                        onChange={(e) => setAdvocatePhysicalTown(e.target.value)}
                       />
                     </div>
                   </div>
 
+                  {/* Q8(f)–(g): Separate Office, Mobile & Email */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
+                    <div>
+                      <label className="form-label" htmlFor="field-adv-office-phone">Q8(f). Office Telephone</label>
+                      <input
+                        id="field-adv-office-phone"
+                        type="tel"
+                        className="form-input"
+                        value={advocateOfficePhone}
+                        onChange={(e) => setAdvocateOfficePhone(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label className="form-label" htmlFor="field-adv-mobile-phone">Mobile Telephone</label>
+                      <input
+                        id="field-adv-mobile-phone"
+                        type="tel"
+                        className="form-input"
+                        value={advocateMobilePhone}
+                        onChange={(e) => setAdvocateMobilePhone(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label className="form-label" htmlFor="field-adv-email">Q8(g). Advocate’s Email Address</label>
+                      <input
+                        id="field-adv-email"
+                        type="email"
+                        className="form-input"
+                        value={advocateEmail}
+                        onChange={(e) => setAdvocateEmail(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Q9: Relationship */}
                   <div>
-                    <label className="form-label">Your Relationship to the Advocate *</label>
+                    <label className="form-label" htmlFor="field-relationship">
+                      Q9. Describe Your Relationship to the Advocate *
+                    </label>
                     <select
+                      id="field-relationship"
                       className="form-select"
                       value={relationshipToAdvocate}
-                      onChange={(e) => setRelationshipToAdvocate(e.target.value as any)}
+                      onChange={(e) => {
+                        setRelationshipToAdvocate(e.target.value as any);
+                        clearFieldError('field-relationship-other');
+                      }}
                     >
                       <option value="I am a client">I am a client</option>
                       <option value="I am a former client">I am a former client</option>
@@ -945,65 +2258,52 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                     </select>
                   </div>
 
+                  {relationshipToAdvocate === 'Other' && (
+                    <div>
+                      <label className="form-label" htmlFor="field-relationship-other">
+                        Please Specify Your Relationship *
+                      </label>
+                      <input
+                        id="field-relationship-other"
+                        type="text"
+                        className="form-input"
+                        required
+                        aria-invalid={Boolean(fieldErrors['field-relationship-other'])}
+                        placeholder="e.g. Beneficiary of estate, witness, guarantor"
+                        value={relationshipOtherText}
+                        onChange={(e) => {
+                          setRelationshipOtherText(e.target.value);
+                          clearFieldError('field-relationship-other');
+                        }}
+                      />
+                      {renderFieldError('field-relationship-other')}
+                    </div>
+                  )}
+
+                  {/* Q10: Client Dates of Contact */}
                   {(relationshipToAdvocate === 'I am a client' || relationshipToAdvocate === 'I am a former client') && (
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '14px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                       <div>
-                        <label className="form-label">Date of First Contact</label>
+                        <label className="form-label" htmlFor="field-first-contact">Q10. Date of First Contact with Advocate</label>
                         <input
+                          id="field-first-contact"
                           type="date"
                           className="form-input"
                           value={firstContactDate}
                           max={new Date().toISOString().slice(0, 10)}
                           onChange={(e) => setFirstContactDate(e.target.value)}
-                          onClick={(e) => {
-                            try {
-                              (e.currentTarget as any).showPicker?.();
-                            } catch { }
-                          }}
-                          onFocus={(e) => {
-                            try {
-                              (e.currentTarget as any).showPicker?.();
-                            } catch { }
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Backspace' || e.key === 'Delete') {
-                              setFirstContactDate('');
-                              e.preventDefault();
-                            } else if (e.key !== 'Tab' && e.key !== 'Escape') {
-                              e.preventDefault();
-                            }
-                          }}
-                          style={{ cursor: 'pointer', caretColor: 'transparent' }}
                         />
                       </div>
                       <div>
-                        <label className="form-label">Date of Last Contact</label>
+                        <label className="form-label" htmlFor="field-last-contact">Date of Last Contact with Advocate</label>
                         <input
+                          id="field-last-contact"
                           type="date"
                           className="form-input"
                           value={lastContactDate}
                           min={firstContactDate || undefined}
                           max={new Date().toISOString().slice(0, 10)}
                           onChange={(e) => setLastContactDate(e.target.value)}
-                          onClick={(e) => {
-                            try {
-                              (e.currentTarget as any).showPicker?.();
-                            } catch { }
-                          }}
-                          onFocus={(e) => {
-                            try {
-                              (e.currentTarget as any).showPicker?.();
-                            } catch { }
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Backspace' || e.key === 'Delete') {
-                              setLastContactDate('');
-                              e.preventDefault();
-                            } else if (e.key !== 'Tab' && e.key !== 'Escape') {
-                              e.preventDefault();
-                            }
-                          }}
-                          style={{ cursor: 'pointer', caretColor: 'transparent' }}
                         />
                       </div>
                     </div>
@@ -1011,13 +2311,19 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                 </>
               )}
 
-              {/* STEP 3: PRIOR STEPS & FEES */}
+              {/* ================================================================= */}
+              {/* STEP 3: PRIOR STEPS, FEES & NEW ADVOCATE (Q11a–Q11i, Q12–Q14)     */}
+              {/* ================================================================= */}
               {currentStep === 3 && (
                 <>
+                  {/* Q11(a) */}
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                     <div>
-                      <label className="form-label">Raised Complaint in Writing with Advocate? *</label>
+                      <label className="form-label" htmlFor="field-raised-writing">
+                        Q11(a). Have you raised your complaint in writing with the advocate or a senior partner? *
+                      </label>
                       <select
+                        id="field-raised-writing"
                         className="form-select"
                         value={raisedInWriting}
                         onChange={(e) => setRaisedInWriting(e.target.value as 'Yes' | 'No')}
@@ -1027,8 +2333,11 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       </select>
                     </div>
                     <div>
-                      <label className="form-label">Advocate’s File Reference No. (If Known)</label>
+                      <label className="form-label" htmlFor="field-adv-file-ref">
+                        Q11(a)(iv). Advocate’s File Reference Number (If Known)
+                      </label>
                       <input
+                        id="field-adv-file-ref"
                         type="text"
                         className="form-input"
                         value={advocateFileRef}
@@ -1037,35 +2346,204 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                     </div>
                   </div>
 
+                  {raisedInWriting === 'Yes' ? (
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '12px', alignItems: 'end' }}>
+                      <div>
+                        <label className="form-label" htmlFor="field-raised-with-whom">
+                          Q11(a)(i). If so, who did you raise it with? *
+                        </label>
+                        <input
+                          id="field-raised-with-whom"
+                          type="text"
+                          className="form-input"
+                          required
+                          aria-invalid={Boolean(fieldErrors['field-raised-with-whom'])}
+                          value={raisedWithWhom}
+                          onChange={(e) => {
+                            setRaisedWithWhom(e.target.value);
+                            clearFieldError('field-raised-with-whom');
+                          }}
+                        />
+                        {renderFieldError('field-raised-with-whom')}
+                      </div>
+                      <div>
+                        <label className="form-label" htmlFor="field-correspondence-status">
+                          Q11(a)(ii). Relevant Correspondence Copies
+                        </label>
+                        <select
+                          id="field-correspondence-status"
+                          className="form-select"
+                          value={correspondenceStatus}
+                          onChange={(e) => setCorrespondenceStatus(e.target.value as 'Enclosed' | 'Not Enclosed')}
+                        >
+                          <option value="Enclosed">Enclosed</option>
+                          <option value="Not Enclosed">Not Enclosed</option>
+                        </select>
+                      </div>
+                      <button
+                        type="button"
+                        className="acc-back-btn"
+                        onClick={() => triggerInlineUpload('Correspondence Copy')}
+                        style={{ height: '41px' }}
+                      >
+                        <i className="fa-solid fa-paperclip" style={{ marginRight: '6px' }}></i>
+                        Attach ({countAttachments('Correspondence Copy')})
+                      </button>
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="form-label" htmlFor="field-reason-not-raised">
+                        Q11(a)(iii). If no, please briefly advise why you have not raised the matter in writing *
+                      </label>
+                      <textarea
+                        id="field-reason-not-raised"
+                        className="form-textarea"
+                        rows={2}
+                        required
+                        aria-invalid={Boolean(fieldErrors['field-reason-not-raised'])}
+                        value={reasonNotRaisedInWriting}
+                        onChange={(e) => {
+                          setReasonNotRaisedInWriting(e.target.value);
+                          clearFieldError('field-reason-not-raised');
+                        }}
+                      />
+                      {renderFieldError('field-reason-not-raised')}
+                    </div>
+                  )}
+
+                  {/* Q11(b) & Q11(c) */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+                    <div>
+                      <label className="form-label" htmlFor="field-date-first-raised">
+                        Q11(b). When did you first raise your complaint with your advocate(s)?
+                      </label>
+                      <input
+                        id="field-date-first-raised"
+                        type="date"
+                        className="form-input"
+                        max={new Date().toISOString().slice(0, 10)}
+                        value={dateFirstRaisedComplaint}
+                        onChange={(e) => setDateFirstRaisedComplaint(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label className="form-label" htmlFor="field-ceased-acting">
+                        Q11(c). Have the advocates told you they will no longer act for you?
+                      </label>
+                      <select
+                        id="field-ceased-acting"
+                        className="form-select"
+                        value={advocateCeasedActing}
+                        onChange={(e) => setAdvocateCeasedActing(e.target.value as 'Yes' | 'No')}
+                      >
+                        <option value="No">No</option>
+                        <option value="Yes">Yes</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Q11(d) */}
                   <div>
-                    <label className="form-label">
-                      {raisedInWriting === 'Yes'
-                        ? 'Who did you raise the complaint with? *'
-                        : 'Why have you not raised the matter in writing? *'}
+                    <label className="form-label" htmlFor="field-last-contact-occurrence">
+                      Q11(d). When was the last time you were in contact with the advocate and what occurred at that time?
                     </label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      value={raisedDetailsOrReason}
-                      onChange={(e) => setRaisedDetailsOrReason(e.target.value)}
+                    <textarea
+                      id="field-last-contact-occurrence"
+                      className="form-textarea"
+                      rows={2}
+                      placeholder="State the date and summarize what was discussed or occurred..."
+                      value={lastContactDetailsAndOccurrence}
+                      onChange={(e) => setLastContactDetailsAndOccurrence(e.target.value)}
                     />
                   </div>
 
+                  {/* Q11(e) & Q11(f) */}
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                     <div>
-                      <label className="form-label">Written Fee Agreement Executed? *</label>
-                      <select
-                        className="form-select"
-                        value={hadWrittenFeeAgreement}
-                        onChange={(e) => setHadWrittenFeeAgreement(e.target.value as 'Yes' | 'No')}
-                      >
-                        <option value="Yes">Yes</option>
-                        <option value="No">No</option>
-                      </select>
+                      <label className="form-label" htmlFor="field-fee-note">
+                        Q11(e). If finalised, have you received a fee note / invoice / bill of costs?
+                      </label>
+                      <div style={{ display: 'flex', gap: '8px' }}>
+                        <select
+                          id="field-fee-note"
+                          className="form-select"
+                          value={receivedFeeNote}
+                          onChange={(e) => setReceivedFeeNote(e.target.value as 'Yes' | 'No')}
+                        >
+                          <option value="No">No</option>
+                          <option value="Yes">Yes (Attach copy if available)</option>
+                        </select>
+                        {receivedFeeNote === 'Yes' && (
+                          <button
+                            type="button"
+                            className="acc-back-btn"
+                            onClick={() => triggerInlineUpload('Supporting Exhibit')}
+                            style={{ whiteSpace: 'nowrap' }}
+                          >
+                            <i className="fa-solid fa-paperclip"></i>
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <div>
-                      <label className="form-label">Have You Paid Any Fee to the Advocate? *</label>
+                      <label className="form-label" htmlFor="field-written-fee">
+                        Q11(f). Written fee agreement duly executed between you and your advocate(s)? *
+                      </label>
+                      <div style={{ display: 'flex', gap: '8px' }}>
+                        <select
+                          id="field-written-fee"
+                          className="form-select"
+                          value={hadWrittenFeeAgreement}
+                          onChange={(e) => setHadWrittenFeeAgreement(e.target.value as 'Yes' | 'No')}
+                        >
+                          <option value="Yes">Yes (Attach copy of agreement)</option>
+                          <option value="No">No</option>
+                        </select>
+                        {hadWrittenFeeAgreement === 'Yes' && (
+                          <button
+                            type="button"
+                            className="acc-back-btn"
+                            onClick={() => triggerInlineUpload('Fee Agreement')}
+                            style={{ whiteSpace: 'nowrap' }}
+                            title="Attach Fee Agreement"
+                          >
+                            <i className="fa-solid fa-paperclip"></i> ({countAttachments('Fee Agreement')})
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Q11(g): Explanation if NO written fee agreement */}
+                  {hadWrittenFeeAgreement === 'No' && (
+                    <div>
+                      <label className="form-label" htmlFor="field-fee-understanding">
+                        Q11(g). Since there was no written fee agreement, please explain your understanding regarding payment of fees, expenses, costs, etc. *
+                      </label>
+                      <textarea
+                        id="field-fee-understanding"
+                        className="form-textarea"
+                        rows={3}
+                        required
+                        aria-invalid={Boolean(fieldErrors['field-fee-understanding'])}
+                        value={feeUnderstandingExplanation}
+                        onChange={(e) => {
+                          setFeeUnderstandingExplanation(e.target.value);
+                          clearFieldError('field-fee-understanding');
+                        }}
+                      />
+                      {renderFieldError('field-fee-understanding')}
+                    </div>
+                  )}
+
+                  {/* Q11(h): Paid Any Fee + Amount + Receipts */}
+                  <div style={{ display: 'grid', gridTemplateColumns: paidAnyFee === 'Yes' ? '1fr 1fr 1fr auto' : '1fr', gap: '12px', alignItems: 'end' }}>
+                    <div>
+                      <label className="form-label" htmlFor="field-paid-fee">
+                        Q11(h). Have you paid any fee to your advocate(s)? *
+                      </label>
                       <select
+                        id="field-paid-fee"
                         className="form-select"
                         value={paidAnyFee}
                         onChange={(e) => setPaidAnyFee(e.target.value as 'Yes' | 'No')}
@@ -1074,71 +2552,370 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         <option value="Yes">Yes</option>
                       </select>
                     </div>
+                    {paidAnyFee === 'Yes' && (
+                      <>
+                        <div>
+                          <label className="form-label" htmlFor="field-amount-paid">
+                            Q11(h)(i). How much have you paid (KES)?
+                          </label>
+                          <input
+                            id="field-amount-paid"
+                            type="number"
+                            className="form-input"
+                            min={0}
+                            value={amountFeePaidKes}
+                            onChange={(e) => setAmountFeePaidKes(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <label className="form-label" htmlFor="field-receipts-issued">
+                            Q11(h)(ii). Were you issued with receipts?
+                          </label>
+                          <select
+                            id="field-receipts-issued"
+                            className="form-select"
+                            value={issuedWithReceipts}
+                            onChange={(e) => setIssuedWithReceipts(e.target.value as 'Yes' | 'No')}
+                          >
+                            <option value="No">No</option>
+                            <option value="Yes">Yes (Attach copy)</option>
+                          </select>
+                        </div>
+                        {issuedWithReceipts === 'Yes' && (
+                          <button
+                            type="button"
+                            className="acc-back-btn"
+                            onClick={() => triggerInlineUpload('Bank / M-Pesa Receipt')}
+                            style={{ height: '41px' }}
+                          >
+                            <i className="fa-solid fa-paperclip" style={{ marginRight: '5px' }}></i>
+                            ({countAttachments('Bank / M-Pesa Receipt')})
+                          </button>
+                        )}
+                      </>
+                    )}
                   </div>
 
-                  {paidAnyFee === 'Yes' && (
-                    <div>
-                      <label className="form-label">Amount of Legal Fees Paid (KES)</label>
-                      <input
-                        type="number"
-                        className="form-input"
-                        value={amountFeePaidKes}
-                        onChange={(e) => setAmountFeePaidKes(e.target.value)}
-                        min={0}
-                      />
+                  {/* Q11(i): Advocate sued for unpaid legal fees + Date + Statutory Warning */}
+                  <div
+                    style={{
+                      padding: '14px',
+                      borderRadius: '8px',
+                      background: suedForUnpaidFees === 'Yes' ? 'var(--acc-red-soft)' : 'var(--subtle-surface)',
+                      border:
+                        suedForUnpaidFees === 'Yes'
+                          ? '1px solid var(--acc-red-border)'
+                          : '1px solid var(--subtle-border)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '10px'
+                    }}
+                  >
+                    <div style={{ display: 'grid', gridTemplateColumns: suedForUnpaidFees === 'Yes' ? '1fr 1fr' : '1fr', gap: '14px' }}>
+                      <div>
+                        <label className="form-label" htmlFor="field-sued-fees">
+                          Q11(i). Has the advocate taken you to court for unpaid legal fees? *
+                        </label>
+                        <select
+                          id="field-sued-fees"
+                          className="form-select"
+                          value={suedForUnpaidFees}
+                          onChange={(e) => {
+                            setSuedForUnpaidFees(e.target.value as any);
+                            clearFieldError('field-sued-date');
+                          }}
+                        >
+                          <option value="No">No</option>
+                          <option value="Yes">Yes</option>
+                          <option value="I do not know">I do not know</option>
+                        </select>
+                      </div>
+                      {suedForUnpaidFees === 'Yes' && (
+                        <div>
+                          <label className="form-label" htmlFor="field-sued-date">
+                            When did the advocate commence the legal proceedings? *
+                          </label>
+                          <input
+                            id="field-sued-date"
+                            type="date"
+                            className="form-input"
+                            required
+                            aria-invalid={Boolean(fieldErrors['field-sued-date'])}
+                            max={new Date().toISOString().slice(0, 10)}
+                            value={suedCommencementDate}
+                            onChange={(e) => {
+                              setSuedCommencementDate(e.target.value);
+                              clearFieldError('field-sued-date');
+                            }}
+                          />
+                          {renderFieldError('field-sued-date')}
+                        </div>
+                      )}
                     </div>
-                  )}
+                    <div
+                      style={{
+                        fontSize: '0.8rem',
+                        color: suedForUnpaidFees === 'Yes' ? 'var(--acc-red-text)' : 'var(--text-muted)',
+                        fontWeight: suedForUnpaidFees === 'Yes' ? 700 : 500
+                      }}
+                    >
+                      <i className="fa-solid fa-circle-info" style={{ marginRight: '6px' }}></i>
+                      Please note: Generally, the Advocates Complaints Commission (ACC) cannot handle a complaint if the advocate has commenced legal proceedings to recover the unpaid costs.
+                    </div>
+                  </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+                  {/* Jurisdictional Sub Judice Check */}
+                  <div
+                    style={{
+                      padding: '14px',
+                      borderRadius: '8px',
+                      background:
+                        alreadyBeforeCourtOrTribunal === 'Yes' ? 'var(--acc-red-soft)' : 'var(--subtle-surface)',
+                      border:
+                        alreadyBeforeCourtOrTribunal === 'Yes'
+                          ? '1px solid var(--acc-red-border)'
+                          : '1px solid var(--subtle-border)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '10px'
+                    }}
+                  >
                     <div>
-                      <label className="form-label">Has Advocate Sued You for Unpaid Fees? *</label>
+                      <label className="form-label" htmlFor="field-before-court">
+                        Is this complaint or dispute already before a Court or the Advocates Disciplinary Tribunal? *
+                      </label>
                       <select
+                        id="field-before-court"
                         className="form-select"
-                        value={suedForUnpaidFees}
-                        onChange={(e) => setSuedForUnpaidFees(e.target.value as any)}
+                        value={alreadyBeforeCourtOrTribunal}
+                        onChange={(e) => setAlreadyBeforeCourtOrTribunal(e.target.value as any)}
                       >
                         <option value="No">No</option>
                         <option value="Yes">Yes</option>
                         <option value="I do not know">I do not know</option>
                       </select>
                     </div>
-                    <div>
-                      <label className="form-label">Instructed a New Advocate in Same Matter?</label>
-                      <select
-                        className="form-select"
-                        value={instructedNewAdvocate}
-                        onChange={(e) => setInstructedNewAdvocate(e.target.value as 'Yes' | 'No')}
-                      >
-                        <option value="No">No</option>
-                        <option value="Yes">Yes</option>
-                      </select>
-                    </div>
+                    {alreadyBeforeCourtOrTribunal === 'Yes' && (
+                      <>
+                        <div>
+                          <label className="form-label" htmlFor="field-before-court-details">
+                            Court / Tribunal Name & Case Reference Number
+                          </label>
+                          <input
+                            id="field-before-court-details"
+                            type="text"
+                            className="form-input"
+                            placeholder="e.g. Advocates Disciplinary Tribunal Cause No. ... or High Court Misc. ..."
+                            value={alreadyBeforeCourtDetails}
+                            onChange={(e) => setAlreadyBeforeCourtDetails(e.target.value)}
+                          />
+                        </div>
+                        <div style={{ fontSize: '0.8rem', color: 'var(--acc-red-text)', fontWeight: 700 }}>
+                          <i className="fa-solid fa-triangle-exclamation" style={{ marginRight: '6px' }}></i>
+                          Note: The ACC generally cannot intervene in matters already pending before a court of law or the Advocates Disciplinary Tribunal.
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Q12–Q14: New Advocate */}
+                  <div>
+                    <label className="form-label" htmlFor="field-new-adv">
+                      Q12. Have you instructed a new advocate to act for you in the same matter?
+                    </label>
+                    <select
+                      id="field-new-adv"
+                      className="form-select"
+                      value={instructedNewAdvocate}
+                      onChange={(e) => setInstructedNewAdvocate(e.target.value as 'Yes' | 'No')}
+                    >
+                      <option value="No">No</option>
+                      <option value="Yes">Yes</option>
+                    </select>
                   </div>
 
                   {instructedNewAdvocate === 'Yes' && (
-                    <div>
-                      <label className="form-label">New Advocate’s Name, Firm & Telephone</label>
-                      <input
-                        type="text"
-                        className="form-input"
-                        value={newAdvocateDetails}
-                        onChange={(e) => setNewAdvocateDetails(e.target.value)}
-                      />
+                    <div
+                      style={{
+                        padding: '14px',
+                        borderRadius: '8px',
+                        background: 'var(--subtle-surface)',
+                        border: '1px solid var(--acc-accent-border)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '12px'
+                      }}
+                    >
+                      <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--acc-brand-heading)' }}>
+                        Particulars of Your New Advocate (Q12–Q14 — We may contact them at no charge to you)
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
+                        <div>
+                          <label className="form-label">Q12(a). Surname</label>
+                          <input
+                            type="text"
+                            className="form-input"
+                            value={newAdvocateSurname}
+                            onChange={(e) => setNewAdvocateSurname(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <label className="form-label">Middle Name</label>
+                          <input
+                            type="text"
+                            className="form-input"
+                            value={newAdvocateMiddleName}
+                            onChange={(e) => setNewAdvocateMiddleName(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <label className="form-label">Other Name</label>
+                          <input
+                            type="text"
+                            className="form-input"
+                            value={newAdvocateOtherName}
+                            onChange={(e) => setNewAdvocateOtherName(e.target.value)}
+                          />
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '12px' }}>
+                        <div>
+                          <label className="form-label">Q12(b). New Advocate’s Law Firm</label>
+                          <input
+                            type="text"
+                            className="form-input"
+                            value={newAdvocateFirm}
+                            onChange={(e) => setNewAdvocateFirm(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <label className="form-label">Q13. When did you instruct them?</label>
+                          <input
+                            type="date"
+                            className="form-input"
+                            max={new Date().toISOString().slice(0, 10)}
+                            value={newAdvocateInstructedDate}
+                            onChange={(e) => setNewAdvocateInstructedDate(e.target.value)}
+                          />
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '12px' }}>
+                        <div>
+                          <label className="form-label">Q12(c)(i). Postal Address</label>
+                          <input
+                            type="text"
+                            className="form-input"
+                            value={newAdvocatePostalAddress}
+                            onChange={(e) => setNewAdvocatePostalAddress(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <label className="form-label">Postcode</label>
+                          <input
+                            type="text"
+                            className="form-input"
+                            value={newAdvocatePostcode}
+                            onChange={(e) => setNewAdvocatePostcode(e.target.value)}
+                          />
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
+                        <div>
+                          <label className="form-label">Q12(c)(ii). Building</label>
+                          <input
+                            type="text"
+                            className="form-input"
+                            value={newAdvocateBuilding}
+                            onChange={(e) => setNewAdvocateBuilding(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <label className="form-label">Street</label>
+                          <input
+                            type="text"
+                            className="form-input"
+                            value={newAdvocateStreet}
+                            onChange={(e) => setNewAdvocateStreet(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <label className="form-label">Town</label>
+                          <input
+                            type="text"
+                            className="form-input"
+                            value={newAdvocateTown}
+                            onChange={(e) => setNewAdvocateTown(e.target.value)}
+                          />
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
+                        <div>
+                          <label className="form-label">Q12(c)(iii). Office Phone</label>
+                          <input
+                            type="tel"
+                            className="form-input"
+                            value={newAdvocateOfficePhone}
+                            onChange={(e) => setNewAdvocateOfficePhone(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <label className="form-label">Mobile Phone</label>
+                          <input
+                            type="tel"
+                            className="form-input"
+                            value={newAdvocateMobilePhone}
+                            onChange={(e) => setNewAdvocateMobilePhone(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <label className="form-label">Q12(c)(iv). Email Address</label>
+                          <input
+                            type="email"
+                            className="form-input"
+                            value={newAdvocateEmail}
+                            onChange={(e) => setNewAdvocateEmail(e.target.value)}
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="form-label">
+                          Q14. Can we contact your new advocate(s) to discuss your complaint?
+                        </label>
+                        <select
+                          className="form-select"
+                          value={canContactNewAdvocate}
+                          onChange={(e) => setCanContactNewAdvocate(e.target.value as 'Yes' | 'No')}
+                        >
+                          <option value="Yes">Yes</option>
+                          <option value="No">No</option>
+                        </select>
+                      </div>
                     </div>
                   )}
                 </>
               )}
 
-              {/* STEP 4: WORK INVOLVED */}
+              {/* ================================================================= */}
+              {/* STEP 4: WORK INVOLVED & FURTHER INFO (SECTIONS 3 & 4: Q15–Q21)    */}
+              {/* ================================================================= */}
               {currentStep === 4 && (
                 <>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
                     <div>
-                      <label className="form-label">Nature of Legal Matter *</label>
+                      <label className="form-label" htmlFor="field-matter-type">Nature of Legal Matter *</label>
                       <select
+                        id="field-matter-type"
                         className="form-select"
                         value={legalMatterType}
-                        onChange={(e) => setLegalMatterType(e.target.value as LegalMatterType)}
+                        onChange={(e) => {
+                          setLegalMatterType(e.target.value as LegalMatterType);
+                          clearFieldError('field-matter-other');
+                        }}
                       >
                         {LEGAL_MATTER_TYPES.map((m) => (
                           <option key={m} value={m}>
@@ -1148,8 +2925,9 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       </select>
                     </div>
                     <div>
-                      <label className="form-label">Claimed / Disputed Amount (KES)</label>
+                      <label className="form-label" htmlFor="field-claimed-amount">Claimed / Disputed Amount (KES)</label>
                       <input
+                        id="field-claimed-amount"
                         type="number"
                         className="form-input"
                         placeholder="0"
@@ -1158,85 +2936,426 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         min={0}
                       />
                     </div>
-                  </div>
-
-                  <div>
-                    <label className="form-label">What kind of legal work did you instruct the advocate to do? *</label>
-                    <textarea
-                      className="form-textarea"
-                      rows={3}
-                      value={workInstructedDescription}
-                      onChange={(e) => setWorkInstructedDescription(e.target.value)}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="form-label">What is the status of the legal work done so far? *</label>
-                    <textarea
-                      className="form-textarea"
-                      rows={3}
-                      value={workStatusSoFar}
-                      onChange={(e) => setWorkStatusSoFar(e.target.value)}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="form-label">Court Suit Number & Court (If a suit was filed)</label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      placeholder="Optional — Suit number, court & stage reached"
-                      value={suitParticulars}
-                      onChange={(e) => setSuitParticulars(e.target.value)}
-                    />
-                  </div>
-
-                  {legalMatterType === 'Probate & Succession Estate' && (
                     <div>
-                      <label className="form-label">Name of Deceased & Date of Death (Estate Matters)</label>
+                      <label className="form-label" htmlFor="field-conduct-date">Approximate Date Conduct Occurred</label>
                       <input
+                        id="field-conduct-date"
+                        type="date"
+                        className="form-input"
+                        max={new Date().toISOString().slice(0, 10)}
+                        value={conductOccurrenceDate}
+                        onChange={(e) => setConductOccurrenceDate(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  {legalMatterType === 'Other' && (
+                    <div>
+                      <label className="form-label" htmlFor="field-matter-other">
+                        Please Specify the Nature of the Legal Matter *
+                      </label>
+                      <input
+                        id="field-matter-other"
                         type="text"
                         className="form-input"
-                        value={deceasedName}
-                        onChange={(e) => setDeceasedName(e.target.value)}
+                        required
+                        aria-invalid={Boolean(fieldErrors['field-matter-other'])}
+                        placeholder="e.g. Intellectual Property, Immigration, Tax Appeal"
+                        value={legalMatterOtherText}
+                        onChange={(e) => {
+                          setLegalMatterOtherText(e.target.value);
+                          clearFieldError('field-matter-other');
+                        }}
                       />
+                      {renderFieldError('field-matter-other')}
                     </div>
                   )}
 
-                  {legalMatterType === 'Insurance Payout / Personal Injury' && (
-                    <div>
-                      <label className="form-label">Insurer Name & Claim / Policy Number (Road Accident Matters)</label>
+                  {/* Q15(a) & Q15(b) */}
+                  <div>
+                    <label className="form-label" htmlFor="field-work-instructed">
+                      Q15(a). Briefly state what kind of legal work you instructed your advocate(s) to do *
+                    </label>
+                    <textarea
+                      id="field-work-instructed"
+                      className="form-textarea"
+                      rows={3}
+                      required
+                      aria-invalid={Boolean(fieldErrors['field-work-instructed'])}
+                      value={workInstructedDescription}
+                      onChange={(e) => {
+                        setWorkInstructedDescription(e.target.value);
+                        clearFieldError('field-work-instructed');
+                      }}
+                    />
+                    {renderFieldError('field-work-instructed')}
+                  </div>
+
+                  <div>
+                    <label className="form-label" htmlFor="field-work-status">
+                      Q15(b). What is the status of the legal work done so far? *
+                    </label>
+                    <textarea
+                      id="field-work-status"
+                      className="form-textarea"
+                      rows={3}
+                      required
+                      aria-invalid={Boolean(fieldErrors['field-work-status'])}
+                      value={workStatusSoFar}
+                      onChange={(e) => {
+                        setWorkStatusSoFar(e.target.value);
+                        clearFieldError('field-work-status');
+                      }}
+                    />
+                    {renderFieldError('field-work-status')}
+                  </div>
+
+                  {/* Q15(c): Court Suit Particulars */}
+                  <div>
+                    <label className="form-label" htmlFor="field-suit-filed">
+                      Q15(c). Has a court suit been filed in relation to this work?
+                    </label>
+                    <select
+                      id="field-suit-filed"
+                      className="form-select"
+                      value={suitFiled}
+                      onChange={(e) => setSuitFiled(e.target.value as 'Yes' | 'No')}
+                    >
+                      <option value="No">No</option>
+                      <option value="Yes">Yes</option>
+                    </select>
+                  </div>
+
+                  {suitFiled === 'Yes' && (
+                    <div
+                      style={{
+                        padding: '14px',
+                        borderRadius: '8px',
+                        background: 'var(--subtle-surface)',
+                        border: '1px solid var(--subtle-border)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '12px'
+                      }}
+                    >
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                        <div>
+                          <label className="form-label">Suit Number</label>
+                          <input
+                            type="text"
+                            className="form-input"
+                            placeholder="e.g. ELC No. 123 of 2025"
+                            value={suitNumber}
+                            onChange={(e) => setSuitNumber(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <label className="form-label">Court</label>
+                          <input
+                            type="text"
+                            className="form-input"
+                            placeholder="e.g. Milimani High Court, Nairobi"
+                            value={suitCourt}
+                            onChange={(e) => setSuitCourt(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                        <div>
+                          <label className="form-label">Parties Involved</label>
+                          <input
+                            type="text"
+                            className="form-input"
+                            placeholder="Plaintiff(s) vs. Defendant(s)"
+                            value={suitParties}
+                            onChange={(e) => setSuitParties(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <label className="form-label">Stage Reached</label>
+                          <input
+                            type="text"
+                            className="form-input"
+                            placeholder="e.g. Mention, Hearing, Judgment delivered"
+                            value={suitStage}
+                            onChange={(e) => setSuitStage(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '12px', alignItems: 'end' }}>
+                        <div>
+                          <label className="form-label">Copies of Relevant Court Documents</label>
+                          <select
+                            className="form-select"
+                            value={courtDocsEnclosed}
+                            onChange={(e) => setCourtDocsEnclosed(e.target.value as 'Enclosed' | 'Not Enclosed')}
+                          >
+                            <option value="Enclosed">Enclosed</option>
+                            <option value="Not Enclosed">Not Enclosed</option>
+                          </select>
+                        </div>
+                        <button
+                          type="button"
+                          className="acc-back-btn"
+                          onClick={() => triggerInlineUpload('Demand Letter / Court Order')}
+                          style={{ height: '41px' }}
+                        >
+                          <i className="fa-solid fa-paperclip" style={{ marginRight: '6px' }}></i>
+                          Attach Court Docs ({countAttachments('Demand Letter / Court Order')})
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Section 4 Toggles */}
+                  <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', cursor: 'pointer' }}>
                       <input
-                        type="text"
-                        className="form-input"
-                        value={accidentInsurerAndClaimNo}
-                        onChange={(e) => setAccidentInsurerAndClaimNo(e.target.value)}
+                        type="checkbox"
+                        checked={involvesDeceasedEstate}
+                        onChange={(e) => setInvolvesDeceasedEstate(e.target.checked)}
+                        style={{ accentColor: '#94510d' }}
                       />
+                      <span>Matter involves a deceased person’s estate / succession (Q16–Q20)</span>
+                    </label>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={involvesRoadAccident}
+                        onChange={(e) => setInvolvesRoadAccident(e.target.checked)}
+                        style={{ accentColor: '#94510d' }}
+                      />
+                      <span>Matter relates to a road accident / insurance claim (Q21)</span>
+                    </label>
+                  </div>
+
+                  {/* Section 4A: Probate / Deceased Estate (Q16–Q20) */}
+                  {involvesDeceasedEstate && (
+                    <div
+                      style={{
+                        padding: '14px',
+                        borderRadius: '8px',
+                        background: 'var(--subtle-surface)',
+                        border: '1px solid var(--acc-accent-border)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '12px'
+                      }}
+                    >
+                      <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--acc-brand-heading)' }}>
+                        Section Four — Deceased Estate / Succession Particulars (Q16–Q20)
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 200px', gap: '12px' }}>
+                        <div>
+                          <label className="form-label">Q16. Name of the Deceased</label>
+                          <input
+                            type="text"
+                            className="form-input"
+                            value={deceasedName}
+                            onChange={(e) => setDeceasedName(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <label className="form-label">Q17. Date of Death</label>
+                          <input
+                            type="date"
+                            className="form-input"
+                            max={new Date().toISOString().slice(0, 10)}
+                            value={dateOfDeath}
+                            onChange={(e) => setDateOfDeath(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="form-label">
+                          Q18. Name(s) and address(es) of those dealing with the deceased’s affairs (executor / administrators)
+                        </label>
+                        <textarea
+                          className="form-textarea"
+                          rows={2}
+                          value={estateAdministratorsDetails}
+                          onChange={(e) => setEstateAdministratorsDetails(e.target.value)}
+                        />
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '220px 1fr', gap: '12px' }}>
+                        <div>
+                          <label className="form-label">Q19. Are you a beneficiary of the estate?</label>
+                          <select
+                            className="form-select"
+                            value={isEstateBeneficiary}
+                            onChange={(e) => setIsEstateBeneficiary(e.target.value as 'Yes' | 'No')}
+                          >
+                            <option value="No">No</option>
+                            <option value="Yes">Yes</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="form-label">Q20. Names and addresses of other beneficiaries</label>
+                          <textarea
+                            className="form-textarea"
+                            rows={2}
+                            value={otherBeneficiariesDetails}
+                            onChange={(e) => setOtherBeneficiariesDetails(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Section 4B: Road Accident / Insurance (Q21a–g) */}
+                  {involvesRoadAccident && (
+                    <div
+                      style={{
+                        padding: '14px',
+                        borderRadius: '8px',
+                        background: 'var(--subtle-surface)',
+                        border: '1px solid var(--acc-accent-border)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '12px'
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                        <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--acc-brand-heading)' }}>
+                          Section Four — Road Accident / Insurance Particulars (Q21 — Attach Police Abstract)
+                        </div>
+                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                          <select
+                            className="form-select"
+                            style={{ width: 'auto', padding: '6px 10px', fontSize: '0.78rem' }}
+                            value={policeAbstractEnclosed}
+                            onChange={(e) => setPoliceAbstractEnclosed(e.target.value as 'Enclosed' | 'Not Enclosed')}
+                          >
+                            <option value="Not Enclosed">Police Abstract: Not Enclosed</option>
+                            <option value="Enclosed">Police Abstract: Enclosed</option>
+                          </select>
+                          <button
+                            type="button"
+                            className="acc-back-btn"
+                            onClick={() => triggerInlineUpload('Police Abstract')}
+                            style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+                          >
+                            <i className="fa-solid fa-paperclip" style={{ marginRight: '5px' }}></i>
+                            Attach Abstract ({countAttachments('Police Abstract')})
+                          </button>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                        <div>
+                          <label className="form-label">Q21(a). Name(s) and address(es) of person(s) injured or killed</label>
+                          <textarea
+                            className="form-textarea"
+                            rows={2}
+                            value={injuredOrKilledDetails}
+                            onChange={(e) => setInjuredOrKilledDetails(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <label className="form-label">Q21(b). Names and address(es) of insured / defendant, if any</label>
+                          <textarea
+                            className="form-textarea"
+                            rows={2}
+                            value={insuredDefendantDetails}
+                            onChange={(e) => setInsuredDefendantDetails(e.target.value)}
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="form-label">Q21(c). Name and address(es) of insurer(s)</label>
+                        <input
+                          type="text"
+                          className="form-input"
+                          value={insurerDetails}
+                          onChange={(e) => setInsurerDetails(e.target.value)}
+                        />
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                        <div>
+                          <label className="form-label">Q21(d). Insurance Policy Number</label>
+                          <input
+                            type="text"
+                            className="form-input"
+                            value={insurancePolicyNumber}
+                            onChange={(e) => setInsurancePolicyNumber(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <label className="form-label">Q21(e). Insurance Claim Number</label>
+                          <input
+                            type="text"
+                            className="form-input"
+                            value={insuranceClaimNumber}
+                            onChange={(e) => setInsuranceClaimNumber(e.target.value)}
+                          />
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                        <div>
+                          <label className="form-label">Q21(f). Amount of Compensation Awarded / Settlement (KES)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            className="form-input"
+                            value={compensationAwardedKes}
+                            onChange={(e) => setCompensationAwardedKes(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <label className="form-label">Q21(g). Amount Paid to You or Beneficiary (KES)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            className="form-input"
+                            value={amountPaidToComplainantKes}
+                            onChange={(e) => setAmountPaidToComplainantKes(e.target.value)}
+                          />
+                        </div>
+                      </div>
                     </div>
                   )}
                 </>
               )}
 
-              {/* STEP 5: COMPLAINT & REMEDY */}
+              {/* ================================================================= */}
+              {/* STEP 5: COMPLAINT & REMEDY (SECTIONS FIVE & SIX: Q22–Q23)         */}
+              {/* ================================================================= */}
               {currentStep === 5 && (
                 <>
+                  <div>
+                    <label className="form-label" htmlFor="field-dissatisfaction">
+                      Q22. What are you dissatisfied with and why, and/or what do you think the advocate did wrong or failed to do? *
+                    </label>
+                    <textarea
+                      id="field-dissatisfaction"
+                      className="form-textarea"
+                      rows={5}
+                      required
+                      aria-invalid={Boolean(fieldErrors['field-dissatisfaction'])}
+                      placeholder="Provide a clear, chronological account of what happened..."
+                      value={dissatisfactionDetails}
+                      onChange={(e) => {
+                        setDissatisfactionDetails(e.target.value);
+                        clearFieldError('field-dissatisfaction');
+                      }}
+                    />
+                    {renderFieldError('field-dissatisfaction')}
+                  </div>
+
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                     <div>
-                      <label className="form-label">Complaint Subject *</label>
-                      <input
-                        type="text"
-                        className="form-input"
-                        placeholder="Short summary of your complaint"
-                        value={complaintTitle}
-                        onChange={(e) => setComplaintTitle(e.target.value)}
-                      />
-                    </div>
-                    <div>
-                      <label className="form-label">Misconduct Type *</label>
+                      <label className="form-label" htmlFor="field-misconduct-type">Misconduct Type *</label>
                       <select
+                        id="field-misconduct-type"
                         className="form-select"
                         value={category}
-                        onChange={(e) => setCategory(e.target.value as MisconductCategory)}
+                        onChange={(e) => {
+                          setCategory(e.target.value as MisconductCategory);
+                          clearFieldError('field-misconduct-other');
+                        }}
                       >
                         {MISCONDUCT_CATEGORIES.map((c) => (
                           <option key={c} value={c}>
@@ -1245,22 +3364,47 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         ))}
                       </select>
                     </div>
+                    <div>
+                      <label className="form-label" htmlFor="field-complaint-title">Short Subject / Reference Title (Optional)</label>
+                      <input
+                        id="field-complaint-title"
+                        type="text"
+                        className="form-input"
+                        placeholder="Optional short heading for your complaint"
+                        value={complaintTitle}
+                        onChange={(e) => setComplaintTitle(e.target.value)}
+                      />
+                    </div>
                   </div>
 
-                  <div>
+                  {category === 'Other' && (
+                    <div>
+                      <label className="form-label" htmlFor="field-misconduct-other">
+                        Please Specify Other Misconduct Type *
+                      </label>
+                      <input
+                        id="field-misconduct-other"
+                        type="text"
+                        className="form-input"
+                        required
+                        aria-invalid={Boolean(fieldErrors['field-misconduct-other'])}
+                        value={misconductOtherText}
+                        onChange={(e) => {
+                          setMisconductOtherText(e.target.value);
+                          clearFieldError('field-misconduct-other');
+                        }}
+                      />
+                      {renderFieldError('field-misconduct-other')}
+                    </div>
+                  )}
+
+                  <div id="remedies-group" tabIndex={-1}>
                     <label className="form-label">
-                      What are you dissatisfied with and what did the advocate do wrong or fail to do? *
+                      Q23. Please say what you would like done to put things right *
                     </label>
-                    <textarea
-                      className="form-textarea"
-                      rows={4}
-                      value={dissatisfactionDetails}
-                      onChange={(e) => setDissatisfactionDetails(e.target.value)}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="form-label">What would you like done to put things right? *</label>
+                    <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginBottom: '8px' }}>
+                      Note: ACC facilitates In-House Dispute Resolution (IHDR)/ADR and prosecutes misconduct before the Advocates Disciplinary Tribunal, but cannot issue court compensation orders.
+                    </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '8px' }}>
                       {REMEDY_OPTIONS.map((rem) => {
                         const checked = remediesSought.includes(rem);
@@ -1290,38 +3434,68 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         );
                       })}
                     </div>
+                    {renderFieldError('remedies-group')}
                   </div>
 
                   {remediesSought.includes('Have my documents/file returned to me') && (
                     <div>
-                      <label className="form-label">Specify Documents to Be Returned</label>
-                      <input
-                        type="text"
-                        className="form-input"
+                      <label className="form-label" htmlFor="field-docs-returned">
+                        If so, please specify the documents you want returned *
+                      </label>
+                      <textarea
+                        id="field-docs-returned"
+                        className="form-textarea"
+                        rows={2}
+                        required
+                        aria-invalid={Boolean(fieldErrors['field-docs-returned'])}
+                        placeholder="List the specific title deeds, agreements, certificates, or files..."
                         value={documentsToBeReturned}
-                        onChange={(e) => setDocumentsToBeReturned(e.target.value)}
+                        onChange={(e) => {
+                          setDocumentsToBeReturned(e.target.value);
+                          clearFieldError('field-docs-returned');
+                        }}
                       />
+                      {renderFieldError('field-docs-returned')}
                     </div>
                   )}
 
                   <div>
-                    <label className="form-label">Other Remedy (Optional)</label>
+                    <label className="form-label" htmlFor="field-other-remedy">Other Remedy (Optional)</label>
                     <input
+                      id="field-other-remedy"
                       type="text"
                       className="form-input"
                       value={otherRemedySpecification}
-                      onChange={(e) => setOtherRemedySpecification(e.target.value)}
+                      onChange={(e) => {
+                        setOtherRemedySpecification(e.target.value);
+                        clearFieldError('remedies-group');
+                      }}
                     />
                   </div>
                 </>
               )}
 
-              {/* STEP 6: DOCUMENTS & DECLARATION */}
+              {/* ================================================================= */}
+              {/* STEP 6: DOCUMENTS, DATA PROTECTION, DECLARATION & E-SIGNATURE     */}
+              {/* ================================================================= */}
               {currentStep === 6 && (
                 <>
+                  <div
+                    style={{
+                      padding: '10px 14px',
+                      borderRadius: '8px',
+                      background: 'var(--subtle-surface)',
+                      border: '1px solid var(--acc-accent-border)',
+                      fontSize: '0.8rem',
+                      lineHeight: 1.5
+                    }}
+                  >
+                    <strong>NOTE (Copies Only & Document Retention):</strong> Please attach copies of all relevant documents to support your complaint and a list of these documents. <strong>Send copies only.</strong> All documents received, whether originals or copies, become the property of the Commission and are subject to future destruction.
+                  </div>
+
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '12px', alignItems: 'end' }}>
                     <div>
-                      <label className="form-label">Supporting Document Copy Type (Send Copies Only)</label>
+                      <label className="form-label">Supporting Document Copy Type (Multiple Files Allowed)</label>
                       <select
                         className="form-select"
                         value={selectedDocCategory}
@@ -1336,22 +3510,17 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                     </div>
 
                     <div>
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        multiple
-                        accept=".pdf,image/*,video/*"
-                        onChange={handleFilesSelected}
-                        style={{ display: 'none' }}
-                      />
                       <button
                         type="button"
                         className="acc-back-btn"
-                        onClick={() => fileInputRef.current?.click()}
+                        onClick={() => {
+                          inlineFileCategoryRef.current = null;
+                          fileInputRef.current?.click();
+                        }}
                         style={{ height: '41px' }}
                       >
                         <i className="fa-solid fa-paperclip" style={{ marginRight: '6px' }}></i>
-                        Attach Copy
+                        Attach Copies
                       </button>
                     </div>
                   </div>
@@ -1384,37 +3553,19 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                                 src={ev.url}
                                 alt={ev.name}
                                 style={{
-                                  width: '54px',
-                                  height: '54px',
+                                  width: '48px',
+                                  height: '48px',
                                   borderRadius: '8px',
                                   objectFit: 'cover',
                                   border: '1px solid var(--acc-accent-border)',
                                   flexShrink: 0
                                 }}
                               />
-                            ) : ev.type === 'video' ? (
-                              <div
-                                style={{
-                                  width: '54px',
-                                  height: '54px',
-                                  borderRadius: '8px',
-                                  background: 'var(--acc-mahogany-soft)',
-                                  border: '1px solid var(--acc-mahogany-border)',
-                                  color: 'var(--acc-accent)',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  fontSize: '1.2rem',
-                                  flexShrink: 0
-                                }}
-                              >
-                                <i className="fa-solid fa-film"></i>
-                              </div>
                             ) : (
                               <div
                                 style={{
-                                  width: '54px',
-                                  height: '54px',
+                                  width: '48px',
+                                  height: '48px',
                                   borderRadius: '8px',
                                   background: 'var(--acc-accent-soft)',
                                   border: '1px solid var(--acc-accent-border)',
@@ -1422,23 +3573,15 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                                   display: 'flex',
                                   alignItems: 'center',
                                   justifyContent: 'center',
-                                  fontSize: '1.25rem',
+                                  fontSize: '1.15rem',
                                   flexShrink: 0
                                 }}
                               >
-                                <i className="fa-solid fa-file-pdf"></i>
+                                <i className={`fa-solid ${ev.type === 'video' ? 'fa-film' : 'fa-file-pdf'}`}></i>
                               </div>
                             )}
                             <div style={{ minWidth: 0 }}>
-                              <div
-                                style={{
-                                  fontWeight: 700,
-                                  color: 'var(--text-main)',
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                  whiteSpace: 'nowrap'
-                                }}
-                              >
+                              <div style={{ fontWeight: 700, color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                 {ev.name}
                               </div>
                               <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>
@@ -1447,87 +3590,173 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                             </div>
                           </div>
 
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setConfirmDialog({
-                                  title: 'Remove Attached Copy?',
-                                  message: `Are you sure you want to remove "${ev.name}" from your complaint exhibits?`,
-                                  confirmLabel: 'Remove File',
-                                  variant: 'danger',
-                                  onConfirm: () => {
-                                    setEvidenceList((prev) => prev.filter((x) => x.id !== ev.id));
-                                    if (previewEvidence?.id === ev.id) setPreviewEvidence(null);
-                                  }
-                                })
-                              }
-                              style={{
-                                background: 'transparent',
-                                color: 'var(--acc-red-text)',
-                                cursor: 'pointer',
-                                fontWeight: 700,
-                                fontSize: '0.76rem',
-                                padding: '6px 8px'
-                              }}
-                            >
-                              Remove
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmDialog({
+                                title: 'Remove Attached Copy?',
+                                message: `Are you sure you want to remove "${ev.name}" from your complaint exhibits?`,
+                                confirmLabel: 'Remove File',
+                                variant: 'danger',
+                                onConfirm: () => {
+                                  setEvidenceList((prev) => prev.filter((x) => x.id !== ev.id));
+                                  if (previewEvidence?.id === ev.id) setPreviewEvidence(null);
+                                }
+                              })
+                            }
+                            style={{
+                              background: 'transparent',
+                              color: 'var(--acc-red-text)',
+                              cursor: 'pointer',
+                              fontWeight: 700,
+                              fontSize: '0.76rem',
+                              padding: '6px 8px'
+                            }}
+                          >
+                            Remove
+                          </button>
                         </div>
                       ))}
                     </div>
                   )}
 
-                  <label
-                    style={{
-                      display: 'flex',
-                      alignItems: 'flex-start',
-                      gap: '10px',
-                      padding: '12px 14px',
-                      borderRadius: '6px',
-                      background: 'var(--subtle-surface)',
-                      border: '1px solid var(--subtle-border)',
-                      cursor: 'pointer',
-                      fontSize: '0.84rem',
-                      lineHeight: 1.5
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={swornDeclaration}
-                      onChange={(e) => setSwornDeclaration(e.target.checked)}
-                      style={{ width: '16px', height: '16px', accentColor: '#94510d', marginTop: '3px', flexShrink: 0 }}
+                  {/* Closing NOTE: List of Attached Documents */}
+                  <div>
+                    <label className="form-label" htmlFor="field-attached-list">
+                      List of Attached Supporting Documents (Per ACC Help Form Closing Note)
+                    </label>
+                    <textarea
+                      id="field-attached-list"
+                      className="form-textarea"
+                      rows={3}
+                      placeholder="Auto-populated when you attach files above; you may also list any additional documents..."
+                      value={attachedDocumentsList}
+                      onChange={(e) => setAttachedDocumentsList(e.target.value)}
                     />
-                    <span>
-                      I declare that the information I have provided above is true and accurate to the best of my knowledge. I understand that all information that I submit can be disclosed to the advocate.
-                    </span>
-                  </label>
+                  </div>
+
+                  {/* Kenya Data Protection Act 2019 Notice & Consent */}
+                  <div>
+                    <label
+                      style={{
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        gap: '10px',
+                        padding: '12px 14px',
+                        borderRadius: '6px',
+                        background: 'var(--subtle-surface)',
+                        border: fieldErrors['field-dp-consent']
+                          ? '1px solid var(--acc-red-border)'
+                          : '1px solid var(--subtle-border)',
+                        cursor: 'pointer',
+                        fontSize: '0.82rem',
+                        lineHeight: 1.5
+                      }}
+                    >
+                      <input
+                        id="field-dp-consent"
+                        type="checkbox"
+                        checked={dataProtectionConsent}
+                        onChange={(e) => {
+                          setDataProtectionConsent(e.target.checked);
+                          clearFieldError('field-dp-consent');
+                        }}
+                        style={{ width: '16px', height: '16px', accentColor: '#94510d', marginTop: '3px', flexShrink: 0 }}
+                      />
+                      <span>
+                        <strong>Data Protection Notice (Kenya Data Protection Act, 2019, s.30):</strong> I acknowledge that the Advocates Complaints Commission (Data Controller) collects and processes my personal data and any third-party particulars solely for investigating and resolving this complaint under the Advocates Act (Cap 16), and I consent to this processing. *
+                      </span>
+                    </label>
+                    {renderFieldError('field-dp-consent')}
+                  </div>
+
+                  {/* Statutory Declaration */}
+                  <div>
+                    <label
+                      style={{
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        gap: '10px',
+                        padding: '12px 14px',
+                        borderRadius: '6px',
+                        background: 'var(--subtle-surface)',
+                        border: fieldErrors['field-declaration']
+                          ? '1px solid var(--acc-red-border)'
+                          : '1px solid var(--subtle-border)',
+                        cursor: 'pointer',
+                        fontSize: '0.84rem',
+                        lineHeight: 1.5
+                      }}
+                    >
+                      <input
+                        id="field-declaration"
+                        type="checkbox"
+                        checked={swornDeclaration}
+                        onChange={(e) => {
+                          setSwornDeclaration(e.target.checked);
+                          clearFieldError('field-declaration');
+                        }}
+                        style={{ width: '16px', height: '16px', accentColor: '#94510d', marginTop: '3px', flexShrink: 0 }}
+                      />
+                      <span>
+                        <strong>DECLARATION:</strong> I declare that the information I have provided above is true and accurate to the best of my knowledge. I understand that all information that I submit can be disclosed to the advocate. *
+                      </span>
+                    </label>
+                    {renderFieldError('field-declaration')}
+                  </div>
+
+                  {/* Interactive Drawn Electronic Signature Pad */}
+                  <div id="field-signature-pad" tabIndex={-1}>
+                    <label className="form-label">Electronic Signature (Draw Your Signature Below) *</label>
+                    <SignaturePad
+                      value={signatureDataUrl}
+                      hasError={Boolean(fieldErrors['field-signature-pad'])}
+                      onChange={(dataUrl) => {
+                        setSignatureDataUrl(dataUrl);
+                        clearFieldError('field-signature-pad');
+                      }}
+                    />
+                    {renderFieldError('field-signature-pad')}
+                  </div>
 
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 180px', gap: '14px' }}>
                     <div>
-                      <label className="form-label">Signed (Full Name) *</label>
+                      <label className="form-label" htmlFor="field-signature-name">Signed (Full Name) *</label>
                       <input
+                        id="field-signature-name"
                         type="text"
                         className="form-input"
+                        required
+                        aria-invalid={Boolean(fieldErrors['field-signature-name'])}
                         value={signatureName}
-                        onChange={(e) => setSignatureName(e.target.value)}
+                        onChange={(e) => {
+                          setSignatureName(e.target.value);
+                          clearFieldError('field-signature-name');
+                        }}
                       />
+                      {renderFieldError('field-signature-name')}
                     </div>
                     <div>
-                      <label className="form-label">Date *</label>
+                      <label className="form-label" htmlFor="field-signature-date">Date *</label>
                       <input
+                        id="field-signature-date"
                         type="date"
                         className="form-input"
+                        required
+                        aria-invalid={Boolean(fieldErrors['field-signature-date'])}
                         value={signatureDate}
-                        onChange={(e) => setSignatureDate(e.target.value)}
+                        onChange={(e) => {
+                          setSignatureDate(e.target.value);
+                          clearFieldError('field-signature-date');
+                        }}
                       />
+                      {renderFieldError('field-signature-date')}
                     </div>
                   </div>
                 </>
               )}
 
-              {/* Bottom Action Bar matching complaints.jpeg */}
+              {/* Bottom Action Bar */}
               <div className="acc-split-actions">
                 <div>
                   {currentStep > 1 && (
@@ -1543,8 +3772,8 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       Next
                     </button>
                   ) : (
-                    <button type="submit" className="acc-next-btn">
-                      Submit Complaint
+                    <button type="submit" className="acc-next-btn" disabled={isSubmitting}>
+                      {isSubmitting ? 'Submitting Complaint...' : 'Submit Signed Complaint'}
                     </button>
                   )}
                 </div>
@@ -1554,6 +3783,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
         </div>
       </div>
 
+      {/* Evidence Preview Modal */}
       {previewEvidence && (
         <div className="modal-overlay" onClick={() => setPreviewEvidence(null)}>
           <div
@@ -1598,17 +3828,15 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   {previewEvidence.documentCategory} • {formatFileSize(previewEvidence.sizeBytes)}
                 </div>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                <button
-                  type="button"
-                  className="action-btn-secondary"
-                  onClick={() => setPreviewEvidence(null)}
-                  style={{ width: '34px', height: '34px', padding: 0, justifyContent: 'center' }}
-                  aria-label="Close preview"
-                >
-                  <i className="fa-solid fa-xmark"></i>
-                </button>
-              </div>
+              <button
+                type="button"
+                className="action-btn-secondary"
+                onClick={() => setPreviewEvidence(null)}
+                style={{ width: '34px', height: '34px', padding: 0, justifyContent: 'center' }}
+                aria-label="Close preview"
+              >
+                <i className="fa-solid fa-xmark"></i>
+              </button>
             </div>
 
             <div

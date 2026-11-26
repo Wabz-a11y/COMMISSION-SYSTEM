@@ -194,7 +194,7 @@ export const App: React.FC = () => {
     return list;
   };
 
-  const handleCreateComplaint = async (newCase: ComplaintCase) => {
+  const handleCreateComplaint = async (newCase: ComplaintCase): Promise<ComplaintCase> => {
     const activeChannels = getChannelsForCase(newCase.complainantEmail, newCase.complainantPhone);
     const updatedProfile: CitizenProfile = {
       ...user,
@@ -223,15 +223,15 @@ export const App: React.FC = () => {
       const res = await createComplaintApi(newCase);
       setComplaints((prev) => [res.complaint, ...prev.filter((c) => c.id !== res.complaint.id)]);
       setNotifications((prev) => [res.notification, ...prev]);
-      setCurrentTab('dashboard');
       showToast(
         `Complaint ${res.complaint.id} filed! Notifications active via ${activeChannels.join(' + ')}.`
       );
       syncFromBackend();
+      return res.complaint;
     } catch {
       setComplaints((prev) => [newCase, ...prev]);
-      setCurrentTab('dashboard');
       showToast(`Complaint ${newCase.id} saved!`);
+      return newCase;
     }
   };
 
@@ -392,6 +392,10 @@ export const App: React.FC = () => {
                 onSaveDraft={handleSaveDraft}
                 onDraftSubmitted={handleDeleteDraft}
                 onSubmitComplaint={handleCreateComplaint}
+                onGoToCases={() => {
+                  setPreselectedAdvocate(null);
+                  handleNavigateTab('cases');
+                }}
                 onCancel={() => {
                   setPreselectedAdvocate(null);
                   handleNavigateTab('dashboard');

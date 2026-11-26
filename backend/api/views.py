@@ -111,6 +111,7 @@ def complaints_collection_view(request):
             legal_matter_type=matter_type,
             evidence_count=len(evidence),
             advocates=advocates,
+            help_form_details=body.get('helpFormDetails'),
         )
 
         category = body.get('category') or triage['suggestedCategory']
@@ -337,6 +338,7 @@ def complaint_detail_view(request, case_id: str):
                 legal_matter_type=updates.get('legalMatterType', existing.get('legalMatterType', '')),
                 evidence_count=len(updates.get('evidence', existing.get('evidence', []))),
                 advocates=advocates,
+                help_form_details=updates.get('helpFormDetails', existing.get('helpFormDetails')),
             )
             updates['aiSummaryBrief'] = re_triage['executiveBrief']
 

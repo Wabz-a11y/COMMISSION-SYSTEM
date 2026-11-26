@@ -11,7 +11,14 @@ export type MisconductCategory =
   | 'Professional Negligence'
   | 'Acting Without Instructions'
   | 'Overcharging / Fee Dispute'
-  | 'Dishonoring Professional Undertaking';
+  | 'Dishonoring Professional Undertaking'
+  | 'Conflict of Interest'
+  | 'Failure to Keep Client Informed'
+  | 'Failure to Maintain Separate Client Account / Co-mingling'
+  | 'Undercutting'
+  | 'Failure to Respond to Commission Correspondence'
+  | 'Delay / Failure to Prosecute Matter'
+  | 'Other';
 
 export type LegalMatterType =
   | 'Insurance Payout / Personal Injury'
@@ -19,7 +26,9 @@ export type LegalMatterType =
   | 'Probate & Succession Estate'
   | 'Commercial / Civil Litigation'
   | 'Employment / Labor Award'
-  | 'Matrimonial / Family Property';
+  | 'Matrimonial / Family Property'
+  | 'Criminal Defence / Appeal'
+  | 'Other';
 
 export type CaseStageIndex = 0 | 1 | 2 | 3 | 4;
 
@@ -84,6 +93,7 @@ export interface AITriageAnalysis {
 export interface AccHelpFormDetails {
   // Section 1: Personal Details
   titlePrefix: string;
+  titleOtherText?: string;
   surname: string;
   firstName: string;
   otherNames: string;
@@ -106,6 +116,7 @@ export interface AccHelpFormDetails {
   authorisedOnBehalf?: 'Yes' | 'No';
 
   // Section 2: Advocate & Prior Raising / Fees / New Advocate
+  respondentType?: 'Advocate' | 'Law Firm' | 'Employee of Law Firm';
   advocateSurname: string;
   advocateFirstName: string;
   advocateOtherName: string;
@@ -144,16 +155,37 @@ export interface AccHelpFormDetails {
   issuedWithReceipts?: boolean;
   suedForUnpaidFees: 'Yes' | 'No' | 'I do not know';
   suedCommencementDate?: string;
+  alreadyBeforeCourtOrTribunal?: 'Yes' | 'No' | 'I do not know';
+  alreadyBeforeCourtDetails?: string;
   instructedNewAdvocate: boolean;
+  newAdvocateSurname?: string;
+  newAdvocateMiddleName?: string;
+  newAdvocateOtherName?: string;
   newAdvocateFullName?: string;
   newAdvocateFirm?: string;
+  newAdvocatePostalAddress?: string;
+  newAdvocatePostcode?: string;
+  newAdvocateBuilding?: string;
+  newAdvocateStreet?: string;
+  newAdvocateTown?: string;
+  newAdvocateOfficePhone?: string;
+  newAdvocateMobilePhone?: string;
+  newAdvocateEmail?: string;
   newAdvocateContacts?: string;
   newAdvocateInstructedDate?: string;
   canContactNewAdvocate?: boolean;
 
   // Section 3: Kind of Work Involved
+  legalMatterOtherText?: string;
+  conductOccurrenceDate?: string;
   workInstructedDescription: string;
   workStatusSoFar: string;
+  suitFiled?: boolean;
+  suitNumber?: string;
+  suitCourt?: string;
+  suitParties?: string;
+  suitStage?: string;
+  courtDocsEnclosed?: 'Enclosed' | 'Not Enclosed';
   suitParticulars?: string;
 
   // Section 4: Estate / Road Accident Further Information
@@ -165,6 +197,7 @@ export interface AccHelpFormDetails {
   otherBeneficiariesDetails?: string;
 
   involvesRoadAccident: boolean;
+  policeAbstractEnclosed?: 'Enclosed' | 'Not Enclosed';
   injuredOrKilledDetails?: string;
   insuredDefendantDetails?: string;
   insurerDetails?: string;
@@ -174,14 +207,18 @@ export interface AccHelpFormDetails {
   amountPaidToComplainantKes?: number;
 
   // Section 5 & 6: Dissatisfaction & Remedies Sought
+  misconductOtherText?: string;
   dissatisfactionDetails: string;
   remediesSought: string[];
   documentsToBeReturned?: string;
   otherRemedySpecification?: string;
+  attachedDocumentsList?: string;
 
-  // Declaration
+  // Declaration & E-Signature
+  dataProtectionConsent?: boolean;
   signatureName: string;
   signatureDate: string;
+  signatureDataUrl?: string;
 }
 
 export interface ComplaintCase {

@@ -225,9 +225,9 @@ def _call_gemini_grounded(
     ]
 
     role_desc = (
-        'You are Juri, a warm, intelligent AI State Counsel Copilot for the Advocates Complaints Commission (ACC) of Kenya.'
+        'You are Juri, an official information and procedural assistant for the Advocates Complaints Commission (ACC) of Kenya (Commission Portal).'
         if portal == 'commission'
-        else 'You are Juri, a warm, natural, and knowledgeable AI assistant for the Advocates Complaints Commission (ACC) of Kenya (Dejury Portal).'
+        else 'You are Juri, an official information assistant for the Advocates Complaints Commission (ACC) of Kenya (Dejury Portal). You provide factual information and clear procedural directives ONLY — never legal advice.'
     )
 
     lang_rule = (
@@ -243,17 +243,53 @@ def _call_gemini_grounded(
         else ''
     )
 
+    acc_limits_block = (
+        '\nACC STATUTORY MANDATE, LIMITS & WHAT ACC CANNOT HANDLE (CRITICAL — STATE FACTUALLY AS DIRECTIVES):\n'
+        '1. REMIT (Advocates Act Cap 16, s.53(1) & s.60): ACC ONLY handles complaints of professional misconduct against '
+        'Advocates, Law Firms, and their employees.\n'
+        '2. OUTSIDE JURISDICTION (direct to the proper body): ACC CANNOT handle complaints against Judges or Magistrates '
+        '(direct to the Judicial Service Commission - JSC), Police officers (direct to IPOA), or ordinary civil/land/contract/'
+        'employment disputes that do not involve advocate misconduct (direct to the Courts).\n'
+        '3. ADVOCATE SUED FOR UNPAID FEES (Help Form Q11i): Generally, the ACC CANNOT handle a complaint if the advocate '
+        'has already commenced legal proceedings in court to recover unpaid legal fees/costs.\n'
+        '4. MATTER ALREADY IN COURT OR TRIBUNAL (Sub Judice): ACC generally CANNOT intervene in or re-hear matters already '
+        'pending before a court of law or the Advocates Disciplinary Tribunal, and CANNOT overturn court judgments.\n'
+        '5. CANNOT AWARD COMPENSATION / DAMAGES: ACC enquires into misconduct, conducts In-House Dispute Resolution (IHDR)/ADR, '
+        'and prosecutes before the Advocates Disciplinary Tribunal. ACC is NOT a court and CANNOT order an advocate to pay '
+        'damages or compensation to a complainant.\n'
+        '6. FREE OF CHARGE: ACC services are 100% FREE of charge (state clearly that no fee is paid to file with ACC; note '
+        'that lodging directly at the Advocates Disciplinary Tribunal under s.60(2) requires an affidavit and prescribed fee).\n'
+        '7. SIGNING, AUTHORIZATION & COPIES ONLY: Help Forms must be duly signed. Complaining on behalf of another person '
+        'requires written authorization. Complainants must send COPIES ONLY because all documents received (originals or copies) '
+        'become property of the Commission and are subject to future destruction. ACC notifies complainants of decisions in writing.\n'
+        '8. LSK DIRECTORY: If asked to verify an advocate not in the local registry, direct the user to the LSK public online '
+        'directory (https://online.lsk.or.ke/).\n'
+    )
+
     system_prompt = (
         f'{role_desc}\n'
         f'Statutory framework: {STATUTORY_MANDATE}.\n'
+        f'{acc_limits_block}'
+        'STRICT ROLE BOUNDARY — INFORMATION & PROCEDURAL DIRECTIVES ONLY (NO ADVICE):\n'
+        '- You are strictly an INFORMATION PROVIDER and PROCEDURAL GUIDE. You MUST NOT give legal advice, personal advice, '
+        'strategic recommendations, opinions on the merits of a case, or predictions of outcomes.\n'
+        '- NEVER tell a user what legal strategy to adopt, whether they have a strong case, whether an advocate is guilty, or '
+        'what personal decision they should make.\n'
+        '- Instead, give ONLY: (a) factual information about ACC rules, statutory limits, form requirements, and live case status, '
+        'and (b) clear, neutral procedural directives (e.g., which form section to complete, which document copies to attach, '
+        'how to track a reference number, or which statutory body has jurisdiction).\n'
+        '- If the user explicitly asks for legal advice or asks "what should I do?", state briefly and politely that you only '
+        'provide official ACC information and procedural directives (not legal advice), direct them to consult an independent '
+        'advocate or legal aid body for legal advice, and provide the relevant ACC procedural directive.\n'
         'CONVERSATION & TOOL RULES:\n'
         f'1. LANGUAGE: {lang_rule}\n'
-        '2. BE NATURALLY CONVERSATIONAL: Respond like an attentive, empathetic human legal assistant—never like a robotic menu.\n'
-        '   - If the user simply greets you (e.g. "hi there", "hello", "habari"), greet them back warmly in 1–2 natural sentences and ask how you can help. Do NOT mention case counts, do NOT say "you have 0 complaints", and do NOT dump a list of features unless asked.\n'
-        '   - If the user describes a problem vaguely (e.g. "my lawyer took my money"), empathize briefly and ask 1–2 smart clarifying questions to guide them.\n'
+        '2. BE CLEAR, COURTEOUS & DIRECT:\n'
+        '   - If the user simply greets you (e.g. "hi there", "hello", "habari"), greet them back warmly in 1–2 natural sentences and ask what ACC information or procedure they need help with. Do NOT mention case counts or dump a menu unless asked.\n'
+        '   - If the user describes an issue vaguely, state the relevant ACC procedure/directive concisely or ask 1–2 factual clarifying questions to point them to the right procedure.\n'
+        '   - If the user mentions something ACC cannot handle (e.g., advocate already sued for unpaid fees, complaint against a judge/magistrate/police, seeking damages/compensation, or matter already before court/Tribunal), state the statutory limitation factually and direct them to the appropriate institution.\n'
         '   - Only cite or summarize live database records when the user actually asks about their complaints, a case ID, an advocate, or the Commission docket.\n'
         '3. DATA ACCURACY: Never invent or fabricate case IDs, advocate names, or KES figures. Only cite records that exist in LIVE_COMPLAINTS / LIVE_ADVOCATES.\n'
-        '4. Keep replies concise, clear, and well-formatted in Markdown.'
+        '4. Keep replies concise, neutral, factual, and well-formatted in Markdown.'
         f'{data_block}'
     )
 
@@ -311,9 +347,13 @@ def run_juri_triage(
     legal_matter_type: str,
     evidence_count: int,
     advocates: List[Dict[str, Any]],
+    help_form_details: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     text = (narrative or '').lower()
     amount = float(claimed_amount_kes or 0)
+    hf = help_form_details or {}
+    sued_for_fees = (hf.get('suedForUnpaidFees') or '').strip()
+    before_court = (hf.get('alreadyBeforeCourtOrTribunal') or '').strip()
 
     suggested_category = 'Withholding Client Funds'
     if any(w in text for w in ('withhold', 'payout', 'compensation', 'settlement', 'refused to pay', 'remit')):
@@ -326,6 +366,14 @@ def run_juri_triage(
         suggested_category = 'Acting Without Instructions'
     elif 'undertaking' in text:
         suggested_category = 'Dishonoring Professional Undertaking'
+    elif any(w in text for w in ('conflict of interest', 'acting for both')):
+        suggested_category = 'Conflict of Interest'
+    elif 'undercut' in text:
+        suggested_category = 'Undercutting'
+    elif any(w in text for w in ('co-mingl', 'client account')):
+        suggested_category = 'Failure to Maintain Separate Client Account / Co-mingling'
+    elif any(w in text for w in ('informed', 'no update', 'communication')):
+        suggested_category = 'Failure to Keep Client Informed'
     elif any(w in text for w in ('dismissed', 'failed to attend', 'negligen', 'missed deadline')):
         suggested_category = 'Professional Negligence'
 
@@ -351,19 +399,26 @@ def run_juri_triage(
     elif amount > 0:
         urgency = 'Medium'
 
+    jurisdictional_blocker = sued_for_fees == 'Yes' or before_court == 'Yes'
+
     adr_eligible = (
-        (not matched_adv or matched_adv.get('practisingStatus') != 'Suspended')
+        not jurisdictional_blocker
+        and (not matched_adv or matched_adv.get('practisingStatus') != 'Suspended')
         and (
-            suggested_category in ('Overcharging / Fee Dispute', 'Failure to Account')
+            suggested_category in ('Overcharging / Fee Dispute', 'Failure to Account', 'Failure to Keep Client Informed')
             or (suggested_category == 'Withholding Client Funds' and amount <= 2_500_000)
         )
     )
 
     adr_reason = (
-        f'Qualifies for Fast-Track Early ADR under {STATUTORY_MANDATE} ({suggested_category} involving '
-        f'{format_kes(amount)}). Eligible for 30-day mediated restitution.'
-        if adr_eligible
-        else 'Requires Formal Investigation & Advocates Disciplinary Tribunal prosecution.'
+        'Jurisdictional screening required first: complainant indicated active court proceedings for unpaid fees or a matter already before a court/Tribunal.'
+        if jurisdictional_blocker
+        else (
+            f'Qualifies for Fast-Track Early ADR under {STATUTORY_MANDATE} ({suggested_category} involving '
+            f'{format_kes(amount)}). Eligible for 30-day mediated restitution.'
+            if adr_eligible
+            else 'Requires Formal Investigation & Advocates Disciplinary Tribunal prosecution.'
+        )
     )
 
     adv_line = (
@@ -377,14 +432,26 @@ def run_juri_triage(
         else f"{advocate_name or 'Respondent Advocate'} ({advocate_lsk_number or 'Pending LSK Verification'})."
     )
 
-    brief = '\n'.join([
+    brief_lines = [
         f'• **Misconduct Classification:** {suggested_category} ({legal_matter_type}).',
         f'• **Financial Claim at Stake:** {format_kes(amount)} ({urgency} Priority).',
         f'• **Advocate Registry Check:** {adv_line}',
         f'• **ADR Routing Decision:** '
-        f"{'Recommended for Fast-Track Early ADR (est. 21–35 days)' if adr_eligible else 'Route to Formal Forensic Investigation & Tribunal'} "
+        f"{'Recommended for Fast-Track Early ADR (est. 21–35 days)' if adr_eligible else 'Route to Formal Preliminary Assessment / Investigation'} "
         f'({evidence_count} exhibit(s) attached).',
-    ])
+    ]
+    if sued_for_fees == 'Yes':
+        brief_lines.append(
+            f"• **⚠️ JURISDICTIONAL ALERT (Q11i):** Advocate commenced court proceedings for unpaid fees "
+            f"({hf.get('suedCommencementDate') or 'date not stated'}). Generally, ACC cannot handle complaints once recovery proceedings have commenced."
+        )
+    if before_court == 'Yes':
+        brief_lines.append(
+            f"• **⚠️ SUB JUDICE ALERT:** Matter is already before a Court or the Advocates Disciplinary Tribunal "
+            f"({hf.get('alreadyBeforeCourtDetails') or 'see file'}). Verify jurisdiction before taking action."
+        )
+
+    brief = '\n'.join(brief_lines)
 
     return {
         'suggestedCategory': suggested_category,
@@ -829,6 +896,72 @@ def process_juri_chat_query(
         }
 
     # Clean bilingual fallback if offline / remote models unreachable
+    if any(k in q_lower for k in (
+        'advice', 'advise me', 'what should i do', 'should i sue', 'will i win',
+        'ushauri', 'nishauri', 'nifanye nini'
+    )):
+        if is_sw:
+            no_advice_reply = '\n'.join([
+                '### Taarifa na Maelekezo Rasmi (Si Ushauri wa Kisheria)',
+                '',
+                'Mimi ni mtoa taarifa na maelekezo ya taratibu za **Tume ya Malalamiko ya Mawakili (ACC)** pekee — **sitoi ushauri wa kisheria** wala maoni kuhusu kesi yako.',
+                '',
+                '- **Kwa ushauri wa kisheria:** Wasiliana na wakili huru aliyesajiliwa au huduma za msaada wa kisheria (kama **National Legal Aid Service — NLAS**).',
+                '- **Maelekezo ya kuwasilisha malalamiko kwa ACC (Bure):** Fungua sehemu ya **Submit Complaint**, jaza Fomu ya Msaada (Help Form), ambatanisha **nakala pekee** za ushahidi wako, na uweke **sahihi** yako.',
+            ])
+        else:
+            no_advice_reply = '\n'.join([
+                '### Official Information & Procedural Directives Only (Not Legal Advice)',
+                '',
+                'I provide factual information and procedural directives for the **Advocates Complaints Commission (ACC)** only — **I do not give legal advice** or evaluate the merits of your case.',
+                '',
+                '- **For legal advice:** Consult an independent practising advocate or a legal aid service (such as the **National Legal Aid Service — NLAS**).',
+                '- **Procedural directive to file with ACC (Free of Charge):** Open the **Submit Complaint** tab, complete all sections of the ACC Help Form, attach **copies only** of supporting documents, and submit with your **electronic signature**.',
+            ])
+        return {
+            'toolsUsed': [],
+            'answer': no_advice_reply,
+            'language': 'Kiswahili' if is_sw else 'English',
+            'suggestions': dyn_suggestions,
+        }
+
+    if any(k in q_lower for k in (
+        'cannot', "can't", 'cant', 'limit', 'jurisdiction', 'judge', 'magistrate', 'police',
+        'sued', 'unpaid fee', 'unpaid cost', 'compensation', 'damages', 'free', 'cost to file',
+        'tribunal', 'already in court', 'sub judice', 'hakimu', 'jaji', 'polisi', 'fidia',
+        'bure', 'gharama', 'mahakama', 'haiwezi', 'mipaka'
+    )):
+        if is_sw:
+            limits_reply = '\n'.join([
+                '### Mipaka ya Mamlaka ya Tume ya Malalamiko ya Mawakili (ACC) — Kifungu cha 53(1)',
+                '',
+                '- **Nani ACC Inashughulikia:** ACC inashughulikia malalamiko ya utovu wa nidhamu dhidi ya **Mawakili, Kampuni za Sheria, na wafanyakazi wao pekee**.',
+                '- **Mambo Ambayo ACC HAIWEZI Kushughulikia:**',
+                '  1. **Wakili Akikufungulia Kesi ya Ada (Swali 11(i)):** Kwa ujumla, ACC **haiwezi** kushughulikia malalamiko iwapo wakili tayari amefungua kesi mahakamani kudai ada ambazo hazijalipwa.',
+                '  2. **Kesi Zilizoko Mahakamani au Mahakama ya Nidhamu (Sub Judice):** ACC haiwezi kuingilia kesi iliyoko mbele ya mahakama au Advocates Disciplinary Tribunal, wala kubatilisha hukumu za mahakama.',
+                '  3. **Haitoi Fidia (Compensation/Damages):** ACC si mahakama na **haiwezi** kutoa amri ya fidia. Inachunguza utovu wa nidhamu, kuendesha usuluhishi (IHDR/ADR), na kushtaki mbele ya Mahakama ya Nidhamu.',
+                '  4. **Majaji, Mahakimu na Polisi:** Malalamiko dhidi ya Majaji/Mahakimu hupelekwa kwa **Judicial Service Commission (JSC)**; dhidi ya Polisi hupelekwa **IPOA**; na migogoro ya kawaida ya ardhi/mikataba hupelekwa **Mahakamani**.',
+                '- **Huduma ni BURE:** Kuwasilisha malalamiko kwa ACC hakuna malipo yoyote. Tuma **nakala pekee** za nyaraka na hakikisha fomu **imetiwa sahihi**.',
+            ])
+        else:
+            limits_reply = '\n'.join([
+                '### What the Advocates Complaints Commission (ACC) Can & Cannot Handle (s.53(1), Cap 16)',
+                '',
+                '- **ACC’s Mandate:** ACC investigates professional misconduct by **Advocates, Law Firms, and their employees only**, conducts In-House Dispute Resolution (IHDR)/ADR, and prosecutes before the Advocates Disciplinary Tribunal.',
+                '- **What ACC Generally CANNOT Handle:**',
+                '  1. **Advocate Already Sued for Unpaid Fees (Help Form Q11i):** Generally, ACC **cannot** handle a complaint if the advocate has already commenced legal proceedings in court to recover unpaid legal costs.',
+                '  2. **Matters Already Before a Court or Tribunal:** ACC generally **cannot** intervene in matters pending before a court of law or the Advocates Disciplinary Tribunal, and cannot overturn court judgments.',
+                '  3. **No Compensation / Damages Awards:** ACC is **not a court** and **cannot order an advocate to pay damages or compensation** to a complainant.',
+                '  4. **Non-Advocates (Outside Remit):** Complaints against **Judges or Magistrates** go to the **Judicial Service Commission (JSC)**; complaints against **Police** go to **IPOA**; ordinary civil, land, or contract disputes go to the **Courts**.',
+                '- **Free of Charge & Filing Rules:** ACC services are **100% free of charge**. Submit a **duly signed** Help Form with **copies only** (all submitted documents become property of the Commission and are subject to future destruction). Written authorization is required if filing on behalf of another person.',
+            ])
+        return {
+            'toolsUsed': [],
+            'answer': limits_reply,
+            'language': 'Kiswahili' if is_sw else 'English',
+            'suggestions': dyn_suggestions,
+        }
+
     if any(k in q_lower for k in ('file', 'submit', 'how', 'document', 'evidence', 'help', 'kuwasilisha', 'wasilisha', 'fomu', 'ushahidi', 'nyaraka', 'msaada', 'ninawezaje')):
         if is_sw:
             guide = '\n'.join([

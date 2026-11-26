@@ -23,7 +23,14 @@ const MISCONDUCT_CATEGORIES: MisconductCategory[] = [
   'Professional Negligence',
   'Acting Without Instructions',
   'Overcharging / Fee Dispute',
-  'Dishonoring Professional Undertaking'
+  'Dishonoring Professional Undertaking',
+  'Conflict of Interest',
+  'Failure to Keep Client Informed',
+  'Failure to Maintain Separate Client Account / Co-mingling',
+  'Undercutting',
+  'Failure to Respond to Commission Correspondence',
+  'Delay / Failure to Prosecute Matter',
+  'Other'
 ];
 
 const LEGAL_MATTER_TYPES: LegalMatterType[] = [
@@ -32,7 +39,9 @@ const LEGAL_MATTER_TYPES: LegalMatterType[] = [
   'Probate & Succession Estate',
   'Commercial / Civil Litigation',
   'Employment / Labor Award',
-  'Matrimonial / Family Property'
+  'Matrimonial / Family Property',
+  'Criminal Defence / Appeal',
+  'Other'
 ];
 
 export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
@@ -417,19 +426,23 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px', fontSize: '0.8rem' }}>
                     <div>
-                      <strong style={{ color: 'var(--acc-brand-heading)' }}>Relationship & Prior Notice:</strong>
+                      <strong style={{ color: 'var(--acc-brand-heading)' }}>Relationship & Prior Notice (Q9–Q11):</strong>
                       <div style={{ color: 'var(--text-muted)' }}>
-                        {complaint.helpFormDetails.relationshipToAdvocate} • Raised in writing:{' '}
+                        {complaint.helpFormDetails.relationshipToAdvocate}
+                        {complaint.helpFormDetails.relationshipOtherText ? ` (${complaint.helpFormDetails.relationshipOtherText})` : ''} • Raised in writing:{' '}
                         {complaint.helpFormDetails.raisedInWriting ? 'Yes' : 'No'}
+                        {complaint.helpFormDetails.advocateCeasedActing ? ' • Advocate ceased acting' : ''}
                       </div>
                     </div>
                     <div>
-                      <strong style={{ color: 'var(--acc-brand-heading)' }}>Fee Agreement & Paid Fees:</strong>
+                      <strong style={{ color: 'var(--acc-brand-heading)' }}>Fees & Proceedings (Q11e–Q11i):</strong>
                       <div style={{ color: 'var(--text-muted)' }}>
                         Written Agreement: {complaint.helpFormDetails.hadWrittenFeeAgreement ? 'Yes' : 'No'} • Paid:{' '}
                         {complaint.helpFormDetails.paidAnyFee
                           ? formatKes(complaint.helpFormDetails.amountFeePaidKes || 0)
-                          : 'None'}
+                          : 'None'}{' '}
+                        • Sued for fees: {complaint.helpFormDetails.suedForUnpaidFees}
+                        {complaint.helpFormDetails.suedCommencementDate ? ` (${complaint.helpFormDetails.suedCommencementDate})` : ''}
                       </div>
                     </div>
                     <div>
@@ -448,6 +461,42 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
                       </div>
                     </div>
                   </div>
+                  {(complaint.helpFormDetails.suedForUnpaidFees === 'Yes' ||
+                    complaint.helpFormDetails.alreadyBeforeCourtOrTribunal === 'Yes') && (
+                    <div
+                      style={{
+                        marginTop: '10px',
+                        padding: '8px 12px',
+                        borderRadius: '6px',
+                        background: 'var(--acc-red-soft)',
+                        border: '1px solid var(--acc-red-border)',
+                        color: 'var(--acc-red-text)',
+                        fontSize: '0.78rem',
+                        fontWeight: 600
+                      }}
+                    >
+                      <i className="fa-solid fa-triangle-exclamation" style={{ marginRight: '6px' }}></i>
+                      Jurisdictional Flag:{' '}
+                      {complaint.helpFormDetails.suedForUnpaidFees === 'Yes'
+                        ? `Advocate sued for unpaid fees (${complaint.helpFormDetails.suedCommencementDate || 'date not given'}). `
+                        : ''}
+                      {complaint.helpFormDetails.alreadyBeforeCourtOrTribunal === 'Yes'
+                        ? `Matter already before Court/Tribunal (${complaint.helpFormDetails.alreadyBeforeCourtDetails || 'details pending'}).`
+                        : ''}
+                    </div>
+                  )}
+                  {complaint.helpFormDetails.signatureDataUrl && (
+                    <div style={{ marginTop: '10px', display: 'flex', alignItems: 'center', gap: '12px' }}>
+                      <img
+                        src={complaint.helpFormDetails.signatureDataUrl}
+                        alt="Electronic Signature"
+                        style={{ height: '42px', background: '#fff', borderRadius: '4px', border: '1px solid var(--subtle-border)', padding: '2px' }}
+                      />
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                        Signed by <strong>{complaint.helpFormDetails.signatureName}</strong> on {complaint.helpFormDetails.signatureDate}
+                      </span>
+                    </div>
+                  )}
                 </div>
               )}
 

@@ -26,7 +26,7 @@ interface FloatingJuriChatProps {
 
 const createDefaultSession = (): ChatSession => ({
   id: `juri-session-${Date.now()}`,
-  title: 'New Juri Legal Consultation',
+  title: 'New Juri Information Session',
   timestamp: new Date().toISOString(),
   messages: []
 });

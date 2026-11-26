@@ -62,6 +62,8 @@ export const runJuriAITriage = (params: {
   advocateLskNumber: string;
   legalMatterType: LegalMatterType;
   evidenceCount: number;
+  suedForUnpaidFees?: 'Yes' | 'No' | 'I do not know';
+  alreadyBeforeCourtOrTribunal?: 'Yes' | 'No' | 'I do not know';
 }): AITriageAnalysis => {
   const text = (params.narrative || '').toLowerCase();
   const amount = Number(params.claimedAmountKes || 0);
@@ -99,6 +101,16 @@ export const runJuriAITriage = (params: {
     suggestedCategory = 'Acting Without Instructions';
   } else if (text.includes('undertaking')) {
     suggestedCategory = 'Dishonoring Professional Undertaking';
+  } else if (text.includes('conflict of interest') || text.includes('acting for both')) {
+    suggestedCategory = 'Conflict of Interest';
+  } else if (text.includes('undercut')) {
+    suggestedCategory = 'Undercutting';
+  } else if (text.includes('co-mingl') || text.includes('client account')) {
+    suggestedCategory = 'Failure to Maintain Separate Client Account / Co-mingling';
+  } else if (text.includes('informed') || text.includes('no update') || text.includes('communication')) {
+    suggestedCategory = 'Failure to Keep Client Informed';
+  } else if (text.includes('delay') || text.includes('stalled')) {
+    suggestedCategory = 'Delay / Failure to Prosecute Matter';
   } else if (
     text.includes('dismissed') ||
     text.includes('failed to attend') ||
@@ -128,22 +140,29 @@ export const runJuriAITriage = (params: {
     urgency = 'Medium';
   }
 
-  // 4. Determine Early ADR Eligibility
+  // 4. Determine Early ADR Eligibility (blocked if sued for unpaid fees or sub judice)
+  const jurisdictionalBlocker =
+    params.suedForUnpaidFees === 'Yes' || params.alreadyBeforeCourtOrTribunal === 'Yes';
+
   const adrEligible =
+    !jurisdictionalBlocker &&
     matchedAdv?.practisingStatus !== 'Suspended' &&
     (suggestedCategory === 'Overcharging / Fee Dispute' ||
       suggestedCategory === 'Failure to Account' ||
+      suggestedCategory === 'Failure to Keep Client Informed' ||
       (suggestedCategory === 'Withholding Client Funds' && amount <= 2500000));
 
-  const adrReason = adrEligible
-    ? `Qualifies for Fast-Track Early ADR under Section 53(1) Cap 16 (${suggestedCategory} involving quantifiable claim of ${formatKes(amount)}). Can divert away from multi-year tribunal hearings into 30-day mediated restitution.`
-    : `Requires Formal Investigation & Disciplinary Tribunal prosecution due to ${
-        matchedAdv?.practisingStatus === 'Suspended'
-          ? 'respondent advocate practising certificate suspension'
-          : 'severity of professional misconduct / high-value forensic audit'
-      }.`;
+  const adrReason = jurisdictionalBlocker
+    ? 'Jurisdictional screening required first: complainant indicated active court proceedings for unpaid fees or a matter already before a court/Tribunal.'
+    : adrEligible
+      ? `Qualifies for Fast-Track Early ADR under Section 53(1) Cap 16 (${suggestedCategory} involving quantifiable claim of ${formatKes(amount)}). Can divert away from multi-year tribunal hearings into 30-day mediated restitution.`
+      : `Requires Formal Investigation & Disciplinary Tribunal prosecution due to ${
+          matchedAdv?.practisingStatus === 'Suspended'
+            ? 'respondent advocate practising certificate suspension'
+            : 'severity of professional misconduct / high-value forensic audit'
+        }.`;
 
-  const executiveBrief = [
+  const briefLines = [
     `• **Misconduct Classification:** ${suggestedCategory} (${params.legalMatterType}) — Confidence: 96%.`,
     `• **Financial Claim at Stake:** ${formatKes(amount)} (${urgency} Priority).`,
     `• **Advocate Registry Check:** ${
@@ -155,8 +174,21 @@ export const runJuriAITriage = (params: {
           }`
         : `${params.advocateName || 'Respondent Advocate'} (${params.advocateLskNumber || 'LSK Pending Verification'}).`
     }`,
-    `• **ADR Routing Decision:** ${adrEligible ? 'Recommended for Fast-Track Early ADR (est. 21–35 days)' : 'Route to Formal Forensic Investigation & Tribunal'} (${params.evidenceCount} exhibit(s) attached).`
-  ].join('\n');
+    `• **ADR Routing Decision:** ${adrEligible ? 'Recommended for Fast-Track Early ADR (est. 21–35 days)' : 'Route to Formal Preliminary Assessment / Investigation'} (${params.evidenceCount} exhibit(s) attached).`
+  ];
+
+  if (params.suedForUnpaidFees === 'Yes') {
+    briefLines.push(
+      '• **⚠️ JURISDICTIONAL ALERT (Q11i):** Complainant indicated the advocate has commenced court proceedings for unpaid legal fees. Generally, the ACC cannot handle a complaint once recovery proceedings have commenced.'
+    );
+  }
+  if (params.alreadyBeforeCourtOrTribunal === 'Yes') {
+    briefLines.push(
+      '• **⚠️ SUB JUDICE ALERT:** Complainant indicated this matter is already before a Court or the Advocates Disciplinary Tribunal. Verify jurisdiction before taking action.'
+    );
+  }
+
+  const executiveBrief = briefLines.join('\n');
 
   return {
     suggestedCategory,
