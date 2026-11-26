@@ -7,7 +7,6 @@ import {
   CitizenProfile,
   ComplaintCase
 } from '../types';
-import { processJuriAgentQuery } from '../utils/juriToolsEngine';
 import { formatRelativeTime, getTimeBasedGreeting } from '../utils/triageEngine';
 import { askJuriAgentApi, fetchJuriVoiceSessionApi } from '../api/client';
 
@@ -415,8 +414,8 @@ const EmbeddedVoicePane: React.FC<{
         </p>
         <div className="quick-chips" style={{ justifyContent: 'center' }}>
           {[
-            'Check progress of ACC-2026-4161',
-            'Verify Adv. Victor K. Mutua LSK status'
+            'How do I file a complaint?',
+            'List all my submitted complaints'
           ].map((q) => (
             <button
               key={q}
@@ -551,7 +550,6 @@ export const FloatingJuriChat: React.FC<FloatingJuriChatProps> = ({
     setIsProcessing(true);
 
     askJuriAgentApi(cleanText, 'citizen')
-      .catch(() => processJuriAgentQuery(cleanText, { user, complaints, advocates }))
       .then((result) => {
         const aiMsg: ChatMessage = {
           id: `juri-${Date.now()}`,
@@ -563,15 +561,18 @@ export const FloatingJuriChat: React.FC<FloatingJuriChatProps> = ({
         };
 
         setSessions((prev) =>
-          prev.map((s) => {
-            if (s.id === activeSessionId) {
-              return {
-                ...s,
-                messages: [...s.messages, aiMsg]
-              };
-            }
-            return s;
-          })
+          prev.map((s) => (s.id === activeSessionId ? { ...s, messages: [...s.messages, aiMsg] } : s))
+        );
+      })
+      .catch(() => {
+        const errMsg: ChatMessage = {
+          id: `juri-err-${Date.now()}`,
+          sender: 'ai',
+          text: 'Unable to reach the ACC Django backend (`/api/agent/chat`). Please ensure the backend server is running so Juri can query live database records.',
+          timestamp: new Date().toISOString()
+        };
+        setSessions((prev) =>
+          prev.map((s) => (s.id === activeSessionId ? { ...s, messages: [...s.messages, errMsg] } : s))
         );
       })
       .finally(() => {
@@ -920,11 +921,18 @@ export const FloatingJuriChat: React.FC<FloatingJuriChatProps> = ({
                             <strong>Advocates Complaints Commission (ACC)</strong>. How can I help you today?
                           </p>
                           <div className="quick-chips">
-                            {[
-                              'Check progress of ACC-2026-4161',
-                              'Verify Adv. Victor K. Mutua LSK status',
-                              'List all my submitted complaints'
-                            ].map((sug) => (
+                            {(complaints.length > 0
+                              ? [
+                                  `Check progress of ${complaints[0].id}`,
+                                  ...(advocates.length > 0 ? [`Verify ${advocates[0].name} LSK status`] : []),
+                                  'List all my submitted complaints'
+                                ]
+                              : [
+                                  'How do I file a complaint against an advocate?',
+                                  'What evidence documents should I attach?',
+                                  'Check LSK advocate registry'
+                                ]
+                            ).map((sug) => (
                               <button
                                 key={sug}
                                 type="button"

@@ -14,8 +14,8 @@ from .agent_service import (
     run_juri_triage,
 )
 from .auth_utils import create_commission_jwt, extract_bearer_user, hash_password, verify_password
-from .mongo import get_commission_db, get_db, get_storage_mode, strip_mongo_id
-from .seed_data import ACC_GAZETTE_BENCHMARKS, CASE_STAGES, INITIAL_CITIZEN_PROFILE
+from .database import get_commission_db, get_db, get_storage_mode, strip_mongo_id
+from .seed_data import CASE_STAGES, INITIAL_CITIZEN_PROFILE
 
 STAGE_LABELS = [st['label'] for st in CASE_STAGES]
 
@@ -176,6 +176,34 @@ def complaints_collection_view(request):
         }
 
         db.complaints.insert_one(new_case)
+
+        # Automatically use the complaint form's saved email & phone (+ automatic In-App) for notifications
+        form_email = (new_case.get('complainantEmail') or '').strip()
+        form_phone = (new_case.get('complainantPhone') or '').strip()
+        auto_channels = ['In-App']
+        if form_phone:
+            auto_channels.append('SMS')
+        if form_email:
+            auto_channels.append('Email')
+        channels = auto_channels
+
+        if form_email or form_phone:
+            db.profiles.update_one(
+                {'user_id': 'dejury_portal_guest'},
+                {
+                    '$set': {
+                        'name': complainant_name,
+                        'email': form_email or profile.get('email', ''),
+                        'phone': form_phone or profile.get('phone', ''),
+                        'notification_settings.phone_number': form_phone or profile.get('notification_settings', {}).get('phone_number', ''),
+                        'notification_settings.custom_email': form_email or profile.get('notification_settings', {}).get('custom_email', ''),
+                        'notification_settings.channels.in_app': True,
+                        'notification_settings.channels.sms': bool(form_phone),
+                        'notification_settings.channels.email': bool(form_email),
+                    }
+                },
+                upsert=True,
+            )
 
         # Increment active complaints count on matched advocate
         for adv in advocates:
@@ -536,9 +564,9 @@ def notifications_test_view(request):
     active = [('In-App' if k == 'in_app' else k.upper()) for k, v in channels_map.items() if v]
 
     top_case = strip_mongo_id(next(iter(db.complaints.find({}).sort('submittedAt', -1)), None))
-    cid = (top_case or {}).get('id', 'ACC-2026-4161')
-    st_idx = int((top_case or {}).get('stageIndex', 2)) + 1
-    st_label = (top_case or {}).get('status', 'ADR Routing')
+    cid = (top_case or {}).get('id', 'General Alert')
+    st_idx = int((top_case or {}).get('stageIndex', 0)) + 1
+    st_label = (top_case or {}).get('status', 'Active Registry')
 
     notif = {
         'id': f'notif-test-{int(time.time() * 1000)}',

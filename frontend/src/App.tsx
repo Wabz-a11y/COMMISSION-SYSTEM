@@ -3,6 +3,7 @@ import {
   AdvocateRecord,
   CitizenProfile,
   ComplaintCase,
+  ComplaintDraft,
   DeliveryChannelSettings,
   NavTab,
   SystemNotification
@@ -17,7 +18,6 @@ import {
   clearAllNotificationsApi,
   createComplaintApi,
   deleteNotificationApi,
-  dispatchTestNotificationApi,
   fetchAllPortalData,
   markAllNotificationsReadApi,
   toggleNotificationReadApi,
@@ -32,14 +32,13 @@ import { DashboardPage } from './pages/DashboardPage';
 import { SubmitComplaintPage } from './pages/SubmitComplaintPage';
 import { MyComplaintsPage } from './pages/MyComplaintsPage';
 import { AdvocateVerifyPage } from './pages/AdvocateVerifyPage';
-import { SettingsPage } from './pages/SettingsPage';
 import './styles/globals.css';
 
 export const App: React.FC = () => {
   const [currentTab, setCurrentTab] = useState<NavTab>(() => {
     try {
       const saved = localStorage.getItem('jurisync_active_tab') as string | null;
-      if (saved && ['dashboard', 'submit', 'cases', 'advocates', 'settings'].includes(saved)) {
+      if (saved && ['dashboard', 'submit', 'cases', 'advocates'].includes(saved)) {
         return saved as NavTab;
       }
     } catch {}
@@ -57,10 +56,10 @@ export const App: React.FC = () => {
   const [advocates, setAdvocates] = useState<AdvocateRecord[]>(KENYA_ADVOCATES_REGISTRY);
   const [notifications, setNotifications] = useState<SystemNotification[]>(INITIAL_NOTIFICATIONS);
 
-  const [theme, setTheme] = useState<'light' | 'dark' | 'system'>(() => {
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
-      const saved = localStorage.getItem('acc_portal_theme_v1') as 'light' | 'dark' | 'system' | null;
-      if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
+      const saved = localStorage.getItem('acc_portal_theme_v1');
+      if (saved === 'light' || saved === 'dark') return saved;
     } catch {}
     return 'light';
   });
@@ -77,8 +76,52 @@ export const App: React.FC = () => {
   const [selectedCase, setSelectedCase] = useState<ComplaintCase | null>(null);
   const [selectedCaseEditMode, setSelectedCaseEditMode] = useState(false);
   const [preselectedAdvocate, setPreselectedAdvocate] = useState<AdvocateRecord | null>(null);
+  const [drafts, setDrafts] = useState<ComplaintDraft[]>(() => {
+    try {
+      const raw = localStorage.getItem('acc_complaint_drafts_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+  const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
+  const [submitFormKey, setSubmitFormKey] = useState<number>(1);
   const [pendingJuriPrompt, setPendingJuriPrompt] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('acc_complaint_drafts_v1', JSON.stringify(drafts));
+    } catch {}
+  }, [drafts]);
+
+  const handleSaveDraft = useCallback((draft: ComplaintDraft) => {
+    setDrafts((prev) => {
+      const others = prev.filter((d) => d.id !== draft.id);
+      return [draft, ...others];
+    });
+    setActiveDraftId(draft.id);
+  }, []);
+
+  const handleDeleteDraft = useCallback((draftId: string) => {
+    setDrafts((prev) => prev.filter((d) => d.id !== draftId));
+    setActiveDraftId((curr) => (curr === draftId ? null : curr));
+  }, []);
+
+  const handleResumeDraft = (draft: ComplaintDraft) => {
+    setActiveDraftId(draft.id);
+    setSubmitFormKey((k) => k + 1);
+    handleNavigateTab('submit');
+  };
+
+  const handleStartNewComplaint = () => {
+    setActiveDraftId(null);
+    setPreselectedAdvocate(null);
+    setSubmitFormKey((k) => k + 1);
+    handleNavigateTab('submit');
+  };
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -114,16 +157,7 @@ export const App: React.FC = () => {
   }, [syncFromBackend]);
 
   useEffect(() => {
-    let active: 'light' | 'dark' = 'light';
-    if (theme === 'system') {
-      const prefersDark =
-        window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-      active = prefersDark ? 'dark' : 'light';
-    } else {
-      active = theme;
-    }
-
-    if (active === 'light') {
+    if (theme === 'light') {
       document.body.classList.remove('dark-theme');
       document.body.classList.add('light-theme');
       document.documentElement.setAttribute('data-theme', 'light');
@@ -138,23 +172,60 @@ export const App: React.FC = () => {
     } catch {}
   }, [theme]);
 
-  const getActiveChannelsList = (settings: DeliveryChannelSettings): string[] => {
-    return Object.entries(settings.channels)
-      .filter(([_, active]) => active)
-      .map(([k]) => (k === 'in_app' ? 'In-App' : k.toUpperCase()));
+  const handleLanguageChange = async (language: DeliveryChannelSettings['language']) => {
+    const updatedUser: CitizenProfile = {
+      ...user,
+      notification_settings: {
+        ...user.notification_settings,
+        language
+      }
+    };
+    setUser(updatedUser);
+    try {
+      await updateCitizenProfileApi(updatedUser);
+    } catch {}
+    showToast(`Portal language set to ${language}.`);
+  };
+
+  const getChannelsForCase = (email?: string, phone?: string): string[] => {
+    const list = ['In-App'];
+    if ((phone || '').trim()) list.push('SMS');
+    if ((email || '').trim()) list.push('Email');
+    return list;
   };
 
   const handleCreateComplaint = async (newCase: ComplaintCase) => {
-    const activeChannels = getActiveChannelsList(user.notification_settings);
+    const activeChannels = getChannelsForCase(newCase.complainantEmail, newCase.complainantPhone);
+    const updatedProfile: CitizenProfile = {
+      ...user,
+      name: newCase.complainantName || user.name,
+      national_id: newCase.complainantIdNumber || user.national_id,
+      email: newCase.complainantEmail || user.email,
+      phone: newCase.complainantPhone || user.phone,
+      county: newCase.complainantCounty || user.county,
+      notification_settings: {
+        ...user.notification_settings,
+        enabled: true,
+        phone_number: newCase.complainantPhone || user.notification_settings.phone_number,
+        custom_email: newCase.complainantEmail || user.notification_settings.custom_email,
+        channels: {
+          ...user.notification_settings.channels,
+          in_app: true,
+          sms: Boolean((newCase.complainantPhone || user.phone).trim()),
+          email: Boolean((newCase.complainantEmail || user.email).trim())
+        }
+      }
+    };
+    setUser(updatedProfile);
+    updateCitizenProfileApi(updatedProfile).catch(() => {});
+
     try {
       const res = await createComplaintApi(newCase);
       setComplaints((prev) => [res.complaint, ...prev.filter((c) => c.id !== res.complaint.id)]);
       setNotifications((prev) => [res.notification, ...prev]);
       setCurrentTab('dashboard');
       showToast(
-        `Complaint ${res.complaint.id} filed to ACC Registry! Notification dispatched via ${
-          activeChannels.join(' + ') || 'Portal'
-        }.`
+        `Complaint ${res.complaint.id} filed! Notifications active via ${activeChannels.join(' + ')}.`
       );
       syncFromBackend();
     } catch {
@@ -165,7 +236,7 @@ export const App: React.FC = () => {
   };
 
   const handleUpdateComplaint = async (updatedCase: ComplaintCase, notifyReason: string) => {
-    const activeChannels = getActiveChannelsList(user.notification_settings);
+    const activeChannels = getChannelsForCase(updatedCase.complainantEmail, updatedCase.complainantPhone);
     try {
       const res = await updateComplaintApi(updatedCase.id, {
         ...updatedCase,
@@ -175,22 +246,11 @@ export const App: React.FC = () => {
       setComplaints((prev) => prev.map((c) => (c.id === res.complaint.id ? res.complaint : c)));
       setSelectedCase(res.complaint);
       setNotifications((prev) => [res.notification, ...prev]);
-      showToast(`${notifyReason} Dispatched via ${activeChannels.join(' + ') || 'Portal'}.`);
+      showToast(`${notifyReason} Delivered via ${activeChannels.join(' + ')}.`);
     } catch {
       setComplaints((prev) => prev.map((c) => (c.id === updatedCase.id ? updatedCase : c)));
       setSelectedCase(updatedCase);
       showToast(notifyReason);
-    }
-  };
-
-  const handleDispatchTestNotification = async (settings: DeliveryChannelSettings) => {
-    const activeChannels = getActiveChannelsList(settings);
-    try {
-      const notif = await dispatchTestNotificationApi(settings);
-      setNotifications((prev) => [notif, ...prev]);
-      showToast(`Test notification delivered across: ${activeChannels.join(' + ')}`);
-    } catch {
-      showToast(`Test notification dispatched across: ${activeChannels.join(' + ')}`);
     }
   };
 
@@ -271,35 +331,15 @@ export const App: React.FC = () => {
             ref={topChromeRef}
             className={`acc-top-chrome ${isHeaderHidden ? 'collapsed' : ''}`}
           >
-            <div className="acc-utility-bar">
-              <div className="acc-utility-group">
-                <a href="tel:+254202224029" className="acc-utility-item">
-                  <i className="fa-solid fa-phone-volume"></i>
-                  <span>+254-20-2224029, 251915</span>
-                </a>
-                <a href="mailto:acc@ag.go.ke" className="acc-utility-item">
-                  <i className="fa-solid fa-envelope-open-text"></i>
-                  <span>acc@ag.go.ke</span>
-                </a>
-              </div>
-
-              <div className="acc-utility-group acc-utility-hide-mobile">
-                <span className="acc-utility-item">
-                  <i className="fa-regular fa-clock"></i>
-                  <span>Mon to Fri 8:00-5:00</span>
-                </span>
-                <span className="acc-utility-item">
-                  <i className="fa-solid fa-location-dot"></i>
-                  <span>Coop Bank Hse, 20th Floor</span>
-                </span>
-              </div>
-            </div>
-
             <Header
               currentTab={currentTab}
               activeCasesCount={complaints.length}
               complaints={complaints}
               notifications={notifications}
+              theme={theme}
+              language={user.notification_settings.language}
+              onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+              onLanguageChange={handleLanguageChange}
               onOpenCaseDetail={handleOpenCaseDetail}
               onOpenVoiceAgent={handleOpenJuriVoice}
               onNavigateTab={handleNavigateTab}
@@ -343,9 +383,13 @@ export const App: React.FC = () => {
 
             {currentTab === 'submit' && (
               <SubmitComplaintPage
+                key={submitFormKey}
                 user={user}
                 advocates={advocates}
                 preselectedAdvocate={preselectedAdvocate}
+                activeDraft={drafts.find((d) => d.id === activeDraftId) || null}
+                onSaveDraft={handleSaveDraft}
+                onDraftSubmitted={handleDeleteDraft}
                 onSubmitComplaint={handleCreateComplaint}
                 onCancel={() => {
                   setPreselectedAdvocate(null);
@@ -358,8 +402,11 @@ export const App: React.FC = () => {
             {currentTab === 'cases' && (
               <MyComplaintsPage
                 complaints={complaints}
+                drafts={drafts}
                 onOpenCaseDetail={handleOpenCaseDetail}
-                onNavigateTab={handleNavigateTab}
+                onStartNewComplaint={handleStartNewComplaint}
+                onResumeDraft={handleResumeDraft}
+                onDeleteDraft={handleDeleteDraft}
               />
             )}
 
@@ -370,23 +417,6 @@ export const App: React.FC = () => {
                   setPreselectedAdvocate(adv);
                   setCurrentTab('submit');
                 }}
-              />
-            )}
-
-            {currentTab === 'settings' && (
-              <SettingsPage
-                user={user}
-                theme={theme}
-                onThemeChange={setTheme}
-                onUpdateUser={async (updated) => {
-                  setUser(updated);
-                  try {
-                    const saved = await updateCitizenProfileApi(updated);
-                    setUser(saved);
-                  } catch {}
-                  showToast('Citizen profile & notification channels saved!');
-                }}
-                onDispatchTestNotification={handleDispatchTestNotification}
               />
             )}
           </main>

@@ -27,7 +27,7 @@ ROOT_URLCONF = 'acc_backend.urls'
 WSGI_APPLICATION = 'acc_backend.wsgi.application'
 ASGI_APPLICATION = 'acc_backend.asgi.application'
 
-# Primary persistence is MongoDB (pymongo) configured in api/mongo.py
+# Primary persistence is configured in api/database.py
 DATABASES = {}
 
 LANGUAGE_CODE = 'en-us'

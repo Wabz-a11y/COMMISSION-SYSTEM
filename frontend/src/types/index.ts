@@ -2,8 +2,7 @@ export type NavTab =
   | 'dashboard'
   | 'submit'
   | 'cases'
-  | 'advocates'
-  | 'settings';
+  | 'advocates';
 
 export type MisconductCategory =
   | 'Withholding Client Funds'
@@ -299,4 +298,13 @@ export interface ChatSession {
   title: string;
   timestamp: string;
   messages: ChatMessage[];
+}
+
+export interface ComplaintDraft {
+  id: string;
+  updatedAt: string;
+  currentStep: number;
+  titlePreview: string;
+  advocatePreview: string;
+  data: Record<string, any>;
 }

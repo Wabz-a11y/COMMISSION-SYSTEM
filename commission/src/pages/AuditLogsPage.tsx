@@ -30,7 +30,7 @@ export const AuditLogsPage: React.FC<AuditLogsPageProps> = ({ logs }) => {
               Immutable Cross-Portal Audit Trail ({filtered.length})
             </h2>
             <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-              Every Citizen filing, OCR exhibit upload, and State Counsel stage ruling recorded in MongoDB
+              Every Citizen filing, OCR exhibit upload, and State Counsel stage ruling recorded in the registry
             </p>
           </div>
 

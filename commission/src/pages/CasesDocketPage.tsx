@@ -65,18 +65,62 @@ export const CasesDocketPage: React.FC<CasesDocketPageProps> = ({ complaints, on
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: '10px' }}>
-            <div className="acc-submissions-search-row" style={{ margin: 0 }}>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: '12px',
+              alignItems: 'center'
+            }}
+          >
+            <div style={{ position: 'relative', flex: '1 1 320px', minWidth: '240px' }}>
+              <i
+                className="fa-solid fa-magnifying-glass"
+                style={{
+                  position: 'absolute',
+                  left: '14px',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  color: 'var(--text-dim)',
+                  fontSize: '0.85rem',
+                  pointerEvents: 'none'
+                }}
+              ></i>
               <input
                 type="text"
                 className="acc-submissions-search-input"
-                placeholder="Search by Case Ref (ACC-2026-...), Complainant, Advocate, LSK No, or Misconduct..."
+                style={{ paddingLeft: '38px', paddingRight: searchQuery ? '34px' : '16px' }}
+                placeholder="Search by case ref, complainant, advocate, LSK no, or category..."
                 value={searchQuery}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
                   setCurrentPage(1);
                 }}
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setCurrentPage(1);
+                  }}
+                  aria-label="Clear search"
+                  style={{
+                    position: 'absolute',
+                    right: '8px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    width: '26px',
+                    height: '26px',
+                    borderRadius: '50%',
+                    background: 'transparent',
+                    color: 'var(--text-muted)',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <i className="fa-solid fa-xmark"></i>
+                </button>
+              )}
             </div>
 
             <select
@@ -86,7 +130,7 @@ export const CasesDocketPage: React.FC<CasesDocketPageProps> = ({ complaints, on
                 setStageFilter(e.target.value);
                 setCurrentPage(1);
               }}
-              style={{ minWidth: '185px' }}
+              style={{ width: 'auto', minWidth: '185px', height: '42px' }}
             >
               <option value="ALL">All 5 Stages</option>
               {COMMISSION_STAGES.map((s) => (
@@ -103,7 +147,7 @@ export const CasesDocketPage: React.FC<CasesDocketPageProps> = ({ complaints, on
                 setUrgencyFilter(e.target.value);
                 setCurrentPage(1);
               }}
-              style={{ minWidth: '155px' }}
+              style={{ width: 'auto', minWidth: '155px', height: '42px' }}
             >
               <option value="ALL">All Priorities</option>
               <option value="Critical">Critical</option>

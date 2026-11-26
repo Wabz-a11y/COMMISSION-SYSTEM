@@ -5,13 +5,7 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from dotenv import load_dotenv
-from .seed_data import (
-    INITIAL_CITIZEN_PROFILE,
-    INITIAL_COMPLAINTS,
-    INITIAL_NOTIFICATIONS,
-    KENYA_ADVOCATES_REGISTRY,
-    get_default_commission_staff,
-)
+from .seed_data import INITIAL_CITIZEN_PROFILE
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env')
@@ -199,43 +193,34 @@ def strip_mongo_id(doc: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     return cleaned
 
 
-def _seed_if_empty(db, comm_db):
-    if db.complaints.count_documents({}) == 0:
-        db.complaints.insert_many(copy.deepcopy(INITIAL_COMPLAINTS))
+LEGACY_MOCK_COMPLAINT_IDS = ('ACC-2026-4161', 'ACC-2026-3892', 'ACC-2026-2910')
+LEGACY_MOCK_ADVOCATE_IDS = ('adv-01', 'adv-02', 'adv-03', 'adv-04', 'adv-05')
+LEGACY_MOCK_NOTIFICATION_IDS = ('notif-acc-1', 'notif-acc-2', 'notif-acc-3')
+LEGACY_MOCK_AUDIT_IDS = ('audit-seed-1', 'audit-seed-2')
+LEGACY_MOCK_STAFF_IDS = ('staff-01', 'staff-02', 'staff-03')
 
-    if db.advocates.count_documents({}) == 0:
-        db.advocates.insert_many(copy.deepcopy(KENYA_ADVOCATES_REGISTRY))
 
-    if db.notifications.count_documents({}) == 0:
-        db.notifications.insert_many(copy.deepcopy(INITIAL_NOTIFICATIONS))
+def _initialize_clean_store(db, comm_db):
+    """Purge any previously seeded mock records while keeping real user & staff data intact."""
+    for cid in LEGACY_MOCK_COMPLAINT_IDS:
+        db.complaints.delete_one({'id': cid})
+    for aid in LEGACY_MOCK_ADVOCATE_IDS:
+        db.advocates.delete_one({'id': aid})
+    for nid in LEGACY_MOCK_NOTIFICATION_IDS:
+        db.notifications.delete_one({'id': nid})
+    for aud_id in LEGACY_MOCK_AUDIT_IDS:
+        comm_db.audit_logs.delete_one({'id': aud_id})
+    for sid in LEGACY_MOCK_STAFF_IDS:
+        comm_db.staff.delete_one({'id': sid})
 
-    if db.profiles.count_documents({'user_id': 'dejury_portal_guest'}) == 0:
+    existing_profile = db.profiles.find_one({'user_id': 'dejury_portal_guest'})
+    if not existing_profile:
         db.profiles.insert_one(copy.deepcopy(INITIAL_CITIZEN_PROFILE))
-
-    if comm_db.staff.count_documents({}) == 0:
-        comm_db.staff.insert_many(get_default_commission_staff())
-
-    if comm_db.audit_logs.count_documents({}) == 0:
-        comm_db.audit_logs.insert_many([
-            {
-                'id': 'audit-seed-1',
-                'timestamp': '2026-11-22T14:30:00.000Z',
-                'actor': 'ACC ADR Mediation Panel',
-                'portal': 'commission',
-                'action': 'STAGE_ADVANCE',
-                'caseId': 'ACC-2026-4161',
-                'summary': 'Advanced ACC-2026-4161 to Stage 3 (ADR Routing) and recorded KES 450,000 partial restitution.',
-            },
-            {
-                'id': 'audit-seed-2',
-                'timestamp': '2026-11-19T10:12:00.000Z',
-                'actor': 'State Counsel Peter Njoroge',
-                'portal': 'commission',
-                'action': 'COUNSEL_ASSESSMENT',
-                'caseId': 'ACC-2026-3892',
-                'summary': 'Confirmed Section 53(1) Cap 16 jurisdiction and Early ADR eligibility for ACC-2026-3892.',
-            },
-        ])
+    elif existing_profile.get('email') == 'wanjiku.mwangi@citizen.go.ke':
+        db.profiles.update_one(
+            {'user_id': 'dejury_portal_guest'},
+            {'$set': copy.deepcopy(INITIAL_CITIZEN_PROFILE)},
+        )
 
 
 def ensure_db_connected():
@@ -264,7 +249,7 @@ def ensure_db_connected():
             _primary_db = LocalDatabase('primary')
             _commission_db = LocalDatabase('commission')
 
-        _seed_if_empty(_primary_db, _commission_db)
+        _initialize_clean_store(_primary_db, _commission_db)
         _initialized = True
         return _primary_db, _commission_db
 

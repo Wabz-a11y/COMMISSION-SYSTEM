@@ -1,14 +1,26 @@
 import React, { useState, useRef, useEffect } from 'react';
 import ReactDOM from 'react-dom';
-import { ComplaintCase, NavTab, SystemNotification } from '../types';
+import { ComplaintCase, DeliveryChannelSettings, NavTab, SystemNotification } from '../types';
 import { formatDateTime, formatRelativeTime } from '../utils/triageEngine';
 import { AccLogo } from './AccLogo';
+
+type PortalLanguage = DeliveryChannelSettings['language'];
+
+const LANGUAGE_OPTIONS: { value: PortalLanguage; shortLabel: string; label: string }[] = [
+  { value: 'English', shortLabel: 'EN', label: 'English' },
+  { value: 'Kiswahili', shortLabel: 'SW', label: 'Kiswahili' },
+  { value: 'Bilingual (EN + SW)', shortLabel: 'EN/SW', label: 'Bilingual (EN + SW)' }
+];
 
 interface HeaderProps {
   currentTab: NavTab;
   activeCasesCount: number;
   complaints: ComplaintCase[];
   notifications: SystemNotification[];
+  theme: 'light' | 'dark';
+  language: PortalLanguage;
+  onToggleTheme: () => void;
+  onLanguageChange: (lang: PortalLanguage) => void;
   onOpenCaseDetail: (c: ComplaintCase, editMode?: boolean) => void;
   onOpenVoiceAgent: () => void;
   onNavigateTab: (tab: NavTab) => void;
@@ -23,6 +35,10 @@ export const Header: React.FC<HeaderProps> = ({
   activeCasesCount,
   complaints,
   notifications,
+  theme,
+  language,
+  onToggleTheme,
+  onLanguageChange,
   onOpenCaseDetail,
   onOpenVoiceAgent,
   onNavigateTab,
@@ -32,18 +48,24 @@ export const Header: React.FC<HeaderProps> = ({
   onDeleteNotification
 }) => {
   const [showNotifDropdown, setShowNotifDropdown] = useState(false);
+  const [showLangDropdown, setShowLangDropdown] = useState(false);
   const [notifFilter, setNotifFilter] = useState<'all' | 'unread'>('all');
   const [selectedNotif, setSelectedNotif] = useState<SystemNotification | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const notifContainerRef = useRef<HTMLDivElement>(null);
+  const langContainerRef = useRef<HTMLDivElement>(null);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
   const filteredNotifications = notifications.filter((n) => (notifFilter === 'unread' ? !n.read : true));
+  const currentLangMeta = LANGUAGE_OPTIONS.find((l) => l.value === language) || LANGUAGE_OPTIONS[2];
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
       if (notifContainerRef.current && !notifContainerRef.current.contains(e.target as Node)) {
         setShowNotifDropdown(false);
+      }
+      if (langContainerRef.current && !langContainerRef.current.contains(e.target as Node)) {
+        setShowLangDropdown(false);
       }
     };
     document.addEventListener('mousedown', handleOutside);
@@ -88,8 +110,8 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* Right Controls: Juri Voice & Notifications (Search & File Complaint removed per specification) */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
+        {/* Right Controls: Juri Voice, Language Selector, Theme Toggle & Notifications */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
           <button
             type="button"
             onClick={onOpenVoiceAgent}
@@ -111,6 +133,120 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <i className="fa-solid fa-microphone-lines" style={{ color: 'var(--acc-accent)' }}></i>
             <span>Juri Voice</span>
+          </button>
+
+          {/* Language Selector Dropdown */}
+          <div ref={langContainerRef} style={{ position: 'relative' }}>
+            <button
+              type="button"
+              onClick={() => {
+                setShowLangDropdown((prev) => !prev);
+                setShowNotifDropdown(false);
+              }}
+              style={{
+                height: '38px',
+                padding: '0 12px',
+                borderRadius: '10px',
+                background: 'var(--header-btn-bg)',
+                border: '1px solid var(--header-btn-border)',
+                color: 'var(--text-main)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                cursor: 'pointer',
+                fontWeight: 700,
+                fontSize: '0.78rem'
+              }}
+              title="Select Notification & Portal Language"
+              aria-haspopup="listbox"
+              aria-expanded={showLangDropdown}
+            >
+              <i className="fa-solid fa-globe" style={{ color: 'var(--acc-accent)' }}></i>
+              <span>{currentLangMeta.shortLabel}</span>
+              <i
+                className={`fa-solid fa-chevron-${showLangDropdown ? 'up' : 'down'}`}
+                style={{ fontSize: '0.62rem', color: 'var(--text-dim)' }}
+              ></i>
+            </button>
+
+            {showLangDropdown && (
+              <div
+                className="glass-card"
+                role="listbox"
+                style={{
+                  position: 'absolute',
+                  top: 'calc(100% + 8px)',
+                  right: 0,
+                  minWidth: '195px',
+                  background: 'var(--dropdown-bg)',
+                  border: '1px solid var(--dropdown-border)',
+                  borderRadius: '12px',
+                  padding: '6px',
+                  boxShadow: 'var(--dropdown-shadow)',
+                  zIndex: 1250,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '4px'
+                }}
+              >
+                {LANGUAGE_OPTIONS.map((opt) => {
+                  const selected = opt.value === language;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="option"
+                      aria-selected={selected}
+                      onClick={() => {
+                        onLanguageChange(opt.value);
+                        setShowLangDropdown(false);
+                      }}
+                      style={{
+                        width: '100%',
+                        padding: '8px 11px',
+                        borderRadius: '8px',
+                        background: selected ? 'var(--acc-accent-soft)' : 'transparent',
+                        color: selected ? 'var(--acc-accent)' : 'var(--text-main)',
+                        fontWeight: selected ? 700 : 500,
+                        fontSize: '0.8rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        cursor: 'pointer',
+                        textAlign: 'left'
+                      }}
+                    >
+                      <span>{opt.label}</span>
+                      {selected && <i className="fa-solid fa-check" style={{ fontSize: '0.72rem' }}></i>}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Theme Toggle Button (Matches Commission Header) */}
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            style={{
+              width: '38px',
+              height: '38px',
+              borderRadius: '10px',
+              background: 'var(--header-btn-bg)',
+              border: '1px solid var(--header-btn-border)',
+              color: 'var(--text-main)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer'
+            }}
+            title={theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Official Light Mode'}
+          >
+            <i
+              className={`fa-solid ${theme === 'light' ? 'fa-moon' : 'fa-sun'}`}
+              style={{ color: 'var(--acc-accent)' }}
+            ></i>
           </button>
 
           {/* Notification Bell */}
@@ -486,15 +622,6 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <i className="fa-solid fa-user-shield"></i>
             <span>Verify Advocate (LSK)</span>
-          </button>
-
-          <button
-            type="button"
-            className={`acc-top-nav-btn ${currentTab === 'settings' ? 'active' : ''}`}
-            onClick={() => handleNavSelect('settings')}
-          >
-            <i className="fa-solid fa-sliders"></i>
-            <span>Delivery & Settings</span>
           </button>
         </div>
       </nav>

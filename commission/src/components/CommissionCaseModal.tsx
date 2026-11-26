@@ -310,7 +310,7 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
         </div>
 
         {/* Body */}
-        <div style={{ padding: '14px 24px 24px', overflowY: 'auto', maxHeight: '62vh' }}>
+        <div style={{ padding: '18px 24px 26px', overflowY: 'auto', flex: 1, minHeight: 0 }}>
           {activeSubTab === 'action' && (
             <form onSubmit={handleSaveCommissionAction} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               {/* AI Triage Brief Banner */}
@@ -433,7 +433,7 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
                 <textarea
                   rows={3}
                   className="form-textarea"
-                  placeholder="Enter official State Counsel directions. Saving immediately updates MongoDB and notifies the citizen portal..."
+                  placeholder="Enter official State Counsel directions. Saving immediately updates the case file and notifies the citizen portal..."
                   value={timelineNote}
                   onChange={(e) => setTimelineNote(e.target.value)}
                 />
@@ -522,7 +522,7 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
                     Upload Official ACC Order, Summons, or Mediation Consent
                   </div>
                   <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                    Files are stored in MongoDB Grid/Media and immediately visible to the complainant.
+                    Uploaded files are persisted in the registry and immediately visible to the complainant.
                   </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>

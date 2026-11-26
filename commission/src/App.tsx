@@ -237,8 +237,8 @@ export const App: React.FC = () => {
 
               <div className="acc-utility-group acc-utility-hide-mobile">
                 <span className="acc-utility-item">
-                  <i className="fa-solid fa-database"></i>
-                  <span>Shared MongoDB Live Sync</span>
+                  <i className="fa-regular fa-clock"></i>
+                  <span>Mon to Fri 8:00-5:00</span>
                 </span>
                 <span className="acc-utility-item">
                   <i className="fa-solid fa-location-dot"></i>

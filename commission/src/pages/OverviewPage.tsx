@@ -194,7 +194,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between' }}>
               <span>Claimed: {formatKes(totalClaimed)}</span>
               <span style={{ color: 'var(--acc-accent)', fontWeight: 700 }}>
-                {analytics?.kpis.repeatOffendersCount ?? 2} Repeat Alerts
+                {analytics?.kpis.repeatOffendersCount ?? 0} Repeat Alerts
               </span>
             </div>
           </div>
@@ -209,7 +209,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               Live 5-Stage Statutory Pipeline Distribution
             </h3>
             <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-              Synchronized in real time with Citizen Dejury submissions on MongoDB
+              Live statutory stage distribution across all submitted citizen complaints
             </div>
           </div>
           <button

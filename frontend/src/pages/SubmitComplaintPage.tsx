@@ -4,6 +4,7 @@ import {
   AdvocateRecord,
   CitizenProfile,
   ComplaintCase,
+  ComplaintDraft,
   DocumentExhibitCategory,
   EvidenceAttachment,
   LegalMatterType,
@@ -16,6 +17,9 @@ interface SubmitComplaintPageProps {
   user: CitizenProfile;
   advocates: AdvocateRecord[];
   preselectedAdvocate?: AdvocateRecord | null;
+  activeDraft?: ComplaintDraft | null;
+  onSaveDraft: (draft: ComplaintDraft) => void;
+  onDraftSubmitted: (draftId: string) => void;
   onSubmitComplaint: (newCase: ComplaintCase) => void;
   onCancel?: () => void;
   onClearPreselectedAdvocate?: () => void;
@@ -83,78 +87,221 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
   user,
   advocates,
   preselectedAdvocate,
+  activeDraft,
+  onSaveDraft,
+  onDraftSubmitted,
   onSubmitComplaint,
   onCancel,
   onClearPreselectedAdvocate
 }) => {
-  const [currentStep, setCurrentStep] = useState<number>(1);
-  const [highestStep, setHighestStep] = useState<number>(1);
+  const d = activeDraft?.data || {};
+  const [draftId] = useState<string>(() => activeDraft?.id || `draft-${Date.now()}`);
+  const [currentStep, setCurrentStep] = useState<number>(() => activeDraft?.currentStep || 1);
   const [formError, setFormError] = useState<string | null>(null);
+  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(activeDraft?.updatedAt || null);
 
   // Step 1: Essential Personal Details (Section One)
-  const [titlePrefix, setTitlePrefix] = useState('Mr');
-  const [surname, setSurname] = useState('');
-  const [firstName, setFirstName] = useState('');
-  const [idNumber, setIdNumber] = useState('');
-  const [mobilePhone, setMobilePhone] = useState('');
-  const [email, setEmail] = useState('');
-  const [county, setCounty] = useState('');
-  const [address, setAddress] = useState('');
-  const [onBehalfOfAnother, setOnBehalfOfAnother] = useState(false);
-  const [representedPerson, setRepresentedPerson] = useState('');
-  const [reasonOnBehalf, setReasonOnBehalf] = useState('');
+  const [titlePrefix, setTitlePrefix] = useState<string>(d.titlePrefix || 'Mr');
+  const [surname, setSurname] = useState<string>(d.surname || '');
+  const [firstName, setFirstName] = useState<string>(d.firstName || '');
+  const [idNumber, setIdNumber] = useState<string>(d.idNumber || '');
+  const [mobilePhone, setMobilePhone] = useState<string>(d.mobilePhone || '');
+  const [email, setEmail] = useState<string>(d.email || '');
+  const [county, setCounty] = useState<string>(d.county || '');
+  const [address, setAddress] = useState<string>(d.address || '');
+  const [onBehalfOfAnother, setOnBehalfOfAnother] = useState<boolean>(Boolean(d.onBehalfOfAnother));
+  const [representedPerson, setRepresentedPerson] = useState<string>(d.representedPerson || '');
+  const [reasonOnBehalf, setReasonOnBehalf] = useState<string>(d.reasonOnBehalf || '');
 
   // Step 2: Essential Advocate Details (Section Two A)
   const initAdv = splitName(preselectedAdvocate?.name || '');
-  const [advocateSurname, setAdvocateSurname] = useState(initAdv.surname);
-  const [advocateFirstName, setAdvocateFirstName] = useState(initAdv.firstName);
-  const [advocateLskNumber, setAdvocateLskNumber] = useState(preselectedAdvocate?.lskNumber || '');
-  const [lawFirmName, setLawFirmName] = useState(preselectedAdvocate?.lawFirm || '');
-  const [advocateTown, setAdvocateTown] = useState(preselectedAdvocate?.county?.replace(' County', '') || '');
-  const [advocateContacts, setAdvocateContacts] = useState('');
+  const [advocateSurname, setAdvocateSurname] = useState<string>(d.advocateSurname ?? initAdv.surname);
+  const [advocateFirstName, setAdvocateFirstName] = useState<string>(d.advocateFirstName ?? initAdv.firstName);
+  const [advocateLskNumber, setAdvocateLskNumber] = useState<string>(d.advocateLskNumber ?? (preselectedAdvocate?.lskNumber || ''));
+  const [lawFirmName, setLawFirmName] = useState<string>(d.lawFirmName ?? (preselectedAdvocate?.lawFirm || ''));
+  const [advocateTown, setAdvocateTown] = useState<string>(d.advocateTown ?? (preselectedAdvocate?.county?.replace(' County', '') || ''));
+  const [advocateContacts, setAdvocateContacts] = useState<string>(d.advocateContacts || '');
   const [relationshipToAdvocate, setRelationshipToAdvocate] = useState<
     'I am a client' | 'I am a former client' | 'I am an opposing party' | 'I am an opposing advocate' | 'Other'
-  >('I am a client');
-  const [firstContactDate, setFirstContactDate] = useState('');
-  const [lastContactDate, setLastContactDate] = useState('');
+  >(d.relationshipToAdvocate || 'I am a client');
+  const [firstContactDate, setFirstContactDate] = useState<string>(d.firstContactDate || '');
+  const [lastContactDate, setLastContactDate] = useState<string>(d.lastContactDate || '');
 
   // Step 3: Essential Prior Steps & Fees (Section Two B)
-  const [raisedInWriting, setRaisedInWriting] = useState<'Yes' | 'No'>('Yes');
-  const [raisedDetailsOrReason, setRaisedDetailsOrReason] = useState('');
-  const [advocateFileRef, setAdvocateFileRef] = useState('');
-  const [hadWrittenFeeAgreement, setHadWrittenFeeAgreement] = useState<'Yes' | 'No'>('Yes');
-  const [paidAnyFee, setPaidAnyFee] = useState<'Yes' | 'No'>('No');
-  const [amountFeePaidKes, setAmountFeePaidKes] = useState('');
-  const [suedForUnpaidFees, setSuedForUnpaidFees] = useState<'No' | 'Yes' | 'I do not know'>('No');
-  const [instructedNewAdvocate, setInstructedNewAdvocate] = useState<'No' | 'Yes'>('No');
-  const [newAdvocateDetails, setNewAdvocateDetails] = useState('');
+  const [raisedInWriting, setRaisedInWriting] = useState<'Yes' | 'No'>(d.raisedInWriting || 'Yes');
+  const [raisedDetailsOrReason, setRaisedDetailsOrReason] = useState<string>(d.raisedDetailsOrReason || '');
+  const [advocateFileRef, setAdvocateFileRef] = useState<string>(d.advocateFileRef || '');
+  const [hadWrittenFeeAgreement, setHadWrittenFeeAgreement] = useState<'Yes' | 'No'>(d.hadWrittenFeeAgreement || 'Yes');
+  const [paidAnyFee, setPaidAnyFee] = useState<'Yes' | 'No'>(d.paidAnyFee || 'No');
+  const [amountFeePaidKes, setAmountFeePaidKes] = useState<string>(d.amountFeePaidKes || '');
+  const [suedForUnpaidFees, setSuedForUnpaidFees] = useState<'No' | 'Yes' | 'I do not know'>(d.suedForUnpaidFees || 'No');
+  const [instructedNewAdvocate, setInstructedNewAdvocate] = useState<'No' | 'Yes'>(d.instructedNewAdvocate || 'No');
+  const [newAdvocateDetails, setNewAdvocateDetails] = useState<string>(d.newAdvocateDetails || '');
 
   // Step 4: Essential Work Involved & Matter Particulars (Sections Three & Four)
-  const [legalMatterType, setLegalMatterType] = useState<LegalMatterType>('Conveyancing / Land Sale Proceeds');
-  const [claimedAmountKes, setClaimedAmountKes] = useState('');
-  const [workInstructedDescription, setWorkInstructedDescription] = useState('');
-  const [workStatusSoFar, setWorkStatusSoFar] = useState('');
-  const [suitParticulars, setSuitParticulars] = useState('');
-  // Conditional minimal Estate / Road Accident fields
-  const [deceasedName, setDeceasedName] = useState('');
-  const [accidentInsurerAndClaimNo, setAccidentInsurerAndClaimNo] = useState('');
+  const [legalMatterType, setLegalMatterType] = useState<LegalMatterType>(d.legalMatterType || 'Conveyancing / Land Sale Proceeds');
+  const [claimedAmountKes, setClaimedAmountKes] = useState<string>(d.claimedAmountKes || '');
+  const [workInstructedDescription, setWorkInstructedDescription] = useState<string>(d.workInstructedDescription || '');
+  const [workStatusSoFar, setWorkStatusSoFar] = useState<string>(d.workStatusSoFar || '');
+  const [suitParticulars, setSuitParticulars] = useState<string>(d.suitParticulars || '');
+  const [deceasedName, setDeceasedName] = useState<string>(d.deceasedName || '');
+  const [accidentInsurerAndClaimNo, setAccidentInsurerAndClaimNo] = useState<string>(d.accidentInsurerAndClaimNo || '');
 
   // Step 5: Essential Complaint & Remedy (Sections Five & Six)
-  const [complaintTitle, setComplaintTitle] = useState('');
-  const [category, setCategory] = useState<MisconductCategory>('Withholding Client Funds');
-  const [dissatisfactionDetails, setDissatisfactionDetails] = useState('');
-  const [remediesSought, setRemediesSought] = useState<string[]>([]);
-  const [documentsToBeReturned, setDocumentsToBeReturned] = useState('');
-  const [otherRemedySpecification, setOtherRemedySpecification] = useState('');
+  const [complaintTitle, setComplaintTitle] = useState<string>(d.complaintTitle || '');
+  const [category, setCategory] = useState<MisconductCategory>(d.category || 'Withholding Client Funds');
+  const [dissatisfactionDetails, setDissatisfactionDetails] = useState<string>(d.dissatisfactionDetails || '');
+  const [remediesSought, setRemediesSought] = useState<string[]>(Array.isArray(d.remediesSought) ? d.remediesSought : []);
+  const [documentsToBeReturned, setDocumentsToBeReturned] = useState<string>(d.documentsToBeReturned || '');
+  const [otherRemedySpecification, setOtherRemedySpecification] = useState<string>(d.otherRemedySpecification || '');
 
   // Step 6: Supporting Copies & Declaration
-  const [evidenceList, setEvidenceList] = useState<EvidenceAttachment[]>([]);
+  const [evidenceList, setEvidenceList] = useState<EvidenceAttachment[]>(Array.isArray(d.evidenceList) ? d.evidenceList : []);
   const [selectedDocCategory, setSelectedDocCategory] = useState<DocumentExhibitCategory>('Correspondence Copy');
-  const [swornDeclaration, setSwornDeclaration] = useState(false);
-  const [signatureName, setSignatureName] = useState('');
-  const [signatureDate, setSignatureDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [swornDeclaration, setSwornDeclaration] = useState<boolean>(Boolean(d.swornDeclaration));
+  const [signatureName, setSignatureName] = useState<string>(d.signatureName || '');
+  const [signatureDate, setSignatureDate] = useState<string>(d.signatureDate || new Date().toISOString().slice(0, 10));
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const formBodyRef = useRef<HTMLDivElement | null>(null);
+  const submittedRef = useRef<boolean>(false);
+
+  // Auto-save draft progress continuously as user fills or switches steps
+  useEffect(() => {
+    if (submittedRef.current) return;
+    const hasStarted = Boolean(
+      surname.trim() ||
+        firstName.trim() ||
+        idNumber.trim() ||
+        mobilePhone.trim() ||
+        email.trim() ||
+        advocateSurname.trim() ||
+        advocateFirstName.trim() ||
+        lawFirmName.trim() ||
+        workInstructedDescription.trim() ||
+        dissatisfactionDetails.trim() ||
+        complaintTitle.trim() ||
+        claimedAmountKes.trim() ||
+        evidenceList.length > 0 ||
+        currentStep > 1
+    );
+    if (!hasStarted) return;
+
+    const now = new Date().toISOString();
+    const advLabel =
+      [advocateFirstName, advocateSurname].filter(Boolean).length > 0
+        ? `Adv. ${[advocateFirstName, advocateSurname].filter(Boolean).join(' ')}`
+        : lawFirmName.trim() || 'Advocate details pending';
+    const titlePreview =
+      complaintTitle.trim() ||
+      (dissatisfactionDetails.trim() ? dissatisfactionDetails.trim().slice(0, 64) : `${category} Draft`);
+
+    onSaveDraft({
+      id: draftId,
+      updatedAt: now,
+      currentStep,
+      titlePreview,
+      advocatePreview: advLabel,
+      data: {
+        titlePrefix,
+        surname,
+        firstName,
+        idNumber,
+        mobilePhone,
+        email,
+        county,
+        address,
+        onBehalfOfAnother,
+        representedPerson,
+        reasonOnBehalf,
+        advocateSurname,
+        advocateFirstName,
+        advocateLskNumber,
+        lawFirmName,
+        advocateTown,
+        advocateContacts,
+        relationshipToAdvocate,
+        firstContactDate,
+        lastContactDate,
+        raisedInWriting,
+        raisedDetailsOrReason,
+        advocateFileRef,
+        hadWrittenFeeAgreement,
+        paidAnyFee,
+        amountFeePaidKes,
+        suedForUnpaidFees,
+        instructedNewAdvocate,
+        newAdvocateDetails,
+        legalMatterType,
+        claimedAmountKes,
+        workInstructedDescription,
+        workStatusSoFar,
+        suitParticulars,
+        deceasedName,
+        accidentInsurerAndClaimNo,
+        complaintTitle,
+        category,
+        dissatisfactionDetails,
+        remediesSought,
+        documentsToBeReturned,
+        otherRemedySpecification,
+        evidenceList,
+        swornDeclaration,
+        signatureName,
+        signatureDate
+      }
+    });
+    setDraftSavedAt(now);
+  }, [
+    draftId,
+    currentStep,
+    titlePrefix,
+    surname,
+    firstName,
+    idNumber,
+    mobilePhone,
+    email,
+    county,
+    address,
+    onBehalfOfAnother,
+    representedPerson,
+    reasonOnBehalf,
+    advocateSurname,
+    advocateFirstName,
+    advocateLskNumber,
+    lawFirmName,
+    advocateTown,
+    advocateContacts,
+    relationshipToAdvocate,
+    firstContactDate,
+    lastContactDate,
+    raisedInWriting,
+    raisedDetailsOrReason,
+    advocateFileRef,
+    hadWrittenFeeAgreement,
+    paidAnyFee,
+    amountFeePaidKes,
+    suedForUnpaidFees,
+    instructedNewAdvocate,
+    newAdvocateDetails,
+    legalMatterType,
+    claimedAmountKes,
+    workInstructedDescription,
+    workStatusSoFar,
+    suitParticulars,
+    deceasedName,
+    accidentInsurerAndClaimNo,
+    complaintTitle,
+    category,
+    dissatisfactionDetails,
+    remediesSought,
+    documentsToBeReturned,
+    otherRemedySpecification,
+    evidenceList,
+    swornDeclaration,
+    signatureName,
+    signatureDate
+  ]);
 
   useEffect(() => {
     if (preselectedAdvocate) {
@@ -267,19 +414,14 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
     return null;
   };
 
+  // Allow free navigation forward/backward across steps without blocking
   const handleNext = () => {
-    const err = validateStep(currentStep);
-    if (err) {
-      setFormError(err);
-      return;
-    }
     setFormError(null);
     const next = Math.min(FORM_STEPS.length, currentStep + 1);
-    if (next === 6 && !signatureName.trim()) {
+    if (next === 6 && !signatureName.trim() && (firstName.trim() || surname.trim())) {
       setSignatureName(`${firstName} ${surname}`.trim().toUpperCase());
     }
     setCurrentStep(next);
-    setHighestStep((prev) => Math.max(prev, next));
     scrollTop();
   };
 
@@ -290,21 +432,32 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
   };
 
   const handleStepClick = (targetStep: number) => {
-    if (targetStep <= highestStep || targetStep < currentStep) {
-      setFormError(null);
-      setCurrentStep(targetStep);
-      scrollTop();
-      return;
-    }
-    const err = validateStep(currentStep);
-    if (err) {
-      setFormError(err);
-      return;
-    }
     setFormError(null);
+    if (targetStep === 6 && !signatureName.trim() && (firstName.trim() || surname.trim())) {
+      setSignatureName(`${firstName} ${surname}`.trim().toUpperCase());
+    }
     setCurrentStep(targetStep);
-    setHighestStep((prev) => Math.max(prev, targetStep));
     scrollTop();
+  };
+
+  const focusFirstMissingField = () => {
+    setTimeout(() => {
+      const container = formBodyRef.current;
+      if (!container) return;
+      const inputs = Array.from(
+        container.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
+          'input:not([type="file"]):not([type="radio"]), textarea, select'
+        )
+      );
+      const firstEmpty = inputs.find((el) => {
+        if (el.type === 'checkbox') return !(el as HTMLInputElement).checked;
+        return !el.value.trim();
+      });
+      if (firstEmpty) {
+        firstEmpty.focus();
+        firstEmpty.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 80);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -312,12 +465,17 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
     for (let s = 1; s <= FORM_STEPS.length; s++) {
       const err = validateStep(s);
       if (err) {
-        setFormError(err);
+        const stepTitle = FORM_STEPS[s - 1]?.title || `Step ${s}`;
+        setFormError(`Step ${s} (${stepTitle}): ${err}`);
         setCurrentStep(s);
+        scrollTop();
+        focusFirstMissingField();
         return;
       }
     }
     setFormError(null);
+    submittedRef.current = true;
+    onDraftSubmitted(draftId);
 
     const complainantFullName = `${titlePrefix} ${firstName} ${surname}`.replace(/\s+/g, ' ').trim();
     const advocateFullName =
@@ -483,10 +641,18 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
       <div className="acc-form-shell">
         {/* Clean Minimal Header Row matching complaints.jpeg */}
         <div className="acc-form-topbar">
-          <h2>Complaint Application</h2>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+            <h2>Complaint Application</h2>
+            {draftSavedAt && (
+              <span className="pill-tag bronze" style={{ fontSize: '0.7rem' }}>
+                <i className="fa-solid fa-cloud-arrow-up"></i>
+                Draft Saved Automatically
+              </span>
+            )}
+          </div>
           {onCancel && (
             <button type="button" className="acc-cancel-btn" onClick={onCancel}>
-              Cancel
+              Save & Exit
             </button>
           )}
         </div>
@@ -499,7 +665,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
             <div className="acc-step-list">
               {FORM_STEPS.map((st, idx) => {
                 const isActive = st.num === currentStep;
-                const isCompleted = st.num < currentStep;
+                const isCompleted = validateStep(st.num) === null;
                 return (
                   <div key={st.num} className="acc-step-item-wrap">
                     <button
@@ -522,7 +688,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
           </aside>
 
           {/* Right Pane: Current Step Fields */}
-          <form id="dejury-complaint-form" className="acc-split-body" onSubmit={handleSubmit}>
+          <form id="dejury-complaint-form" className="acc-split-body" onSubmit={handleSubmit} noValidate>
             <div className="acc-split-body-header">
               <h3>{activeStepMeta.title}</h3>
               <span className="acc-split-step-count">
@@ -530,7 +696,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
               </span>
             </div>
 
-            <div className="acc-split-fields">
+            <div className="acc-split-fields" ref={formBodyRef}>
               {formError && (
                 <div
                   style={{

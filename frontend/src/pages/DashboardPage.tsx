@@ -33,6 +33,7 @@ const getShortStageBadge = (stageIndex: number): string => {
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({
   complaints,
+  onNavigateTab,
   onOpenCaseDetail
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -46,12 +47,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     return () => clearInterval(timer);
   }, []);
 
-  const activeCount = complaints.filter((c) => c.stageIndex < 4).length;
+  const inProgressComplaints = complaints.filter((c) => c.stageIndex < 4);
+  const activeCount = inProgressComplaints.length;
   const resolvedCount = complaints.filter((c) => c.stageIndex === 4).length;
   const adrCount = complaints.filter((c) => c.adrEligible).length;
 
   const q = searchQuery.trim().toLowerCase();
-  const filteredComplaints = complaints.filter(
+  const filteredComplaints = inProgressComplaints.filter(
     (c) =>
       !q ||
       c.id.toLowerCase().includes(q) ||
@@ -209,17 +211,32 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
       {/* Main Two-Column Grid */}
       <div className="acc-dashboard-main-grid">
-        {/* LEFT COLUMN: Picha.jpeg Submissions List with Highlight & Progress Steps */}
+        {/* LEFT COLUMN: Active / In-Progress Complaints Only */}
         <div className="glass-card" style={{ padding: '24px' }}>
           <div className="acc-submissions-section">
-            <h3 className="acc-submissions-heading">
-              Your Submitted Complaints & Live Stage Progress
-            </h3>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <h3 className="acc-submissions-heading" style={{ borderBottom: 'none', paddingBottom: 0 }}>
+                Complaints In Progress ({activeCount})
+              </h3>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('cases')}
+                style={{
+                  background: 'transparent',
+                  color: 'var(--acc-accent)',
+                  fontSize: '0.8rem',
+                  fontWeight: 700,
+                  cursor: 'pointer'
+                }}
+              >
+                View All & Drafts →
+              </button>
+            </div>
 
             <input
               type="text"
               className="acc-submissions-search"
-              placeholder="Search using complaint reference number or advocate..."
+              placeholder="Filter active complaints by reference number or advocate..."
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
@@ -229,8 +246,31 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
             <div className="acc-submissions-box">
               {paginatedComplaints.length === 0 ? (
-                <div style={{ padding: '24px 0', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.88rem' }}>
-                  No submissions matching "{searchQuery}".
+                <div style={{ padding: '28px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.88rem' }}>
+                  {searchQuery.trim() ? (
+                    <>No in-progress complaints matching "{searchQuery}".</>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
+                      <span>You have no complaints currently in progress.</span>
+                      <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', justifyContent: 'center' }}>
+                        <button
+                          type="button"
+                          className="action-btn-primary"
+                          onClick={() => onNavigateTab('submit')}
+                        >
+                          <i className="fa-solid fa-plus"></i>
+                          <span>Submit Complaint</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="action-btn-secondary"
+                          onClick={() => onNavigateTab('cases')}
+                        >
+                          <span>View My Complaints & Drafts</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ) : (
                 paginatedComplaints.map((c) => (

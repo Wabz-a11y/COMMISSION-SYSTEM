@@ -333,9 +333,9 @@ const EmbeddedVoicePane: React.FC<{
         <button
           type="button"
           className="chip-btn"
-          onClick={() => onSwitchToChatWithPrompt('Draft Show Cause notice for ACC-2026-4161')}
+          onClick={() => onSwitchToChatWithPrompt('Summarize Commission docket status')}
         >
-          Draft Show Cause Notice
+          Summarize Live Docket
         </button>
       </div>
     </div>
@@ -651,13 +651,13 @@ export const CommissionJuriAssistant: React.FC<CommissionJuriAssistantProps> = (
                         </div>
                         <div className="msg-bubble">
                           <p style={{ marginBottom: '0.5rem' }}>
-                            Welcome, Counsel. Ask me to draft 21-day Show Cause notices, generate Section 53(1) briefs, or scan repeat offenders from the live MongoDB docket.
+                            Welcome, Counsel. Ask me to draft 21-day Show Cause notices, generate Section 53(1) briefs, or scan repeat offenders from the live Commission docket.
                           </p>
                           <div className="quick-chips">
                             {[
-                              'Draft Show Cause notice for ACC-2026-4161',
-                              'Generate State Counsel brief for ACC-2026-4161',
-                              'Show all advocates with repeat offender alerts'
+                              'Summarize Commission docket status',
+                              'Draft a 21-day Show Cause notice for the latest case',
+                              'Show all advocates in the LSK registry'
                             ].map((q) => (
                               <button key={q} type="button" className="chip-btn" onClick={() => handlePromptSubmit(q)}>
                                 {q}
