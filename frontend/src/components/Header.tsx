@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom';
 import { ComplaintCase, DeliveryChannelSettings, NavTab, SystemNotification } from '../types';
 import { formatDateTime, formatRelativeTime } from '../utils/triageEngine';
 import { AccLogo } from './AccLogo';
+import { ConfirmDialog, ConfirmDialogState } from './ConfirmDialog';
 
 type PortalLanguage = DeliveryChannelSettings['language'];
 
@@ -51,6 +52,7 @@ export const Header: React.FC<HeaderProps> = ({
   const [showLangDropdown, setShowLangDropdown] = useState(false);
   const [notifFilter, setNotifFilter] = useState<'all' | 'unread'>('all');
   const [selectedNotif, setSelectedNotif] = useState<SystemNotification | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const notifContainerRef = useRef<HTMLDivElement>(null);
   const langContainerRef = useRef<HTMLDivElement>(null);
@@ -344,7 +346,18 @@ export const Header: React.FC<HeaderProps> = ({
                     {notifications.length > 0 && (
                       <button
                         type="button"
-                        onClick={onClearNotifications}
+                        onClick={() =>
+                          setConfirmDialog({
+                            title: 'Clear All Notifications?',
+                            message: `Are you sure you want to permanently clear all ${notifications.length} notification(s) from your inbox?`,
+                            confirmLabel: 'Clear All',
+                            variant: 'danger',
+                            onConfirm: () => {
+                              onClearNotifications();
+                              setShowNotifDropdown(false);
+                            }
+                          })
+                        }
                         style={{
                           background: 'transparent',
                           color: 'var(--acc-red-text)',
@@ -537,10 +550,18 @@ export const Header: React.FC<HeaderProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => {
-                              onDeleteNotification(n.id);
-                              if (selectedNotif?.id === n.id) setSelectedNotif(null);
-                            }}
+                            onClick={() =>
+                              setConfirmDialog({
+                                title: 'Delete Notification?',
+                                message: `Remove "${n.title}" from your notifications?`,
+                                confirmLabel: 'Delete',
+                                variant: 'danger',
+                                onConfirm: () => {
+                                  onDeleteNotification(n.id);
+                                  if (selectedNotif?.id === n.id) setSelectedNotif(null);
+                                }
+                              })
+                            }
                             style={{
                               background: 'transparent',
                               color: 'var(--acc-red-text)',
@@ -749,10 +770,18 @@ export const Header: React.FC<HeaderProps> = ({
                 <button
                   type="button"
                   className="action-btn-secondary"
-                  onClick={() => {
-                    onDeleteNotification(selectedNotif.id);
-                    setSelectedNotif(null);
-                  }}
+                  onClick={() =>
+                    setConfirmDialog({
+                      title: 'Delete Notification?',
+                      message: `Permanently delete "${selectedNotif.title}"?`,
+                      confirmLabel: 'Delete',
+                      variant: 'danger',
+                      onConfirm: () => {
+                        onDeleteNotification(selectedNotif.id);
+                        setSelectedNotif(null);
+                      }
+                    })
+                  }
                   style={{
                     color: 'var(--acc-red-text)',
                     borderColor: 'var(--acc-red-border)',
@@ -795,6 +824,7 @@ export const Header: React.FC<HeaderProps> = ({
           </div>,
           document.body
         )}
+      <ConfirmDialog dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />
     </header>
   );
 };

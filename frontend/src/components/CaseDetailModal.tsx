@@ -1,7 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
-  CaseStageIndex,
-  CaseStatusLabel,
   ComplaintCase,
   EvidenceAttachment,
   LegalMatterType,
@@ -10,6 +8,7 @@ import {
 import { CASE_STAGES } from '../utils/accData';
 import { formatDateTime, formatFileSize, formatKes, runJuriAITriage } from '../utils/triageEngine';
 import { uploadEvidenceFileApi } from '../api/client';
+import { ConfirmDialog, ConfirmDialogState } from './ConfirmDialog';
 
 interface CaseDetailModalProps {
   complaint: ComplaintCase | null;
@@ -54,11 +53,12 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
   const [evidence, setEvidence] = useState<EvidenceAttachment[]>([]);
   const [docCategory, setDocCategory] =
     useState<EvidenceAttachment['documentCategory']>('Supporting Exhibit');
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (complaint) {
-      setIsEditing(initialEditMode);
+      setIsEditing(initialEditMode && complaint.stageIndex === 0);
       setTitle(complaint.title);
       setAdvocateName(complaint.advocateName);
       setAdvocateLskNumber(complaint.advocateLskNumber);
@@ -111,11 +111,17 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
   };
 
   const handleRemoveEvidence = (id: string) => {
-    setEvidence((prev) => prev.filter((item) => item.id !== id));
+    const target = evidence.find((item) => item.id === id);
+    setConfirmDialog({
+      title: 'Remove Evidence Exhibit?',
+      message: `Are you sure you want to remove "${target?.name || 'this exhibit'}" from complaint ${complaint.id}?`,
+      confirmLabel: 'Remove Exhibit',
+      variant: 'danger',
+      onConfirm: () => setEvidence((prev) => prev.filter((item) => item.id !== id))
+    });
   };
 
-  const handleSaveEdits = (e: React.FormEvent) => {
-    e.preventDefault();
+  const executeSaveEdits = () => {
     const nowIso = new Date().toISOString();
     const reTriage = runJuriAITriage({
       narrative,
@@ -161,53 +167,18 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
     setIsEditing(false);
   };
 
-  const handleAdvanceStageDemo = () => {
-    if (complaint.stageIndex >= 4) return;
-    const nextIdx = (complaint.stageIndex + 1) as CaseStageIndex;
-    const stageLabels: CaseStatusLabel[] = [
-      'Intake & OCR Triage',
-      'Preliminary Assessment',
-      'ADR Routing & Advocate Response',
-      'Investigation & Tribunal Hearing',
-      'Resolved / Funds Recovered'
-    ];
-    const nextLabel = stageLabels[nextIdx];
-    const nowIso = new Date().toISOString();
-    const isResolved = nextIdx === 4;
-    const newRecovered = isResolved
-      ? complaint.claimedAmountKes
-      : nextIdx === 2
-        ? Math.round(complaint.claimedAmountKes * 0.3)
-        : complaint.recoveredAmountKes;
-
-    const updatedCase: ComplaintCase = {
-      ...complaint,
-      stageIndex: nextIdx,
-      status: nextLabel,
-      recoveredAmountKes: newRecovered,
-      updatedAt: nowIso,
-      timeline: [
-        ...complaint.timeline,
-        {
-          id: `tl-stage-${Date.now()}`,
-          stageIndex: nextIdx,
-          title: `Stage Advanced to: ${nextLabel}`,
-          description: isResolved
-            ? `Full client restitution of ${formatKes(
-              complaint.claimedAmountKes
-            )} completed and verified under ACC Order.`
-            : `ACC State Counsel advanced file ${complaint.id} to Stage ${nextIdx + 1}/5 (${nextLabel}).`,
-          timestamp: nowIso,
-          actor: complaint.assignedCounsel
-        }
-      ]
-    };
-
-    onUpdateComplaint(
-      updatedCase,
-      `Case ${complaint.id} progressed to Stage ${nextIdx + 1}/5: ${nextLabel}.`
-    );
+  const handleSaveEdits = (e: React.FormEvent) => {
+    e.preventDefault();
+    setConfirmDialog({
+      title: `Save Updates to ${complaint.id}?`,
+      message: 'Confirm saving your updated complaint particulars and evidence exhibits. The Advocates Complaints Commission will be notified of your changes.',
+      confirmLabel: 'Save Changes',
+      variant: 'primary',
+      onConfirm: executeSaveEdits
+    });
   };
+
+  const canCitizenEdit = complaint.stageIndex === 0;
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -300,26 +271,21 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
             </h3>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              {complaint.stageIndex < 4 && !isEditing && (
+              {canCitizenEdit ? (
                 <button
                   type="button"
-                  className="action-btn-secondary"
-                  onClick={handleAdvanceStageDemo}
-                  title="Simulate ACC advancing this case to the next stage"
+                  className={isEditing ? 'action-btn-secondary' : 'action-btn-primary'}
+                  onClick={() => setIsEditing(!isEditing)}
                 >
-                  <i className="fa-solid fa-forward-step" style={{ color: 'var(--acc-green-text)' }}></i>
-                  <span>Simulate Next Stage</span>
+                  <i className={`fa-solid ${isEditing ? 'fa-eye' : 'fa-pen-to-square'}`}></i>
+                  <span>{isEditing ? 'Switch to View Mode' : 'Edit Case / Attach Evidence'}</span>
                 </button>
+              ) : (
+                <span className="pill-tag mahogany" title="Case editing is locked once Commission review begins">
+                  <i className="fa-solid fa-lock"></i>
+                  {complaint.stageIndex === 4 ? 'Case Closed (Read-Only)' : 'Under Commission Review (Read-Only)'}
+                </span>
               )}
-
-              <button
-                type="button"
-                className={isEditing ? 'action-btn-secondary' : 'action-btn-primary'}
-                onClick={() => setIsEditing(!isEditing)}
-              >
-                <i className={`fa-solid ${isEditing ? 'fa-eye' : 'fa-pen-to-square'}`}></i>
-                <span>{isEditing ? 'Switch to View Mode' : 'Edit Case / Attach Evidence'}</span>
-              </button>
             </div>
           </div>
         </div>
@@ -821,6 +787,7 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
           )}
         </div>
       </div>
+      <ConfirmDialog dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />
     </div>
   );
 };

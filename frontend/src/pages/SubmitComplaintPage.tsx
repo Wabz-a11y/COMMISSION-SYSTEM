@@ -12,6 +12,7 @@ import {
 } from '../types';
 import { formatFileSize, formatKes, runJuriAITriage } from '../utils/triageEngine';
 import { uploadEvidenceFileApi } from '../api/client';
+import { ConfirmDialog, ConfirmDialogState } from '../components/ConfirmDialog';
 
 interface SubmitComplaintPageProps {
   user: CitizenProfile;
@@ -159,6 +160,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
   const [evidenceList, setEvidenceList] = useState<EvidenceAttachment[]>(Array.isArray(d.evidenceList) ? d.evidenceList : []);
   const [selectedDocCategory, setSelectedDocCategory] = useState<DocumentExhibitCategory>('Correspondence Copy');
   const [previewEvidence, setPreviewEvidence] = useState<EvidenceAttachment | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [swornDeclaration, setSwornDeclaration] = useState<boolean>(Boolean(d.swornDeclaration));
   const [signatureName, setSignatureName] = useState<string>(d.signatureName || '');
   const [signatureDate, setSignatureDate] = useState<string>(d.signatureDate || new Date().toISOString().slice(0, 10));
@@ -1448,19 +1450,18 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
                             <button
                               type="button"
-                              className="action-btn-secondary"
-                              onClick={() => setPreviewEvidence(ev)}
-                              style={{ padding: '6px 12px', fontSize: '0.76rem' }}
-                            >
-                              <i className="fa-regular fa-eye" style={{ color: 'var(--acc-accent)' }}></i>
-                              <span>Preview</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEvidenceList((prev) => prev.filter((x) => x.id !== ev.id));
-                                if (previewEvidence?.id === ev.id) setPreviewEvidence(null);
-                              }}
+                              onClick={() =>
+                                setConfirmDialog({
+                                  title: 'Remove Attached Copy?',
+                                  message: `Are you sure you want to remove "${ev.name}" from your complaint exhibits?`,
+                                  confirmLabel: 'Remove File',
+                                  variant: 'danger',
+                                  onConfirm: () => {
+                                    setEvidenceList((prev) => prev.filter((x) => x.id !== ev.id));
+                                    if (previewEvidence?.id === ev.id) setPreviewEvidence(null);
+                                  }
+                                })
+                              }
                               style={{
                                 background: 'transparent',
                                 color: 'var(--acc-red-text)',
@@ -1598,18 +1599,6 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                 </div>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                {previewEvidence.url && previewEvidence.url !== '#' && (
-                  <a
-                    href={previewEvidence.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="action-btn-secondary"
-                    style={{ textDecoration: 'none', padding: '6px 12px', fontSize: '0.76rem' }}
-                  >
-                    <i className="fa-solid fa-arrow-up-right-from-square"></i>
-                    <span>Open</span>
-                  </a>
-                )}
                 <button
                   type="button"
                   className="action-btn-secondary"
@@ -1661,6 +1650,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
           </div>
         </div>
       )}
+      <ConfirmDialog dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />
     </div>
   );
 };

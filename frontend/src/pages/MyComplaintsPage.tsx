@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ComplaintCase, ComplaintDraft } from '../types';
 import { CASE_STAGES } from '../utils/accData';
 import { formatDateTime } from '../utils/triageEngine';
+import { ConfirmDialog, ConfirmDialogState } from '../components/ConfirmDialog';
 
 interface MyComplaintsPageProps {
   complaints: ComplaintCase[];
@@ -42,6 +43,7 @@ export const MyComplaintsPage: React.FC<MyComplaintsPageProps> = ({
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'in_progress' | 'resolved' | 'drafts'>('all');
   const [currentPage, setCurrentPage] = useState(1);
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
 
   const q = search.trim().toLowerCase();
 
@@ -194,7 +196,7 @@ export const MyComplaintsPage: React.FC<MyComplaintsPageProps> = ({
 
                     <div className="acc-submission-highlight" style={{ alignItems: 'center' }}>
                       <span style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>
-                        Saved automatically where you left off — click to continue filling and submit.
+                        Click to continue where you left off.
                       </span>
                       <div style={{ display: 'flex', gap: '8px' }} onClick={(e) => e.stopPropagation()}>
                         <button
@@ -209,7 +211,15 @@ export const MyComplaintsPage: React.FC<MyComplaintsPageProps> = ({
                         <button
                           type="button"
                           className="action-btn-secondary"
-                          onClick={() => onDeleteDraft(draft.id)}
+                          onClick={() =>
+                            setConfirmDialog({
+                              title: 'Delete Saved Draft?',
+                              message: `Are you sure you want to permanently delete "${draft.titlePreview || 'Untitled Complaint Draft'}"? All unsaved entries in this draft will be lost.`,
+                              confirmLabel: 'Delete Draft',
+                              variant: 'danger',
+                              onConfirm: () => onDeleteDraft(draft.id)
+                            })
+                          }
                           style={{
                             padding: '7px 12px',
                             fontSize: '0.76rem',
@@ -344,6 +354,7 @@ export const MyComplaintsPage: React.FC<MyComplaintsPageProps> = ({
           )}
         </div>
       </div>
+      <ConfirmDialog dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />
     </div>
   );
 };

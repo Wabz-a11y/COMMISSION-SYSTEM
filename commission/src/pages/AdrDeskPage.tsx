@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ComplaintCase } from '../types';
 import { CommissionStaff, commissionUpdateCaseApi, formatKes } from '../api/client';
+import { ConfirmDialog, ConfirmDialogState } from '../components/ConfirmDialog';
 
 interface AdrDeskPageProps {
   complaints: ComplaintCase[];
@@ -17,13 +18,14 @@ export const AdrDeskPage: React.FC<AdrDeskPageProps> = ({
   onSelectCase,
   onCaseUpdated
 }) => {
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const adrFiles = complaints.filter(
     (c) => c.adrEligible || c.adrStatus === 'In ADR Mediation' || c.adrStatus === 'ADR Settlement Reached'
   );
   const totalAdrClaimed = adrFiles.reduce((acc, c) => acc + (c.claimedAmountKes || 0), 0);
   const totalAdrRecovered = adrFiles.reduce((acc, c) => acc + (c.recoveredAmountKes || 0), 0);
 
-  const handleRecordSettlement = async (c: ComplaintCase) => {
+  const executeRecordSettlement = async (c: ComplaintCase) => {
     const fullAmount = c.claimedAmountKes || 0;
     try {
       const res = await commissionUpdateCaseApi(token, c.id, {
@@ -41,6 +43,17 @@ export const AdrDeskPage: React.FC<AdrDeskPageProps> = ({
     } catch (err: any) {
       alert(err?.message || 'Failed to record ADR settlement.');
     }
+  };
+
+  const handleRecordSettlement = (c: ComplaintCase) => {
+    const fullAmount = c.claimedAmountKes || 0;
+    setConfirmDialog({
+      title: `Confirm ADR Settlement for ${c.id}?`,
+      message: `Record full ADR settlement and verified restitution of ${formatKes(fullAmount)} for ${c.complainantName} vs. ${c.advocateName}? This will mark the case as Resolved and notify the complainant.`,
+      confirmLabel: 'Confirm Settlement',
+      variant: 'primary',
+      onConfirm: () => executeRecordSettlement(c)
+    });
   };
 
   return (
@@ -146,6 +159,7 @@ export const AdrDeskPage: React.FC<AdrDeskPageProps> = ({
           })}
         </div>
       </div>
+      <ConfirmDialog dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />
     </div>
   );
 };

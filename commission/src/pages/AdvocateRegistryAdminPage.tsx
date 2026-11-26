@@ -5,6 +5,7 @@ import {
   commissionCreateAdvocateApi,
   commissionUpdateAdvocateApi
 } from '../api/client';
+import { ConfirmDialog, ConfirmDialogState } from '../components/ConfirmDialog';
 
 interface AdvocateRegistryAdminPageProps {
   advocates: AdvocateRecord[];
@@ -26,6 +27,7 @@ export const AdvocateRegistryAdminPage: React.FC<AdvocateRegistryAdminPageProps>
   const [newFirm, setNewFirm] = useState('');
   const [newCounty, setNewCounty] = useState('Nairobi');
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
 
   const q = search.trim().toLowerCase();
   const filtered = advocates.filter(
@@ -37,7 +39,7 @@ export const AdvocateRegistryAdminPage: React.FC<AdvocateRegistryAdminPageProps>
       a.county.toLowerCase().includes(q)
   );
 
-  const handleStatusChange = async (
+  const executeStatusChange = async (
     adv: AdvocateRecord,
     practisingStatus: AdvocateRecord['practisingStatus']
   ) => {
@@ -61,7 +63,21 @@ export const AdvocateRegistryAdminPage: React.FC<AdvocateRegistryAdminPageProps>
     }
   };
 
-  const handleToggleRepeatFlag = async (adv: AdvocateRecord) => {
+  const handleStatusChange = (
+    adv: AdvocateRecord,
+    practisingStatus: AdvocateRecord['practisingStatus']
+  ) => {
+    if (adv.practisingStatus === practisingStatus) return;
+    setConfirmDialog({
+      title: `Update Standing for ${adv.name}?`,
+      message: `Change ${adv.name} (${adv.lskNumber}) from "${adv.practisingStatus}" to "${practisingStatus}"? This update will immediately reflect on the public Citizen Verification directory.`,
+      confirmLabel: 'Update Standing',
+      variant: practisingStatus === 'Suspended' ? 'danger' : 'primary',
+      onConfirm: () => executeStatusChange(adv, practisingStatus)
+    });
+  };
+
+  const executeToggleRepeatFlag = async (adv: AdvocateRecord) => {
     setSavingId(adv.id);
     try {
       const nextFlag = !adv.repeatOffenderFlag;
@@ -75,6 +91,19 @@ export const AdvocateRegistryAdminPage: React.FC<AdvocateRegistryAdminPageProps>
     } finally {
       setSavingId(null);
     }
+  };
+
+  const handleToggleRepeatFlag = (adv: AdvocateRecord) => {
+    const nextFlag = !adv.repeatOffenderFlag;
+    setConfirmDialog({
+      title: nextFlag ? `Flag ${adv.name} on Watchlist?` : `Clear Watchlist Flag for ${adv.name}?`,
+      message: nextFlag
+        ? `Mark ${adv.name} (${adv.lskNumber}) with a Repeat-Offender Alert across both the Commission and Citizen portals?`
+        : `Remove the Repeat-Offender Watchlist flag from ${adv.name} (${adv.lskNumber})?`,
+      confirmLabel: nextFlag ? 'Flag Advocate' : 'Clear Flag',
+      variant: nextFlag ? 'danger' : 'primary',
+      onConfirm: () => executeToggleRepeatFlag(adv)
+    });
   };
 
   const handleCreateAdvocate = async (e: React.FormEvent) => {
@@ -264,6 +293,7 @@ export const AdvocateRegistryAdminPage: React.FC<AdvocateRegistryAdminPageProps>
           ))}
         </div>
       </div>
+      <ConfirmDialog dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />
     </div>
   );
 };

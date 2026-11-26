@@ -13,6 +13,7 @@ import {
   formatDateTime,
   formatKes
 } from '../api/client';
+import { ConfirmDialog, ConfirmDialogState } from './ConfirmDialog';
 
 export const COMMISSION_STAGES: {
   index: CaseStageIndex;
@@ -72,6 +73,7 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
   const [uploadingFile, setUploadingFile] = useState(false);
   const [uploadCategory, setUploadCategory] = useState<DocumentExhibitCategory>('Demand Letter / Court Order');
   const [activeSubTab, setActiveSubTab] = useState<'action' | 'particulars' | 'exhibits' | 'timeline'>('action');
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
 
   useEffect(() => {
     if (!complaint) return;
@@ -91,8 +93,7 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
   const selectedStageMeta =
     COMMISSION_STAGES.find((s) => s.index === stageIndex) || COMMISSION_STAGES[0];
 
-  const handleSaveCommissionAction = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const executeSaveCommissionAction = async () => {
     setSaving(true);
     try {
       const actionHeading =
@@ -130,7 +131,18 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
     }
   };
 
-  const handleQuickAdvanceStage = async () => {
+  const handleSaveCommissionAction = (e: React.FormEvent) => {
+    e.preventDefault();
+    setConfirmDialog({
+      title: `Confirm Update on ${complaint.id}`,
+      message: `Commit these official Commission updates (Stage: "${selectedStageMeta.label}", Priority: ${urgency}, Restitution: ${formatKes(recoveredAmountKes)})? The complainant will be notified immediately.`,
+      confirmLabel: 'Confirm & Notify Citizen',
+      variant: 'primary',
+      onConfirm: executeSaveCommissionAction
+    });
+  };
+
+  const executeQuickAdvanceStage = async () => {
     if (complaint.stageIndex >= 4) return;
     const nextIdx = (complaint.stageIndex + 1) as CaseStageIndex;
     const nextMeta = COMMISSION_STAGES[nextIdx];
@@ -153,6 +165,19 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleQuickAdvanceStage = () => {
+    if (complaint.stageIndex >= 4) return;
+    const nextIdx = (complaint.stageIndex + 1) as CaseStageIndex;
+    const nextMeta = COMMISSION_STAGES[nextIdx];
+    setConfirmDialog({
+      title: `Advance ${complaint.id} to Stage ${nextIdx + 1}?`,
+      message: `Are you sure you want to advance this complaint to "${nextMeta.label}"? An instant progress notification will be sent to ${complaint.complainantName}.`,
+      confirmLabel: `Advance to Stage ${nextIdx + 1}`,
+      variant: 'primary',
+      onConfirm: executeQuickAdvanceStage
+    });
   };
 
   const handleOfficialUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -312,6 +337,49 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
         {/* Body */}
         <div style={{ padding: '18px 24px 26px', overflowY: 'auto', flex: 1, minHeight: 0 }}>
           {activeSubTab === 'action' && (
+            complaint.stageIndex === 4 ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <div
+                  style={{
+                    padding: '16px 18px',
+                    borderRadius: '12px',
+                    background: 'var(--acc-green-soft)',
+                    border: '1px solid var(--acc-green-border)',
+                    color: 'var(--acc-green-text)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '12px'
+                  }}
+                >
+                  <i className="fa-solid fa-circle-check" style={{ fontSize: '1.3rem' }}></i>
+                  <div>
+                    <div style={{ fontWeight: 800, fontSize: '0.92rem' }}>
+                      Case Resolved & Archived (Read-Only)
+                    </div>
+                    <div style={{ fontSize: '0.8rem', marginTop: '2px', color: 'var(--text-main)' }}>
+                      Final restitution recorded: <strong>{formatKes(complaint.recoveredAmountKes)}</strong> of{' '}
+                      <strong>{formatKes(complaint.claimedAmountKes)}</strong> ({complaint.adrStatus}).
+                    </div>
+                  </div>
+                </div>
+                <div
+                  style={{
+                    padding: '14px 16px',
+                    borderRadius: '12px',
+                    background: 'var(--subtle-surface)',
+                    border: '1px solid var(--acc-accent-border)',
+                    borderLeft: '4px solid #94510d'
+                  }}
+                >
+                  <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--acc-accent)', textTransform: 'uppercase', marginBottom: '4px' }}>
+                    Juri NLP Triage & Section 53(1) Executive Brief
+                  </div>
+                  <div style={{ fontSize: '0.84rem', color: 'var(--text-main)', lineHeight: 1.55 }}>
+                    {complaint.aiSummaryBrief || 'Complaint determination completed and archived.'}
+                  </div>
+                </div>
+              </div>
+            ) : (
             <form onSubmit={handleSaveCommissionAction} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               {/* AI Triage Brief Banner */}
               <div
@@ -449,6 +517,7 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
                 </button>
               </div>
             </form>
+            )
           )}
 
           {activeSubTab === 'particulars' && (
@@ -627,6 +696,7 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
           )}
         </div>
       </div>
+      <ConfirmDialog dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />
     </div>
   );
 };
