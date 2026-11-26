@@ -158,6 +158,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
   // Step 6: Supporting Copies & Declaration
   const [evidenceList, setEvidenceList] = useState<EvidenceAttachment[]>(Array.isArray(d.evidenceList) ? d.evidenceList : []);
   const [selectedDocCategory, setSelectedDocCategory] = useState<DocumentExhibitCategory>('Correspondence Copy');
+  const [previewEvidence, setPreviewEvidence] = useState<EvidenceAttachment | null>(null);
   const [swornDeclaration, setSwornDeclaration] = useState<boolean>(Boolean(d.swornDeclaration));
   const [signatureName, setSignatureName] = useState<string>(d.signatureName || '');
   const [signatureDate, setSignatureDate] = useState<string>(d.signatureDate || new Date().toISOString().slice(0, 10));
@@ -171,19 +172,19 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
     if (submittedRef.current) return;
     const hasStarted = Boolean(
       surname.trim() ||
-        firstName.trim() ||
-        idNumber.trim() ||
-        mobilePhone.trim() ||
-        email.trim() ||
-        advocateSurname.trim() ||
-        advocateFirstName.trim() ||
-        lawFirmName.trim() ||
-        workInstructedDescription.trim() ||
-        dissatisfactionDetails.trim() ||
-        complaintTitle.trim() ||
-        claimedAmountKes.trim() ||
-        evidenceList.length > 0 ||
-        currentStep > 1
+      firstName.trim() ||
+      idNumber.trim() ||
+      mobilePhone.trim() ||
+      email.trim() ||
+      advocateSurname.trim() ||
+      advocateFirstName.trim() ||
+      lawFirmName.trim() ||
+      workInstructedDescription.trim() ||
+      dissatisfactionDetails.trim() ||
+      complaintTitle.trim() ||
+      claimedAmountKes.trim() ||
+      evidenceList.length > 0 ||
+      currentStep > 1
     );
     if (!hasStarted) return;
 
@@ -646,7 +647,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
             {draftSavedAt && (
               <span className="pill-tag bronze" style={{ fontSize: '0.7rem' }}>
                 <i className="fa-solid fa-cloud-arrow-up"></i>
-                Draft Saved Automatically
+                Draft Saved
               </span>
             )}
           </div>
@@ -943,14 +944,34 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   </div>
 
                   {(relationshipToAdvocate === 'I am a client' || relationshipToAdvocate === 'I am a former client') && (
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '14px' }}>
                       <div>
                         <label className="form-label">Date of First Contact</label>
                         <input
                           type="date"
                           className="form-input"
                           value={firstContactDate}
+                          max={new Date().toISOString().slice(0, 10)}
                           onChange={(e) => setFirstContactDate(e.target.value)}
+                          onClick={(e) => {
+                            try {
+                              (e.currentTarget as any).showPicker?.();
+                            } catch { }
+                          }}
+                          onFocus={(e) => {
+                            try {
+                              (e.currentTarget as any).showPicker?.();
+                            } catch { }
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Backspace' || e.key === 'Delete') {
+                              setFirstContactDate('');
+                              e.preventDefault();
+                            } else if (e.key !== 'Tab' && e.key !== 'Escape') {
+                              e.preventDefault();
+                            }
+                          }}
+                          style={{ cursor: 'pointer', caretColor: 'transparent' }}
                         />
                       </div>
                       <div>
@@ -959,7 +980,28 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                           type="date"
                           className="form-input"
                           value={lastContactDate}
+                          min={firstContactDate || undefined}
+                          max={new Date().toISOString().slice(0, 10)}
                           onChange={(e) => setLastContactDate(e.target.value)}
+                          onClick={(e) => {
+                            try {
+                              (e.currentTarget as any).showPicker?.();
+                            } catch { }
+                          }}
+                          onFocus={(e) => {
+                            try {
+                              (e.currentTarget as any).showPicker?.();
+                            } catch { }
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Backspace' || e.key === 'Delete') {
+                              setLastContactDate('');
+                              e.preventDefault();
+                            } else if (e.key !== 'Tab' && e.key !== 'Escape') {
+                              e.preventDefault();
+                            }
+                          }}
+                          style={{ cursor: 'pointer', caretColor: 'transparent' }}
                         />
                       </div>
                     </div>
@@ -1313,7 +1355,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   </div>
 
                   {evidenceList.length > 0 && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                       {evidenceList.map((ev) => (
                         <div
                           key={ev.id}
@@ -1321,23 +1363,116 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                             display: 'flex',
                             justifyContent: 'space-between',
                             alignItems: 'center',
-                            padding: '8px 12px',
-                            borderRadius: '6px',
+                            gap: '12px',
+                            padding: '10px 12px',
+                            borderRadius: '10px',
                             background: 'var(--subtle-surface)',
                             border: '1px solid var(--subtle-border)',
-                            fontSize: '0.82rem'
+                            fontSize: '0.82rem',
+                            flexWrap: 'wrap'
                           }}
                         >
-                          <span>
-                            <strong>{ev.name}</strong> ({ev.documentCategory} • {formatFileSize(ev.sizeBytes)})
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setEvidenceList((prev) => prev.filter((x) => x.id !== ev.id))}
-                            style={{ background: 'transparent', color: 'var(--acc-red-text)', cursor: 'pointer' }}
+                          <div
+                            style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: '1 1 220px', cursor: 'pointer' }}
+                            onClick={() => setPreviewEvidence(ev)}
+                            title="Click to preview attached copy"
                           >
-                            Remove
-                          </button>
+                            {ev.type === 'image' && ev.url && ev.url !== '#' ? (
+                              <img
+                                src={ev.url}
+                                alt={ev.name}
+                                style={{
+                                  width: '54px',
+                                  height: '54px',
+                                  borderRadius: '8px',
+                                  objectFit: 'cover',
+                                  border: '1px solid var(--acc-accent-border)',
+                                  flexShrink: 0
+                                }}
+                              />
+                            ) : ev.type === 'video' ? (
+                              <div
+                                style={{
+                                  width: '54px',
+                                  height: '54px',
+                                  borderRadius: '8px',
+                                  background: 'var(--acc-mahogany-soft)',
+                                  border: '1px solid var(--acc-mahogany-border)',
+                                  color: 'var(--acc-accent)',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  fontSize: '1.2rem',
+                                  flexShrink: 0
+                                }}
+                              >
+                                <i className="fa-solid fa-film"></i>
+                              </div>
+                            ) : (
+                              <div
+                                style={{
+                                  width: '54px',
+                                  height: '54px',
+                                  borderRadius: '8px',
+                                  background: 'var(--acc-accent-soft)',
+                                  border: '1px solid var(--acc-accent-border)',
+                                  color: 'var(--acc-accent)',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  fontSize: '1.25rem',
+                                  flexShrink: 0
+                                }}
+                              >
+                                <i className="fa-solid fa-file-pdf"></i>
+                              </div>
+                            )}
+                            <div style={{ minWidth: 0 }}>
+                              <div
+                                style={{
+                                  fontWeight: 700,
+                                  color: 'var(--text-main)',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap'
+                                }}
+                              >
+                                {ev.name}
+                              </div>
+                              <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                                {ev.documentCategory} • {formatFileSize(ev.sizeBytes)}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                            <button
+                              type="button"
+                              className="action-btn-secondary"
+                              onClick={() => setPreviewEvidence(ev)}
+                              style={{ padding: '6px 12px', fontSize: '0.76rem' }}
+                            >
+                              <i className="fa-regular fa-eye" style={{ color: 'var(--acc-accent)' }}></i>
+                              <span>Preview</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEvidenceList((prev) => prev.filter((x) => x.id !== ev.id));
+                                if (previewEvidence?.id === ev.id) setPreviewEvidence(null);
+                              }}
+                              style={{
+                                background: 'transparent',
+                                color: 'var(--acc-red-text)',
+                                cursor: 'pointer',
+                                fontWeight: 700,
+                                fontSize: '0.76rem',
+                                padding: '6px 8px'
+                              }}
+                            >
+                              Remove
+                            </button>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -1417,6 +1552,115 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
           </form>
         </div>
       </div>
+
+      {previewEvidence && (
+        <div className="modal-overlay" onClick={() => setPreviewEvidence(null)}>
+          <div
+            className="glass-card"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '820px',
+              maxHeight: '90vh',
+              background: 'var(--bg-surface-lowest)',
+              border: '1px solid var(--acc-accent-border)',
+              borderRadius: '16px',
+              overflow: 'hidden',
+              display: 'flex',
+              flexDirection: 'column'
+            }}
+          >
+            <div
+              style={{
+                padding: '14px 18px',
+                borderBottom: '1px solid var(--subtle-border)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px'
+              }}
+            >
+              <div style={{ minWidth: 0 }}>
+                <div
+                  style={{
+                    fontWeight: 800,
+                    fontSize: '0.94rem',
+                    color: 'var(--acc-brand-heading)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap'
+                  }}
+                >
+                  {previewEvidence.name}
+                </div>
+                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                  {previewEvidence.documentCategory} • {formatFileSize(previewEvidence.sizeBytes)}
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                {previewEvidence.url && previewEvidence.url !== '#' && (
+                  <a
+                    href={previewEvidence.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="action-btn-secondary"
+                    style={{ textDecoration: 'none', padding: '6px 12px', fontSize: '0.76rem' }}
+                  >
+                    <i className="fa-solid fa-arrow-up-right-from-square"></i>
+                    <span>Open</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  className="action-btn-secondary"
+                  onClick={() => setPreviewEvidence(null)}
+                  style={{ width: '34px', height: '34px', padding: 0, justifyContent: 'center' }}
+                  aria-label="Close preview"
+                >
+                  <i className="fa-solid fa-xmark"></i>
+                </button>
+              </div>
+            </div>
+
+            <div
+              style={{
+                flex: 1,
+                minHeight: '320px',
+                padding: '16px',
+                overflow: 'auto',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                background: 'var(--subtle-surface)'
+              }}
+            >
+              {previewEvidence.type === 'image' && previewEvidence.url ? (
+                <img
+                  src={previewEvidence.url}
+                  alt={previewEvidence.name}
+                  style={{ maxWidth: '100%', maxHeight: '72vh', borderRadius: '10px', objectFit: 'contain' }}
+                />
+              ) : previewEvidence.type === 'video' && previewEvidence.url ? (
+                <video
+                  src={previewEvidence.url}
+                  controls
+                  style={{ maxWidth: '100%', maxHeight: '72vh', borderRadius: '10px' }}
+                />
+              ) : previewEvidence.url && previewEvidence.url !== '#' ? (
+                <iframe
+                  src={previewEvidence.url}
+                  title={previewEvidence.name}
+                  style={{ width: '100%', height: '70vh', border: 'none', borderRadius: '10px', background: '#ffffff' }}
+                />
+              ) : (
+                <div style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '24px' }}>
+                  Preview unavailable for this file.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
