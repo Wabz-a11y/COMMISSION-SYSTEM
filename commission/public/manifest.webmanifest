@@ -1,0 +1,27 @@
+{
+  "name": "ACC Commission Operations Console — Dejury",
+  "short_name": "ACC Console",
+  "description": "Advocates Complaints Commission State Counsel, Early ADR Mediation, LSK Registry, and Case Docket Console.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f7f4f0",
+  "theme_color": "#5c3a28",
+  "categories": ["government", "legal", "productivity"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -344,7 +344,7 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
           </button>
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '18px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: '18px' }}>
           {filtered.map((adv) => (
             <div
               key={adv.id}

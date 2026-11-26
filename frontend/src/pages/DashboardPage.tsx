@@ -89,7 +89,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           gap: '18px'
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flex: '1 1 360px', minWidth: '280px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flex: '1 1 320px', minWidth: 0 }}>
           <div
             style={{
               width: '54px',
@@ -145,9 +145,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(235px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
             gap: '12px',
-            flex: '1 1 490px'
+            flex: '1 1 420px',
+            minWidth: 0
           }}
         >
           <div
@@ -174,10 +175,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               {activeCount} Active{' '}
               <span style={{ fontSize: '0.88rem', color: 'var(--acc-green-text)' }}>/ {resolvedCount} Resolved</span>
             </div>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
-              <span>Total Filed: {complaints.length} Cases</span>
-              <span style={{ color: 'var(--acc-accent)', fontWeight: 700 }}>100% OCR Digitized</span>
-            </div>
           </div>
 
           <div
@@ -194,7 +191,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           >
             <div className="metric-header">
               <span className="metric-title" style={{ fontSize: '0.72rem' }}>
-                EARLY ADR FAST-TRACK ELIGIBLE
+                ELIGIBLE FOR QUICK MEDIATION
               </span>
               <div className="metric-icon-badge lilac" style={{ width: '28px', height: '28px', fontSize: '0.82rem' }}>
                 <i className="fa-solid fa-handshake-simple"></i>
@@ -202,10 +199,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             </div>
             <div className="metric-value" style={{ fontSize: '1.22rem', margin: '2px 0' }}>
               {adrCount} of {complaints.length} Cases
-            </div>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
-              <span>Avg ADR Target: ~30 Days</span>
-              <span style={{ color: 'var(--acc-mahogany-text)', fontWeight: 700 }}>Diverts Backlog</span>
             </div>
           </div>
         </div>

@@ -187,6 +187,8 @@ def _call_gemini_grounded(
     advocates: List[Dict[str, Any]],
     requested_model: Optional[str] = None,
     is_sw: bool = False,
+    history: Optional[List[Dict[str, str]]] = None,
+    include_live_data: bool = True,
 ) -> Tuple[Optional[str], str, List[str]]:
     api_key = (os.getenv('GEMINI_API_KEY') or '').strip()
     candidates = _get_candidate_models(requested_model)
@@ -223,9 +225,9 @@ def _call_gemini_grounded(
     ]
 
     role_desc = (
-        'You are Juri, the official AI State Counsel Copilot for the Advocates Complaints Commission (ACC) of Kenya.'
+        'You are Juri, a warm, intelligent AI State Counsel Copilot for the Advocates Complaints Commission (ACC) of Kenya.'
         if portal == 'commission'
-        else 'You are Juri, the official AI Legal Registry Assistant for the Advocates Complaints Commission (ACC) of Kenya (Dejury Portal).'
+        else 'You are Juri, a warm, natural, and knowledgeable AI assistant for the Advocates Complaints Commission (ACC) of Kenya (Dejury Portal).'
     )
 
     lang_rule = (
@@ -234,17 +236,38 @@ def _call_gemini_grounded(
         else 'Match the exact language of the user. If the user writes in Kiswahili, reply completely in natural Kiswahili; if in English, reply in English.'
     )
 
+    data_block = (
+        f'\nLIVE_COMPLAINTS ({len(complaints)} total): {json.dumps(live_cases_summary)}\n'
+        f'LIVE_ADVOCATES ({len(advocates)} total): {json.dumps(live_advocates_summary)}\n'
+        if include_live_data
+        else ''
+    )
+
     system_prompt = (
         f'{role_desc}\n'
         f'Statutory framework: {STATUTORY_MANDATE}.\n'
-        'STRICT RULES:\n'
+        'CONVERSATION & TOOL RULES:\n'
         f'1. LANGUAGE: {lang_rule}\n'
-        '2. Use ONLY the live database records provided below. NEVER invent or fabricate case IDs, advocate names, or KES figures.\n'
-        '3. If the database currently has 0 complaints or 0 advocates, state that honestly and guide the user on what to do next.\n'
-        '4. Keep replies concise, helpful, and formatted in clean Markdown.\n\n'
-        f'LIVE_COMPLAINTS ({len(complaints)} total): {json.dumps(live_cases_summary)}\n'
-        f'LIVE_ADVOCATES ({len(advocates)} total): {json.dumps(live_advocates_summary)}\n'
+        '2. BE NATURALLY CONVERSATIONAL: Respond like an attentive, empathetic human legal assistant—never like a robotic menu.\n'
+        '   - If the user simply greets you (e.g. "hi there", "hello", "habari"), greet them back warmly in 1–2 natural sentences and ask how you can help. Do NOT mention case counts, do NOT say "you have 0 complaints", and do NOT dump a list of features unless asked.\n'
+        '   - If the user describes a problem vaguely (e.g. "my lawyer took my money"), empathize briefly and ask 1–2 smart clarifying questions to guide them.\n'
+        '   - Only cite or summarize live database records when the user actually asks about their complaints, a case ID, an advocate, or the Commission docket.\n'
+        '3. DATA ACCURACY: Never invent or fabricate case IDs, advocate names, or KES figures. Only cite records that exist in LIVE_COMPLAINTS / LIVE_ADVOCATES.\n'
+        '4. Keep replies concise, clear, and well-formatted in Markdown.'
+        f'{data_block}'
     )
+
+    contents: List[Dict[str, Any]] = []
+    for turn in (history or [])[-8:]:
+        sender = turn.get('sender') or turn.get('role') or 'user'
+        text = (turn.get('text') or '').strip()
+        if not text:
+            continue
+        contents.append({
+            'role': 'model' if sender in ('ai', 'model', 'assistant') else 'user',
+            'parts': [{'text': text}],
+        })
+    contents.append({'role': 'user', 'parts': [{'text': query}]})
 
     failed_models: List[str] = []
     for model_id in candidates:
@@ -257,8 +280,8 @@ def _call_gemini_grounded(
                 url,
                 json={
                     'system_instruction': {'parts': [{'text': system_prompt}]},
-                    'contents': [{'role': 'user', 'parts': [{'text': query}]}],
-                    'generationConfig': {'temperature': 0.3, 'maxOutputTokens': 700},
+                    'contents': contents,
+                    'generationConfig': {'temperature': 0.45, 'maxOutputTokens': 700},
                 },
                 timeout=14.0,
             )
@@ -383,6 +406,7 @@ def process_juri_chat_query(
     complaints: List[Dict[str, Any]],
     advocates: List[Dict[str, Any]],
     requested_model: Optional[str] = None,
+    history: Optional[List[Dict[str, str]]] = None,
 ) -> Dict[str, Any]:
     q = (query or '').strip()
     q_lower = q.lower()
@@ -390,60 +414,70 @@ def process_juri_chat_query(
     tools_used: List[Dict[str, Any]] = []
     dyn_suggestions = _dynamic_suggestions(portal, complaints, advocates, is_sw=is_sw)
 
-    # 1. Conversational Greetings (English & Kiswahili)
-    clean_greeting = re.sub(r'[^a-z\s]', '', q_lower).strip()
-    greeting_phrases = {
-        'hi', 'hello', 'hey', 'hii', 'helo', 'jambo', 'habari', 'habari yako', 'habari za asubuhi',
-        'habari za mchana', 'habari za jioni', 'mambo', 'sasa', 'niaje', 'hujambo', 'shikamoo',
-        'good morning', 'good afternoon', 'good evening', 'greetings',
-    }
-    if clean_greeting in greeting_phrases or (
-        len(clean_greeting.split()) <= 2
-        and any(clean_greeting.startswith(g) for g in ('hi ', 'hello ', 'hey ', 'habari ', 'jambo ', 'mambo '))
-    ):
-        if is_sw:
-            if portal == 'commission':
-                intro = (
-                    f"Habari! Mimi ni **Juri**, msaidizi wako wa kisheria katika Tume ya Malalamiko ya Mawakili (ACC). "
-                    f"Kwa sasa kuna **kesi {len(complaints)}** na **mawakili {len(advocates)}** katika sajili ya mfumo.\n\n"
-                    "Ninawezaje kukusaidia leo? Ninaweza kutoa muhtasari wa kesi, kuandaa notisi ya siku 21 chini ya Kifungu cha 53(1), au kuhakiki rekodi za mawakili."
-                )
-            else:
-                case_note = (
-                    f"Kwa sasa una **malalamiko {len(complaints)}** yaliyosajiliwa."
-                    if complaints
-                    else "Kwa sasa huna malalamiko yoyote yaliyowasilishwa bado."
-                )
-                intro = (
-                    f"Habari! Mimi ni **Juri**, msaidizi wako wa Tume ya Malalamiko ya Mawakili (ACC). {case_note}\n\n"
-                    "Unaweza kuniuliza jinsi ya kuwasilisha malalamiko, nyaraka za ushahidi zinazohitajika, kuhakiki wakili, au kuangalia maendeleo ya kesi zako."
-                )
-        else:
-            if portal == 'commission':
-                intro = (
-                    f"Hello! I am **Juri**, your ACC State Counsel Copilot. "
-                    f"There are currently **{len(complaints)} complaint(s)** in the live docket and **{len(advocates)} advocate(s)** in the registry.\n\n"
-                    "How can I assist you? I can summarize active cases, draft 21-day Section 53(1) Show Cause notices, or check advocate records."
-                )
-            else:
-                case_note = (
-                    f"You currently have **{len(complaints)} submitted complaint(s)** on record."
-                    if complaints
-                    else "You do not have any submitted complaints on record yet."
-                )
-                intro = (
-                    f"Hello! I am **Juri**, your Advocates Complaints Commission (ACC) assistant. {case_note}\n\n"
-                    "Ask me how to file a complaint, what supporting evidence to attach, how to check an advocate's standing, or check the live status of your cases."
-                )
-        return {
-            'toolsUsed': [],
-            'answer': intro,
-            'language': 'Kiswahili' if is_sw else 'English',
-            'suggestions': dyn_suggestions,
-        }
-
-    # Match real case by explicit ACC-YYYY-XXXX ID
+    # Detect whether the user's message actually requires live registry/tool lookup
     case_match = re.search(r'ACC-\d{4}-\d{3,6}', q, flags=re.IGNORECASE)
+    tool_keywords = (
+        'show cause', 'notice', 'summons', 'draft letter', 'notisi', 'andaa notisi',
+        'progress', 'status', 'stage', 'hali', 'maendeleo', 'hatua',
+        'brief', 'summarize', 'summary', 'muhtasari',
+        'lsk', 'practising', 'repeat offender', 'registry', 'sajili', 'hakiki',
+        'list', 'docket', 'my complaint', 'submitted complaint', 'all case', 'backlog',
+        'orodha', 'malalamiko yangu', 'kesi zangu', 'kesi zote', 'onyesha malalamiko',
+    )
+    needs_tools = bool(case_match) or any(k in q_lower for k in tool_keywords)
+
+    # 1. Gemini-First Natural Conversation for greetings, general questions, and open-ended chat
+    if not needs_tools:
+        gemini_reply, used_model, failed_models = _call_gemini_grounded(
+            q,
+            portal,
+            complaints,
+            advocates,
+            requested_model=requested_model,
+            is_sw=is_sw,
+            history=history,
+            include_live_data=False,
+        )
+        if gemini_reply:
+            return {
+                'toolsUsed': [],
+                'answer': gemini_reply,
+                'model': used_model,
+                'active_model': get_active_model(),
+                'switched_from': failed_models,
+                'available_models': list_available_models(),
+                'language': 'Kiswahili' if is_sw else 'English',
+                'suggestions': [],
+            }
+
+        # Natural offline fallback for greetings if remote Gemini is unreachable
+        clean_greeting = re.sub(r'[^a-z\s]', '', q_lower).strip()
+        greeting_phrases = {
+            'hi', 'hi there', 'hello', 'hello there', 'hey', 'hey there', 'hii', 'helo',
+            'jambo', 'habari', 'habari yako', 'habari za asubuhi', 'habari za mchana',
+            'habari za jioni', 'mambo', 'sasa', 'niaje', 'hujambo', 'shikamoo',
+            'good morning', 'good afternoon', 'good evening', 'greetings',
+        }
+        if clean_greeting in greeting_phrases or (
+            len(clean_greeting.split()) <= 3
+            and any(clean_greeting.startswith(g) for g in ('hi ', 'hello ', 'hey ', 'habari ', 'jambo ', 'mambo '))
+        ):
+            if is_sw:
+                intro = (
+                    'Habari! Mimi ni **Juri**, msaidizi wako katika Tume ya Malalamiko ya Mawakili (ACC). '
+                    'Karibu sana — niambie unahitaji msaada gani leo?'
+                )
+            else:
+                intro = (
+                    'Hi there! I’m **Juri**, your assistant for the Advocates Complaints Commission (ACC). '
+                    'How can I help you today?'
+                )
+            return {
+                'toolsUsed': [],
+                'answer': intro,
+                'language': 'Kiswahili' if is_sw else 'English',
+                'suggestions': [],
+            }
     matched_case = None
     if case_match:
         cid = case_match.group(0).lower()

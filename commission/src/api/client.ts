@@ -179,14 +179,17 @@ export async function commissionUpdateAdvocateApi(
   return data.advocate;
 }
 
-export async function askJuriCommissionApi(query: string): Promise<{
+export async function askJuriCommissionApi(
+  query: string,
+  history?: { sender: 'user' | 'ai'; text: string }[]
+): Promise<{
   answer: string;
   toolsUsed: ToolExecutionRecord[];
   suggestions: string[];
 }> {
   return requestJson('/agent/chat', null, {
     method: 'POST',
-    body: JSON.stringify({ query, portal: 'commission' })
+    body: JSON.stringify({ query, portal: 'commission', history: history || [] })
   });
 }
 

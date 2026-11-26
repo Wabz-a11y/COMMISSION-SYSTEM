@@ -97,14 +97,9 @@ export const MyComplaintsPage: React.FC<MyComplaintsPageProps> = ({
               borderBottom: '1px solid var(--subtle-border)'
             }}
           >
-            <div>
-              <h2 style={{ fontSize: '1.35rem', fontWeight: 700, margin: 0, color: 'var(--text-main)' }}>
-                My Complaints & Saved Drafts
-              </h2>
-              <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                In-progress complaints appear first, followed by resolved files and unfinished drafts
-              </div>
-            </div>
+            <h2 style={{ fontSize: '1.35rem', fontWeight: 700, margin: 0, color: 'var(--text-main)' }}>
+              My Complaints & Saved Drafts
+            </h2>
 
             <button type="button" className="action-btn-primary" onClick={onStartNewComplaint}>
               <i className="fa-solid fa-plus"></i>

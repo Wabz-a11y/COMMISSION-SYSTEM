@@ -76,7 +76,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           gap: '18px'
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flex: '1 1 360px', minWidth: '280px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flex: '1 1 320px', minWidth: 0 }}>
           <div
             style={{
               width: '54px',
@@ -131,9 +131,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(225px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 215px), 1fr))',
             gap: '12px',
-            flex: '1 1 480px'
+            flex: '1 1 420px',
+            minWidth: 0
           }}
         >
           <div

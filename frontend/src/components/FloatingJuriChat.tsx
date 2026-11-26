@@ -432,6 +432,33 @@ const EmbeddedVoicePane: React.FC<{
   );
 };
 
+const getThinkingStages = (prompt: string): string[] => {
+  const q = (prompt || '').toLowerCase();
+  const isSw = /\b(habari|jambo|mambo|sasa|malalamiko|wakili|mawakili|kesi|hali|maendeleo|ninawezaje|kuwasilisha|tafadhali|asante)\b/.test(q);
+  const needsTools =
+    /acc-\d{4}-\d{3,6}/i.test(q) ||
+    /\b(progress|status|stage|lsk|advocate|verify|list|docket|submitted|complaints|registry|brief|summary|hali|maendeleo|wakili|orodha|sajili|hakiki)\b/.test(q);
+  const isLegal = /\b(law|act|section|adr|file|submit|evidence|affidavit|remedy|fees|sheria|ushahidi|fomu|kuwasilisha)\b/.test(q);
+
+  if (isSw) {
+    if (needsTools) {
+      return ['Juri anakusanya taarifa...', 'Juri anakagua sajili ya ACC...', 'Juri anaandaa muhtasari...'];
+    }
+    if (isLegal) {
+      return ['Juri anatafakari...', 'Juri anaandaa mwongozo wako...'];
+    }
+    return ['Juri anafikiria...', 'Juri anaandaa jibu...'];
+  }
+
+  if (needsTools) {
+    return ['Juri is collecting the information...', 'Juri is reviewing the live registry...', 'Juri is organizing your details...'];
+  }
+  if (isLegal) {
+    return ['Juri is contemplating...', 'Juri is reviewing ACC procedures...', 'Juri is composing a response...'];
+  }
+  return ['Juri is thinking...', 'Juri is contemplating...', 'Juri is composing a reply...'];
+};
+
 export const FloatingJuriChat: React.FC<FloatingJuriChatProps> = ({
   user,
   complaints,
@@ -461,8 +488,12 @@ export const FloatingJuriChat: React.FC<FloatingJuriChatProps> = ({
   const [activeSessionId, setActiveSessionId] = useState<string>(initialSession.id);
   const [inputVal, setInputVal] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
+  const [thinkingStages, setThinkingStages] = useState<string[]>(['Juri is thinking...']);
+  const [thinkingIdx, setThinkingIdx] = useState(0);
   const [isExpanded, setIsExpanded] = useState(false);
-  const [leftDrawerOpen, setLeftDrawerOpen] = useState(true);
+  const [leftDrawerOpen, setLeftDrawerOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
+  );
 
   // Backend-brokered ElevenLabs voice session state (no keys in frontend)
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
@@ -514,9 +545,21 @@ export const FloatingJuriChat: React.FC<FloatingJuriChatProps> = ({
     }
   }, [activeMessages, isProcessing, isOpen, mode]);
 
+  useEffect(() => {
+    if (!isProcessing || thinkingStages.length <= 1) return;
+    const timer = setInterval(() => {
+      setThinkingIdx((prev) => (prev + 1) % thinkingStages.length);
+    }, 1350);
+    return () => clearInterval(timer);
+  }, [isProcessing, thinkingStages]);
+
   const handlePromptSubmit = (textToSubmit: string) => {
     if (!textToSubmit.trim() || isProcessing) return;
     const cleanText = textToSubmit.trim();
+    const recentHistory = activeMessages.slice(-8).map((m) => ({
+      sender: m.sender,
+      text: m.text
+    }));
     setInputVal('');
     onModeChange('chat');
 
@@ -547,9 +590,11 @@ export const FloatingJuriChat: React.FC<FloatingJuriChatProps> = ({
       })
     );
 
+    setThinkingStages(getThinkingStages(cleanText));
+    setThinkingIdx(0);
     setIsProcessing(true);
 
-    askJuriAgentApi(cleanText, 'citizen')
+    askJuriAgentApi(cleanText, 'citizen', recentHistory)
       .then((result) => {
         const aiMsg: ChatMessage = {
           id: `juri-${Date.now()}`,
@@ -625,7 +670,7 @@ export const FloatingJuriChat: React.FC<FloatingJuriChatProps> = ({
     <>
       {isOpen && (
         <div
-          className="glass-card"
+          className="glass-card juri-floating-modal"
           style={{
             position: 'fixed',
             bottom: '86px',
@@ -676,17 +721,6 @@ export const FloatingJuriChat: React.FC<FloatingJuriChatProps> = ({
                   }}
                 >
                   Juri Chat • ACC Assistant
-                </div>
-                <div
-                  style={{
-                    fontSize: '0.66rem',
-                    opacity: 0.86,
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis'
-                  }}
-                >
-                  {mode === 'chat' ? 'Text Consultation & Registry Tools' : 'Live Voice Assistant'}
                 </div>
               </div>
             </div>
@@ -772,6 +806,7 @@ export const FloatingJuriChat: React.FC<FloatingJuriChatProps> = ({
             {/* LEFT CONSULTATION HISTORY DRAWER */}
             {leftDrawerOpen && (
               <aside
+                className="juri-history-drawer"
                 style={{
                   width: '230px',
                   flexShrink: 0,
@@ -1012,9 +1047,9 @@ export const FloatingJuriChat: React.FC<FloatingJuriChatProps> = ({
                           <i className="fa-solid fa-scale-balanced"></i>
                         </div>
                         <div className="msg-bubble">
-                          <span style={{ color: 'var(--acc-accent)', fontWeight: 600 }}>
-                            <i className="fa-solid fa-circle-notch fa-spin" style={{ marginRight: '8px' }}></i>
-                            Juri is checking ACC registry records...
+                          <span style={{ color: 'var(--acc-accent)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                            <i className="fa-solid fa-circle-notch fa-spin"></i>
+                            <span>{thinkingStages[thinkingIdx] || 'Juri is thinking...'}</span>
                           </span>
                         </div>
                       </div>

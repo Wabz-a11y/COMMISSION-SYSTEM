@@ -756,6 +756,7 @@ def agent_chat_view(request):
     query = body.get('query') or ''
     portal = body.get('portal') or 'citizen'
     requested_model = body.get('model') or None
+    history = body.get('history') if isinstance(body.get('history'), list) else []
 
     db = get_db()
     complaints = [strip_mongo_id(c) for c in db.complaints.find({}).sort('submittedAt', -1)]
@@ -769,6 +770,7 @@ def agent_chat_view(request):
         complaints=complaints,
         advocates=advocates,
         requested_model=requested_model,
+        history=history,
     )
     return JsonResponse(response)
 

@@ -1522,3 +1522,125 @@ body.light-theme .nebula-glow {
     display: none !important;
   }
 }
+
+/* ==========================================================================
+   MOBILE RESPONSIVE POLISH (<= 640px Phones & Compact Viewports)
+   ========================================================================== */
+@media (max-width: 640px) {
+  .content-viewport {
+    padding: 14px 12px 92px !important;
+    overflow-x: hidden;
+  }
+
+  .tab-view {
+    gap: 16px;
+  }
+
+  .acc-header-brand-row {
+    padding: 8px 12px;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .acc-header-navbar {
+    padding: 6px 12px;
+  }
+
+  .glass-card {
+    border-radius: 14px;
+    min-width: 0;
+  }
+
+  .metrics-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .metric-card {
+    padding: 16px;
+    min-height: 112px;
+  }
+
+  .acc-submission-row {
+    padding: 16px;
+    border-radius: 12px;
+  }
+
+  .acc-submission-top {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .acc-submission-top > div:last-child {
+    text-align: left !important;
+  }
+
+  .acc-submission-highlight {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .acc-step-list {
+    grid-template-columns: 1fr;
+  }
+
+  .acc-split-body-header,
+  .acc-split-fields,
+  .acc-split-footer {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .acc-form-topbar {
+    flex-wrap: wrap;
+  }
+
+  .modal-overlay {
+    padding: 10px !important;
+    align-items: flex-end;
+  }
+
+  .modal-card,
+  .modal-overlay > .glass-card {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: calc(100dvh - 20px) !important;
+    border-radius: 16px !important;
+  }
+
+  .juri-floating-modal {
+    left: 8px !important;
+    right: 8px !important;
+    bottom: 76px !important;
+    width: auto !important;
+    height: min(78dvh, calc(100dvh - 96px)) !important;
+    border-radius: 16px !important;
+  }
+
+  .juri-history-drawer {
+    position: absolute !important;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 20;
+    width: 240px !important;
+    max-width: 82%;
+    box-shadow: 12px 0 32px rgba(0, 0, 0, 0.28);
+  }
+
+  .chat-msg {
+    max-width: 96%;
+  }
+
+  .notification-dropdown {
+    position: fixed !important;
+    top: 64px !important;
+    left: 10px !important;
+    right: 10px !important;
+    width: auto !important;
+    max-width: none !important;
+    max-height: 75dvh !important;
+  }
+}

@@ -129,7 +129,8 @@ export async function dispatchTestNotificationApi(
 
 export async function askJuriAgentApi(
   query: string,
-  portal: 'citizen' | 'commission' = 'citizen'
+  portal: 'citizen' | 'commission' = 'citizen',
+  history?: { sender: 'user' | 'ai'; text: string }[]
 ): Promise<{
   answer: string;
   toolsUsed: ToolExecutionRecord[];
@@ -137,7 +138,7 @@ export async function askJuriAgentApi(
 }> {
   return requestJson('/agent/chat', {
     method: 'POST',
-    body: JSON.stringify({ query, portal })
+    body: JSON.stringify({ query, portal, history: history || [] })
   });
 }
 

@@ -342,6 +342,23 @@ const EmbeddedVoicePane: React.FC<{
   );
 };
 
+const getCounselThinkingStages = (prompt: string): string[] => {
+  const q = (prompt || '').toLowerCase();
+  const isSw = /\b(habari|jambo|mambo|malalamiko|wakili|kesi|notisi|muhtasari|sajili)\b/.test(q);
+  const needsTools =
+    /acc-\d{4}-\d{3,6}/i.test(q) ||
+    /\b(docket|cases|complaints|lsk|advocate|registry|show cause|notice|brief|summary|backlog|kesi|notisi|sajili)\b/.test(q);
+
+  if (isSw) {
+    return needsTools
+      ? ['Juri anakusanya taarifa za kesi...', 'Juri anakagua sajili ya Tume...']
+      : ['Juri anafikiria...', 'Juri anatafakari...'];
+  }
+  return needsTools
+    ? ['Juri is collecting the information...', 'Juri is reviewing the live Commission docket...', 'Juri is preparing the Counsel brief...']
+    : ['Juri is thinking...', 'Juri is contemplating...', 'Juri is composing a response...'];
+};
+
 export const CommissionJuriAssistant: React.FC<CommissionJuriAssistantProps> = ({
   staffId,
   isOpen,
@@ -365,7 +382,11 @@ export const CommissionJuriAssistant: React.FC<CommissionJuriAssistantProps> = (
   const [activeSessionId, setActiveSessionId] = useState<string>(initialSession.id);
   const [inputVal, setInputVal] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
-  const [leftDrawerOpen, setLeftDrawerOpen] = useState(true);
+  const [thinkingStages, setThinkingStages] = useState<string[]>(['Juri is thinking...']);
+  const [thinkingIdx, setThinkingIdx] = useState(0);
+  const [leftDrawerOpen, setLeftDrawerOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
+  );
   const [isExpanded, setIsExpanded] = useState(false);
 
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
@@ -410,9 +431,21 @@ export const CommissionJuriAssistant: React.FC<CommissionJuriAssistantProps> = (
     }
   }, [activeMessages, isProcessing, isOpen, mode]);
 
+  useEffect(() => {
+    if (!isProcessing || thinkingStages.length <= 1) return;
+    const timer = setInterval(() => {
+      setThinkingIdx((prev) => (prev + 1) % thinkingStages.length);
+    }, 1350);
+    return () => clearInterval(timer);
+  }, [isProcessing, thinkingStages]);
+
   const handlePromptSubmit = (textToSubmit: string) => {
     if (!textToSubmit.trim() || isProcessing) return;
     const cleanText = textToSubmit.trim();
+    const recentHistory = activeMessages.slice(-8).map((m) => ({
+      sender: m.sender,
+      text: m.text
+    }));
     setInputVal('');
     onModeChange('chat');
 
@@ -440,8 +473,10 @@ export const CommissionJuriAssistant: React.FC<CommissionJuriAssistantProps> = (
       )
     );
 
+    setThinkingStages(getCounselThinkingStages(cleanText));
+    setThinkingIdx(0);
     setIsProcessing(true);
-    askJuriCommissionApi(cleanText)
+    askJuriCommissionApi(cleanText, recentHistory)
       .then((res) => {
         const aiMsg: ChatMessage = {
           id: `juri-${Date.now()}`,
@@ -482,7 +517,7 @@ export const CommissionJuriAssistant: React.FC<CommissionJuriAssistantProps> = (
     <>
       {isOpen && (
         <div
-          className="glass-card"
+          className="glass-card juri-floating-modal"
           style={{
             position: 'fixed',
             bottom: '86px',
@@ -580,9 +615,10 @@ export const CommissionJuriAssistant: React.FC<CommissionJuriAssistantProps> = (
             </div>
           </div>
 
-          <div style={{ flex: 1, display: 'flex', minHeight: 0, overflow: 'hidden' }}>
+          <div style={{ flex: 1, display: 'flex', minHeight: 0, overflow: 'hidden', position: 'relative' }}>
             {leftDrawerOpen && (
               <aside
+                className="juri-history-drawer"
                 style={{
                   width: '220px',
                   flexShrink: 0,
@@ -693,6 +729,19 @@ export const CommissionJuriAssistant: React.FC<CommissionJuriAssistantProps> = (
                         </div>
                       </div>
                     ))}
+                    {isProcessing && (
+                      <div className="chat-msg ai-msg">
+                        <div className="msg-avatar" style={{ background: 'var(--acc-accent-soft)', color: 'var(--acc-accent)' }}>
+                          <i className="fa-solid fa-gavel"></i>
+                        </div>
+                        <div className="msg-bubble">
+                          <span style={{ color: 'var(--acc-accent)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                            <i className="fa-solid fa-circle-notch fa-spin"></i>
+                            <span>{thinkingStages[thinkingIdx] || 'Juri is thinking...'}</span>
+                          </span>
+                        </div>
+                      </div>
+                    )}
                     <div ref={chatEndRef} />
                   </div>
 
