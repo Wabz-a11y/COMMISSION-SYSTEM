@@ -187,15 +187,7 @@ export const App: React.FC = () => {
     showToast(`Portal language set to ${language}.`);
   };
 
-  const getChannelsForCase = (email?: string, phone?: string): string[] => {
-    const list = ['In-App'];
-    if ((phone || '').trim()) list.push('SMS');
-    if ((email || '').trim()) list.push('Email');
-    return list;
-  };
-
   const handleCreateComplaint = async (newCase: ComplaintCase): Promise<ComplaintCase> => {
-    const activeChannels = getChannelsForCase(newCase.complainantEmail, newCase.complainantPhone);
     const updatedProfile: CitizenProfile = {
       ...user,
       name: newCase.complainantName || user.name,
@@ -224,19 +216,18 @@ export const App: React.FC = () => {
       setComplaints((prev) => [res.complaint, ...prev.filter((c) => c.id !== res.complaint.id)]);
       setNotifications((prev) => [res.notification, ...prev]);
       showToast(
-        `Complaint ${res.complaint.id} filed! Notifications active via ${activeChannels.join(' + ')}.`
+        `Complaint ${res.complaint.id} submitted! You will be notified of the progress.`
       );
       syncFromBackend();
       return res.complaint;
     } catch {
       setComplaints((prev) => [newCase, ...prev]);
-      showToast(`Complaint ${newCase.id} saved!`);
+      showToast(`Complaint ${newCase.id} submitted! You will be notified of the progress.`);
       return newCase;
     }
   };
 
   const handleUpdateComplaint = async (updatedCase: ComplaintCase, notifyReason: string) => {
-    const activeChannels = getChannelsForCase(updatedCase.complainantEmail, updatedCase.complainantPhone);
     try {
       const res = await updateComplaintApi(updatedCase.id, {
         ...updatedCase,
@@ -246,7 +237,7 @@ export const App: React.FC = () => {
       setComplaints((prev) => prev.map((c) => (c.id === res.complaint.id ? res.complaint : c)));
       setSelectedCase(res.complaint);
       setNotifications((prev) => [res.notification, ...prev]);
-      showToast(`${notifyReason} Delivered via ${activeChannels.join(' + ')}.`);
+      showToast(`${notifyReason} You will be notified of the progress.`);
     } catch {
       setComplaints((prev) => prev.map((c) => (c.id === updatedCase.id ? updatedCase : c)));
       setSelectedCase(updatedCase);
@@ -447,6 +438,7 @@ export const App: React.FC = () => {
         mode={juriMode}
         onModeChange={setJuriMode}
         onToggleOpen={setIsJuriChatOpen}
+        onNavigateTab={handleNavigateTab}
         initialPrompt={pendingJuriPrompt}
         onClearInitialPrompt={() => setPendingJuriPrompt(null)}
       />

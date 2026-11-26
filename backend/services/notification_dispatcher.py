@@ -1,35 +1,30 @@
 """
 Unified Multi-Channel Notification Dispatcher for ACC DeJury.
-Coordinates In-App (MongoDB), Email (via standalone email-api), and SMS (via TalkSasa).
+Coordinates In-App (MongoDB), Email (via email-api + SMTP fallback), and SMS (via TalkSasa),
+recording every Email/SMS attempt in the persistent `notification_outbox` so undelivered
+notifications per channel are automatically checked and redelivered.
 """
 from __future__ import annotations
 
 import os
 from typing import Any, Dict, List, Optional
 
-from .email_service import (
-    get_email_service_status,
-    send_case_update_email,
-    send_complaint_receipt_email,
-    send_generic_email,
-    send_staff_assigned_email,
+from .delivery_queue import (
+    dispatch_with_outbox,
+    list_undelivered_notifications,
+    retry_undelivered_notifications,
 )
-from .sms_service import (
-    get_sms_service_status,
-    send_admin_sms_alert,
-    send_case_update_sms,
-    send_complaint_receipt_sms,
-    send_sms,
-    send_sms_background,
-    send_staff_assigned_sms,
-)
+from .email_service import get_email_service_status
+from .sms_service import get_sms_service_status, normalize_kenyan_phone
 
 
 def get_notification_channels_status() -> Dict[str, Any]:
+    undelivered_email = len(list_undelivered_notifications(channel="email"))
+    undelivered_sms = len(list_undelivered_notifications(channel="sms"))
     return {
         "in_app": {"configured": True, "provider": "mongodb"},
-        "email": get_email_service_status(),
-        "sms": get_sms_service_status(),
+        "email": {**get_email_service_status(), "undeliveredCount": undelivered_email},
+        "sms": {**get_sms_service_status(), "undeliveredCount": undelivered_sms},
     }
 
 
@@ -43,17 +38,19 @@ def _resolve_contact_targets(
     ns = settings_override if isinstance(settings_override, dict) else (prof.get("notification_settings") or {})
     channels_cfg = ns.get("channels") or {}
 
-    # Resolve email: complaint email > custom_email > profile email
     case_email = ((case or {}).get("complainantEmail") or "").strip()
     custom_email = (ns.get("custom_email") or "").strip()
     profile_email = (prof.get("email") or "").strip()
     if settings_override is not None:
         email_mode = ns.get("email_mode") or "profile"
-        target_email = custom_email if (email_mode == "custom" and custom_email) else (profile_email or custom_email or case_email)
+        target_email = (
+            custom_email
+            if (email_mode == "custom" and custom_email)
+            else (profile_email or custom_email or case_email)
+        )
     else:
         target_email = case_email or custom_email or profile_email
 
-    # Resolve phone: complaint phone > notification phone > profile phone
     case_phone = ((case or {}).get("complainantPhone") or "").strip()
     ns_phone = (ns.get("phone_number") or "").strip()
     profile_phone = (prof.get("phone") or "").strip()
@@ -77,48 +74,92 @@ def _resolve_contact_targets(
 def dispatch_complaint_filed_notifications(
     case: Dict[str, Any],
     profile: Optional[Dict[str, Any]] = None,
+    notification_id: str = "",
 ) -> Dict[str, Any]:
-    """Dispatch Email + SMS acknowledgement when a new complaint is submitted."""
+    """Dispatch Email + SMS acknowledgement via persistent outbox when a complaint is submitted."""
     targets = _resolve_contact_targets(case=case, profile=profile)
     report: Dict[str, Any] = {"in_app": {"success": True}}
     channels_used: List[str] = ["In-App"]
+    case_id = case.get("id") or ""
 
-    if targets["email"] and targets["emailEnabled"]:
-        res = send_complaint_receipt_email(case, targets["email"], background=True)
+    if targets["email"] and targets["emailEnabled"] and "@" in targets["email"]:
+        res = dispatch_with_outbox(
+            channel="email",
+            kind="complaint_receipt",
+            recipient=targets["email"],
+            payload={"case": case},
+            notification_id=notification_id,
+            case_id=case_id,
+            background=True,
+        )
         report["email"] = res
-        if res.get("success"):
-            channels_used.append("Email")
+        channels_used.append("Email")
 
     if targets["phone"] and targets["smsEnabled"]:
-        res = send_complaint_receipt_sms(case, targets["phone"], background=True)
-        report["sms"] = res
-        if res.get("success"):
+        phone_norm = normalize_kenyan_phone(targets["phone"])
+        if len(phone_norm) >= 9:
+            advocate = case.get("advocateName") or "Advocate"
+            urgency = case.get("urgency") or "Standard"
+            sms_msg = (
+                f"ACC Notice: Your complaint ({case_id}) against {advocate} has been registered "
+                f"(Priority: {urgency}). Quote {case_id} in all correspondence. "
+                f"Track progress on the ACC Portal."
+            )
+            res = dispatch_with_outbox(
+                channel="sms",
+                kind="sms_text",
+                recipient=phone_norm,
+                payload={"message": sms_msg},
+                notification_id=notification_id,
+                case_id=case_id,
+                background=True,
+            )
+            report["sms"] = res
             channels_used.append("SMS")
 
     # Optional Commission duty alert for Critical urgency complaints
     if str(case.get("urgency") or "").lower() == "critical":
-        alert_msg = (
-            f"ACC CRITICAL ALERT: New case {case.get('id')} against {case.get('advocateName')} "
-            f"({case.get('category')}). Immediate State Counsel triage required."
-        )
-        report["admin_sms"] = send_admin_sms_alert(alert_msg, background=True)
+        admin_phone = (
+            os.getenv("COMMISSION_ADMIN_PHONE")
+            or os.getenv("ACC_SUPPORT_PHONE")
+            or os.getenv("SUPPORT_PHONE")
+            or ""
+        ).strip()
+        if admin_phone:
+            alert_msg = (
+                f"ACC CRITICAL ALERT: New case {case_id} against {case.get('advocateName')} "
+                f"({case.get('category')}). Immediate State Counsel triage required."
+            )
+            report["admin_sms"] = dispatch_with_outbox(
+                channel="sms",
+                kind="sms_text",
+                recipient=normalize_kenyan_phone(admin_phone),
+                payload={"message": alert_msg},
+                case_id=case_id,
+                background=True,
+            )
 
         admin_email = (os.getenv("COMMISSION_ADMIN_EMAIL") or "").strip()
         if admin_email and "@" in admin_email:
-            report["admin_email"] = send_generic_email(
-                to_email=admin_email,
-                subject=f"[ACC CRITICAL] New Complaint Filed — {case.get('id')}",
-                message_text=(
-                    f"A Critical urgency complaint has been filed.\n\n"
-                    f"Case ID: {case.get('id')}\n"
-                    f"Complainant: {case.get('complainantName')}\n"
-                    f"Advocate: {case.get('advocateName')}\n"
-                    f"Category: {case.get('category')}\n"
-                    f"ADR Status: {case.get('adrStatus')}\n"
-                ),
-                portal_label="ACC Commission Staff Portal",
-                cta_url=(os.getenv("COMMISSION_URL") or "http://localhost:5174").strip(),
-                cta_text="Open Commission Docket",
+            report["admin_email"] = dispatch_with_outbox(
+                channel="email",
+                kind="generic",
+                recipient=admin_email,
+                payload={
+                    "subject": f"[ACC CRITICAL] New Complaint Filed — {case_id}",
+                    "message_text": (
+                        f"A Critical urgency complaint has been filed.\n\n"
+                        f"Case ID: {case_id}\n"
+                        f"Complainant: {case.get('complainantName')}\n"
+                        f"Advocate: {case.get('advocateName')}\n"
+                        f"Category: {case.get('category')}\n"
+                        f"ADR Status: {case.get('adrStatus')}\n"
+                    ),
+                    "portal_label": "ACC Commission Staff Portal",
+                    "cta_url": (os.getenv("COMMISSION_URL") or "http://localhost:5174").strip(),
+                    "cta_text": "Open Commission Docket",
+                },
+                case_id=case_id,
                 background=True,
             )
 
@@ -131,22 +172,46 @@ def dispatch_case_updated_notifications(
     message: str,
     actor: str,
     profile: Optional[Dict[str, Any]] = None,
+    notification_id: str = "",
 ) -> Dict[str, Any]:
-    """Dispatch Email + SMS when a complaint is updated by the Commission or complainant."""
+    """Dispatch Email + SMS via persistent outbox when a complaint is updated."""
     targets = _resolve_contact_targets(case=case, profile=profile)
     report: Dict[str, Any] = {"in_app": {"success": True}}
     channels_used: List[str] = ["In-App"]
+    case_id = case.get("id") or ""
 
-    if targets["email"] and targets["emailEnabled"]:
-        res = send_case_update_email(case, targets["email"], title=title, message=message, actor=actor, background=True)
+    if targets["email"] and targets["emailEnabled"] and "@" in targets["email"]:
+        res = dispatch_with_outbox(
+            channel="email",
+            kind="case_update",
+            recipient=targets["email"],
+            payload={"case": case, "title": title, "message": message, "actor": actor},
+            notification_id=notification_id,
+            case_id=case_id,
+            background=True,
+        )
         report["email"] = res
-        if res.get("success"):
-            channels_used.append("Email")
+        channels_used.append("Email")
 
     if targets["phone"] and targets["smsEnabled"]:
-        res = send_case_update_sms(case, targets["phone"], summary=message, background=True)
-        report["sms"] = res
-        if res.get("success"):
+        phone_norm = normalize_kenyan_phone(targets["phone"])
+        if len(phone_norm) >= 9:
+            stage_num = int(case.get("stageIndex") or 0) + 1
+            status = case.get("status") or "Updated"
+            short_summary = (message or "").strip()
+            if len(short_summary) > 180:
+                short_summary = short_summary[:177] + "..."
+            sms_msg = f"ACC Case Update ({case_id}): Stage {stage_num}/5 ({status}). {short_summary}"
+            res = dispatch_with_outbox(
+                channel="sms",
+                kind="sms_text",
+                recipient=phone_norm,
+                payload={"message": sms_msg},
+                notification_id=notification_id,
+                case_id=case_id,
+                background=True,
+            )
+            report["sms"] = res
             channels_used.append("SMS")
 
     return {"channelsDispatched": channels_used, "deliveryReport": report}
@@ -158,26 +223,33 @@ def dispatch_test_notifications_sync(
     case_id: str,
     stage_num: int,
     status_label: str,
+    notification_id: str = "",
 ) -> Dict[str, Any]:
-    """Synchronously test Email & SMS delivery and return exact per-channel status."""
+    """Synchronously test Email & SMS delivery via outbox and return exact per-channel status."""
     targets = _resolve_contact_targets(profile=profile, settings_override=settings_obj)
     language = settings_obj.get("language", "English")
     summary_text = (
         f"[{language}] ACC Test Alert — Case {case_id} is currently at Stage {stage_num}/5 ({status_label}). "
-        f"Your multi-channel notifications are active."
+        f"Your notifications are active."
     )
 
     report: Dict[str, Any] = {"in_app": {"success": True}}
     channels_used: List[str] = ["In-App"]
 
-    if targets["emailEnabled"] and targets["email"]:
-        email_res = send_generic_email(
-            to_email=targets["email"],
-            subject=f"ACC Notification Test ({case_id})",
-            message_text=summary_text,
-            portal_label="ACC Citizen Complaints Portal",
-            cta_url=(os.getenv("FRONTEND_URL") or "http://localhost:5173").strip(),
-            cta_text="Open ACC Portal",
+    if targets["emailEnabled"] and targets["email"] and "@" in targets["email"]:
+        email_res = dispatch_with_outbox(
+            channel="email",
+            kind="generic",
+            recipient=targets["email"],
+            payload={
+                "subject": f"ACC Notification Test ({case_id})",
+                "message_text": summary_text,
+                "portal_label": "ACC Citizen Complaints Portal",
+                "cta_url": (os.getenv("FRONTEND_URL") or "http://localhost:5173").strip(),
+                "cta_text": "Open ACC Portal",
+            },
+            notification_id=notification_id,
+            case_id=case_id,
             background=False,
         )
         report["email"] = email_res
@@ -187,10 +259,22 @@ def dispatch_test_notifications_sync(
         report["email"] = {"success": False, "skipped": True, "error": "No email address configured"}
 
     if targets["smsEnabled"] and targets["phone"]:
-        sms_res = send_sms(targets["phone"], summary_text)
-        report["sms"] = sms_res
-        if sms_res.get("success"):
-            channels_used.append("SMS")
+        phone_norm = normalize_kenyan_phone(targets["phone"])
+        if len(phone_norm) >= 9:
+            sms_res = dispatch_with_outbox(
+                channel="sms",
+                kind="sms_text",
+                recipient=phone_norm,
+                payload={"message": summary_text},
+                notification_id=notification_id,
+                case_id=case_id,
+                background=False,
+            )
+            report["sms"] = sms_res
+            if sms_res.get("success"):
+                channels_used.append("SMS")
+        else:
+            report["sms"] = {"success": False, "error": "Invalid phone number"}
     elif targets["smsEnabled"]:
         report["sms"] = {"success": False, "skipped": True, "error": "No phone number configured"}
 
@@ -203,7 +287,43 @@ def dispatch_test_notifications_sync(
 
 
 def dispatch_staff_welcome_notification(staff: Dict[str, Any]) -> Dict[str, Any]:
-    """Send onboarding email + SMS when Commission Administrator creates a new staff account."""
-    email_res = send_staff_assigned_email(staff, background=True)
-    sms_res = send_staff_assigned_sms(staff, background=True) if (staff.get("phone") or "").strip() else {"success": False, "skipped": True}
-    return {"email": email_res, "sms": sms_res}
+    """Send onboarding email + SMS via outbox when Commission Administrator creates a new staff account."""
+    result: Dict[str, Any] = {}
+    email = (staff.get("email") or "").strip()
+    if email and "@" in email:
+        result["email"] = dispatch_with_outbox(
+            channel="email",
+            kind="staff_welcome",
+            recipient=email,
+            payload={"staff": staff},
+            background=True,
+        )
+    phone = (staff.get("phone") or "").strip()
+    if phone:
+        phone_norm = normalize_kenyan_phone(phone)
+        if len(phone_norm) >= 9:
+            name = staff.get("name") or "Counsel"
+            role = staff.get("role") or "State Counsel"
+            sms_msg = (
+                f"ACC Commission Portal: Hello {name}, your account ({email}) has been assigned "
+                f"the role '{role}'. Please sign in using the credentials provided by the Administrator."
+            )
+            result["sms"] = dispatch_with_outbox(
+                channel="sms",
+                kind="sms_text",
+                recipient=phone_norm,
+                payload={"message": sms_msg},
+                background=True,
+            )
+    return result
+
+
+__all__ = [
+    "dispatch_case_updated_notifications",
+    "dispatch_complaint_filed_notifications",
+    "dispatch_staff_welcome_notification",
+    "dispatch_test_notifications_sync",
+    "get_notification_channels_status",
+    "list_undelivered_notifications",
+    "retry_undelivered_notifications",
+]

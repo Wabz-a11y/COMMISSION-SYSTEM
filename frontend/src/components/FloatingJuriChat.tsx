@@ -5,7 +5,8 @@ import {
   ChatMessage,
   ChatSession,
   CitizenProfile,
-  ComplaintCase
+  ComplaintCase,
+  NavTab
 } from '../types';
 import { formatRelativeTime, getTimeBasedGreeting } from '../utils/triageEngine';
 import { askJuriAgentApi, fetchJuriVoiceSessionApi } from '../api/client';
@@ -20,6 +21,7 @@ interface FloatingJuriChatProps {
   mode: JuriAssistantMode;
   onModeChange: (mode: JuriAssistantMode) => void;
   onToggleOpen: (open: boolean) => void;
+  onNavigateTab?: (tab: NavTab) => void;
   initialPrompt?: string | null;
   onClearInitialPrompt?: () => void;
 }
@@ -31,17 +33,92 @@ const createDefaultSession = (): ChatSession => ({
   messages: []
 });
 
-const renderFormattedText = (text: string) => {
+const PORTAL_LINK_REGEX =
+  /(Submit Complaint|Official ACC Help Form|My Complaints|Verify Advocate|Advocate Verification)/gi;
+
+const resolvePortalTab = (label: string): NavTab | null => {
+  const low = label.toLowerCase();
+  if (low.includes('submit complaint') || low.includes('help form')) return 'submit';
+  if (low.includes('my complaints')) return 'cases';
+  if (low.includes('verify advocate') || low.includes('advocate verification')) return 'advocates';
+  return null;
+};
+
+const renderInlinePortalLinks = (
+  segment: string,
+  keyPrefix: string,
+  onAction?: (tab: NavTab) => void,
+  isBold = false
+) => {
+  if (!onAction) {
+    return isBold ? (
+      <strong key={keyPrefix} style={{ color: 'var(--acc-brand-heading)', fontWeight: 700 }}>
+        {segment}
+      </strong>
+    ) : (
+      segment
+    );
+  }
+  const pieces = segment.split(PORTAL_LINK_REGEX);
+  if (pieces.length === 1) {
+    return isBold ? (
+      <strong key={keyPrefix} style={{ color: 'var(--acc-brand-heading)', fontWeight: 700 }}>
+        {segment}
+      </strong>
+    ) : (
+      segment
+    );
+  }
+  return pieces.map((piece, idx) => {
+    const targetTab = resolvePortalTab(piece);
+    if (targetTab) {
+      return (
+        <button
+          key={`${keyPrefix}-link-${idx}`}
+          type="button"
+          onClick={() => onAction(targetTab)}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '4px',
+            background: 'var(--acc-accent-soft)',
+            color: 'var(--acc-accent)',
+            border: '1px solid var(--acc-accent-border)',
+            borderRadius: '6px',
+            padding: '1px 7px',
+            margin: '0 2px',
+            fontWeight: 700,
+            fontSize: '0.82em',
+            cursor: 'pointer',
+            textDecoration: 'underline',
+            textUnderlineOffset: '2px',
+            verticalAlign: 'baseline'
+          }}
+          title={`Go to ${piece}`}
+        >
+          <span>{piece}</span>
+          <i className="fa-solid fa-arrow-up-right-from-square" style={{ fontSize: '0.72em' }}></i>
+        </button>
+      );
+    }
+    if (!piece) return null;
+    return isBold ? (
+      <strong key={`${keyPrefix}-b-${idx}`} style={{ color: 'var(--acc-brand-heading)', fontWeight: 700 }}>
+        {piece}
+      </strong>
+    ) : (
+      <React.Fragment key={`${keyPrefix}-t-${idx}`}>{piece}</React.Fragment>
+    );
+  });
+};
+
+const renderFormattedText = (text: string, onPortalNavigate?: (tab: NavTab) => void) => {
   const lines = text.split('\n');
   return lines.map((line, index) => {
     const parts = line.split(/(\*\*.*?\*\*|`.*?`)/g);
     const renderedLine = parts.map((part, i) => {
       if (part.startsWith('**') && part.endsWith('**')) {
-        return (
-          <strong key={i} style={{ color: 'var(--acc-brand-heading)', fontWeight: 700 }}>
-            {part.slice(2, -2)}
-          </strong>
-        );
+        return renderInlinePortalLinks(part.slice(2, -2), `${index}-${i}`, onPortalNavigate, true);
       }
       if (part.startsWith('`') && part.endsWith('`')) {
         return (
@@ -60,7 +137,7 @@ const renderFormattedText = (text: string) => {
           </code>
         );
       }
-      return part;
+      return renderInlinePortalLinks(part, `${index}-${i}`, onPortalNavigate, false);
     });
 
     if (line.startsWith('### ')) {
@@ -467,6 +544,7 @@ export const FloatingJuriChat: React.FC<FloatingJuriChatProps> = ({
   mode,
   onModeChange,
   onToggleOpen,
+  onNavigateTab,
   initialPrompt,
   onClearInitialPrompt
 }) => {
@@ -982,7 +1060,7 @@ export const FloatingJuriChat: React.FC<FloatingJuriChatProps> = ({
                       </div>
                     )}
 
-                    {activeMessages.map((msg) => (
+                    {activeMessages.map((msg, msgIdx) => (
                       <div key={msg.id} className={`chat-msg ${msg.sender === 'user' ? 'user-msg' : 'ai-msg'}`}>
                         <div
                           className="msg-avatar"
@@ -1021,9 +1099,17 @@ export const FloatingJuriChat: React.FC<FloatingJuriChatProps> = ({
                             </div>
                           )}
 
-                          {renderFormattedText(msg.text)}
+                          {renderFormattedText(
+                            msg.text,
+                            onNavigateTab
+                              ? (tab) => {
+                                  onNavigateTab(tab);
+                                  onToggleOpen(false);
+                                }
+                              : undefined
+                          )}
 
-                          {msg.suggestions && msg.suggestions.length > 0 && (
+                          {msgIdx === activeMessages.length - 1 && msg.suggestions && msg.suggestions.length > 0 && (
                             <div className="quick-chips" style={{ marginTop: '10px' }}>
                               {msg.suggestions.map((sug, i) => (
                                 <button

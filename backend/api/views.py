@@ -36,6 +36,8 @@ from services.notification_dispatcher import (
     dispatch_staff_welcome_notification,
     dispatch_test_notifications_sync,
     get_notification_channels_status,
+    list_undelivered_notifications,
+    retry_undelivered_notifications,
 )
 
 STAGE_LABELS = [st['label'] for st in CASE_STAGES]
@@ -254,13 +256,18 @@ def complaints_collection_view(request):
                 )
                 break
 
-        # Dispatch real Email (via email-api) and SMS (via TalkSasa) notifications
-        dispatch_result = dispatch_complaint_filed_notifications(new_case, profile=profile)
+        notif_id = f'notif-{int(time.time() * 1000)}'
+        # Dispatch real Email (via email-api + SMTP fallback) and SMS (via TalkSasa) with persistent outbox
+        dispatch_result = dispatch_complaint_filed_notifications(
+            new_case,
+            profile=profile,
+            notification_id=notif_id,
+        )
         if dispatch_result.get('channelsDispatched'):
             channels = dispatch_result['channelsDispatched']
 
         notif = {
-            'id': f'notif-{int(time.time() * 1000)}',
+            'id': notif_id,
             'title': f'Complaint Filed & Digitized: {case_id}',
             'message': (
                 f'Your ACC Help Form complaint "{new_case["title"]}" against {advocate_name} '
@@ -397,17 +404,19 @@ def complaint_detail_view(request, case_id: str):
             else f'Case Progress & Audit Update ({case_id})'
         )
         notif_message = notify_reason or f'Case {case_id} updated by {actor}.'
+        upd_notif_id = f'notif-upd-{int(time.time() * 1000)}'
         dispatch_result = dispatch_case_updated_notifications(
             updated_doc,
             title=notif_title,
             message=notif_message,
             actor=actor,
             profile=profile,
+            notification_id=upd_notif_id,
         )
         dispatched_channels = dispatch_result.get('channelsDispatched') or channels
 
         notif = {
-            'id': f'notif-upd-{int(time.time() * 1000)}',
+            'id': upd_notif_id,
             'title': notif_title,
             'message': notif_message,
             'time': now,
@@ -664,6 +673,34 @@ def notifications_status_view(request):
     if request.method != 'GET':
         return JsonResponse({'error': 'Method not allowed'}, status=405)
     return JsonResponse({'channels': get_notification_channels_status()})
+
+
+@csrf_exempt
+def notifications_undelivered_view(request):
+    if request.method != 'GET':
+        return JsonResponse({'error': 'Method not allowed'}, status=405)
+    channel = (request.GET.get('channel') or '').strip().lower() or None
+    if channel not in (None, 'email', 'sms'):
+        return JsonResponse({'error': 'Invalid channel. Use email or sms.'}, status=400)
+    items = list_undelivered_notifications(channel=channel)
+    return JsonResponse({
+        'count': len(items),
+        'channel': channel or 'all',
+        'undelivered': items,
+    })
+
+
+@csrf_exempt
+def notifications_retry_undelivered_view(request):
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Method not allowed'}, status=405)
+    body = _json_body(request)
+    channel = (body.get('channel') or request.GET.get('channel') or '').strip().lower() or None
+    outbox_id = (body.get('id') or body.get('outboxId') or '').strip() or None
+    if channel not in (None, 'email', 'sms'):
+        return JsonResponse({'error': 'Invalid channel. Use email or sms.'}, status=400)
+    summary = retry_undelivered_notifications(channel=channel, outbox_id=outbox_id)
+    return JsonResponse(summary)
 
 
 @csrf_exempt

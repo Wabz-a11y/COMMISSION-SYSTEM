@@ -39,11 +39,13 @@ def get_email_service_status() -> Dict[str, Any]:
 
 
 def _post_sync(endpoint: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-    """POST to the standalone email-api synchronously. Never raises to callers."""
+    """POST exclusively over HTTPS to the standalone Vercel email-api. Never opens SMTP from Render."""
     api_url, api_secret = _get_email_api_config()
+    recipient = (payload.get("email") or payload.get("to_email") or "").strip()
+
     if not api_url:
         logger.info("[EMAIL-API] EMAIL_API_URL not configured — skipping /%s", endpoint)
-        return {"success": False, "skipped": True, "error": "EMAIL_API_URL not configured"}
+        return {"success": False, "skipped": True, "error": "EMAIL_API_URL not configured", "recipient": recipient}
 
     url = f"{api_url}/{endpoint.lstrip('/')}"
     headers: Dict[str, str] = {"Content-Type": "application/json"}
@@ -51,7 +53,6 @@ def _post_sync(endpoint: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         headers["X-Email-Secret"] = api_secret
         headers["Authorization"] = f"Bearer {api_secret}"
 
-    recipient = payload.get("email") or payload.get("to_email") or "unknown"
     try:
         with httpx.Client(timeout=_TIMEOUT) as client:
             r = client.post(url, json=payload, headers=headers)
@@ -63,15 +64,17 @@ def _post_sync(endpoint: str, payload: Dict[str, Any]) -> Dict[str, Any]:
                     return {"success": True, "provider": "email-api", "recipient": recipient}
             except Exception:
                 return {"success": True, "provider": "email-api", "recipient": recipient}
-        err = f"HTTP {r.status_code}: {r.text[:250]}"
-        logger.warning("[EMAIL-API] Failed /%s -> %s (%s)", endpoint, recipient, err)
-        return {"success": False, "error": err, "recipient": recipient}
+        api_error = f"HTTP {r.status_code}: {r.text[:250]}"
+        logger.warning("[EMAIL-API] Failed /%s -> %s (%s)", endpoint, recipient, api_error)
+        return {"success": False, "error": api_error, "recipient": recipient}
     except httpx.ConnectError as e:
+        api_error = f"Email API unreachable: {e}"
         logger.warning("[EMAIL-API] Unreachable (%s): %s", url, e)
-        return {"success": False, "error": f"Email API unreachable: {e}", "recipient": recipient}
+        return {"success": False, "error": api_error, "recipient": recipient}
     except httpx.TimeoutException as e:
+        api_error = f"Email API timed out: {e}"
         logger.warning("[EMAIL-API] Timed out (%s): %s", url, e)
-        return {"success": False, "error": f"Email API timed out: {e}", "recipient": recipient}
+        return {"success": False, "error": api_error, "recipient": recipient}
     except Exception as e:
         logger.warning("[EMAIL-API] Unexpected error on /%s: %s", endpoint, e)
         return {"success": False, "error": str(e), "recipient": recipient}

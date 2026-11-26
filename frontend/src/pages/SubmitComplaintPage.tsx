@@ -226,6 +226,8 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
   const [showScopeNotice, setShowScopeNotice] = useState<boolean>(true);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [submittedReceipt, setSubmittedReceipt] = useState<ComplaintCase | null>(null);
+  const [uploadingCategory, setUploadingCategory] = useState<DocumentExhibitCategory | null>(null);
+  const [uploadingCount, setUploadingCount] = useState<number>(0);
 
   // =========================================================================
   // STEP 1: PERSONAL DETAILS (PDF Section One: Q1–Q7)
@@ -794,11 +796,20 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
     );
   };
 
-  const triggerInlineUpload = (docCat: DocumentExhibitCategory) => {
+  const openFilePickerSync = (acceptValue: string, docCat: DocumentExhibitCategory | null) => {
     inlineFileCategoryRef.current = docCat;
-    setSelectedDocCategory(docCat);
-    setActiveFileAccept('.pdf,.doc,.docx,image/*,video/*');
-    setTimeout(() => fileInputRef.current?.click(), 0);
+    if (docCat) setSelectedDocCategory(docCat);
+    setActiveFileAccept(acceptValue);
+    const input = fileInputRef.current;
+    if (input) {
+      input.accept = acceptValue;
+      input.value = '';
+      input.click();
+    }
+  };
+
+  const triggerInlineUpload = (docCat: DocumentExhibitCategory) => {
+    openFilePickerSync('.pdf,.doc,.docx,.txt,image/*,video/*', docCat);
   };
 
   const handleFilesSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -809,45 +820,196 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
     inlineFileCategoryRef.current = null;
     if (fileInputRef.current) fileInputRef.current.value = '';
 
-    const added: EvidenceAttachment[] = await Promise.all(
-      selectedFiles.map(async (file) => {
-        try {
-          return await uploadEvidenceFileApi(file, activeCat);
-        } catch {
-          const mime = file.type || '';
-          let fileType: 'pdf' | 'image' | 'video' = 'pdf';
-          if (mime.startsWith('image/') || file.name.match(/\.(jpg|jpeg|png|webp|gif)$/i)) {
-            fileType = 'image';
-          } else if (mime.startsWith('video/') || file.name.match(/\.(mp4|webm|mov|avi)$/i)) {
-            fileType = 'video';
-          }
-          return {
-            id: `ev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            name: file.name,
-            type: fileType,
-            mimeType: mime || 'application/octet-stream',
-            sizeBytes: file.size,
-            uploadedAt: new Date().toISOString(),
-            url: URL.createObjectURL(file),
-            documentCategory: activeCat,
-            ocrVerified: true,
-            ocrExtractedSummary: `Verified Copy (${activeCat})`
-          };
-        }
-      })
-    );
+    setUploadingCategory(activeCat);
+    setUploadingCount(selectedFiles.length);
 
-    setEvidenceList((prev) => {
-      const next = [...prev, ...added];
-      // Auto-sync enclosed status indicators when inline uploads happen
-      if (activeCat === 'Correspondence Copy') setCorrespondenceStatus('Enclosed');
-      if (activeCat === 'Demand Letter / Court Order') setCourtDocsEnclosed('Enclosed');
-      if (activeCat === 'Police Abstract') setPoliceAbstractEnclosed('Enclosed');
-      // Auto-append to list of attached documents
-      const addedLines = added.map((a) => `- ${a.name} (${a.documentCategory})`).join('\n');
-      setAttachedDocumentsList((curr) => (curr.trim() ? `${curr.trim()}\n${addedLines}` : addedLines));
-      return next;
-    });
+    try {
+      const added: EvidenceAttachment[] = await Promise.all(
+        selectedFiles.map(async (file) => {
+          const localPreviewUrl = URL.createObjectURL(file);
+          const mime = file.type || '';
+          let inferredType: 'pdf' | 'image' | 'video' = 'pdf';
+          if (mime.startsWith('image/') || file.name.match(/\.(jpg|jpeg|png|webp|gif)$/i)) {
+            inferredType = 'image';
+          } else if (mime.startsWith('video/') || file.name.match(/\.(mp4|webm|mov|avi)$/i)) {
+            inferredType = 'video';
+          }
+          try {
+            const uploaded = await uploadEvidenceFileApi(file, activeCat);
+            return {
+              ...uploaded,
+              type: uploaded.type || inferredType,
+              url: uploaded.url && uploaded.url !== '#' ? uploaded.url : localPreviewUrl
+            };
+          } catch {
+            return {
+              id: `ev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              name: file.name,
+              type: inferredType,
+              mimeType: mime || 'application/octet-stream',
+              sizeBytes: file.size,
+              uploadedAt: new Date().toISOString(),
+              url: localPreviewUrl,
+              documentCategory: activeCat,
+              ocrVerified: true,
+              ocrExtractedSummary: `Verified Copy (${activeCat})`
+            };
+          }
+        })
+      );
+
+      setEvidenceList((prev) => {
+        const next = [...prev, ...added];
+        // Auto-sync enclosed status indicators when inline uploads happen
+        if (activeCat === 'Correspondence Copy') setCorrespondenceStatus('Enclosed');
+        if (activeCat === 'Demand Letter / Court Order') setCourtDocsEnclosed('Enclosed');
+        if (activeCat === 'Police Abstract') setPoliceAbstractEnclosed('Enclosed');
+        // Auto-append to list of attached documents
+        const addedLines = added.map((a) => `- ${a.name} (${a.documentCategory})`).join('\n');
+        setAttachedDocumentsList((curr) => (curr.trim() ? `${curr.trim()}\n${addedLines}` : addedLines));
+        return next;
+      });
+    } finally {
+      setUploadingCategory(null);
+      setUploadingCount(0);
+    }
+  };
+
+  const renderAnimatedEllipses = () => (
+    <span className="acc-upload-dots" aria-hidden="true">
+      <span>.</span>
+      <span>.</span>
+      <span>.</span>
+    </span>
+  );
+
+  const renderInlineUploads = (docCat: DocumentExhibitCategory) => {
+    const items = evidenceList.filter((ev) => ev.documentCategory === docCat);
+    const isThisUploading = uploadingCategory === docCat;
+    if (!isThisUploading && items.length === 0) return null;
+
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '8px' }}>
+        {isThisUploading && (
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: '8px 12px',
+              borderRadius: '8px',
+              background: 'var(--acc-accent-soft)',
+              border: '1px solid var(--acc-accent-border)',
+              color: 'var(--acc-accent)',
+              fontSize: '0.8rem',
+              fontWeight: 700
+            }}
+          >
+            <i className="fa-solid fa-cloud-arrow-up"></i>
+            <span>
+              Uploading {uploadingCount} file{uploadingCount > 1 ? 's' : ''}
+              {renderAnimatedEllipses()}
+            </span>
+          </div>
+        )}
+        {items.length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+            {items.map((ev) => (
+              <div
+                key={ev.id}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  padding: '6px 10px',
+                  borderRadius: '8px',
+                  background: 'var(--bg-surface-lowest)',
+                  border: '1px solid var(--subtle-border)',
+                  fontSize: '0.76rem',
+                  maxWidth: '100%'
+                }}
+              >
+                {ev.type === 'image' && ev.url && ev.url !== '#' ? (
+                  <img
+                    src={ev.url}
+                    alt={ev.name}
+                    onClick={() => setPreviewEvidence(ev)}
+                    style={{
+                      width: '32px',
+                      height: '32px',
+                      borderRadius: '6px',
+                      objectFit: 'cover',
+                      border: '1px solid var(--acc-accent-border)',
+                      cursor: 'pointer',
+                      flexShrink: 0
+                    }}
+                  />
+                ) : (
+                  <div
+                    onClick={() => setPreviewEvidence(ev)}
+                    style={{
+                      width: '32px',
+                      height: '32px',
+                      borderRadius: '6px',
+                      background: 'var(--acc-accent-soft)',
+                      color: 'var(--acc-accent)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                      flexShrink: 0
+                    }}
+                  >
+                    <i className={`fa-solid ${ev.type === 'video' ? 'fa-film' : 'fa-file-pdf'}`}></i>
+                  </div>
+                )}
+                <div style={{ minWidth: 0, maxWidth: '180px' }}>
+                  <div style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {ev.name}
+                  </div>
+                  <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                    {formatFileSize(ev.sizeBytes)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPreviewEvidence(ev)}
+                  style={{
+                    background: 'var(--acc-accent-soft)',
+                    border: '1px solid var(--acc-accent-border)',
+                    color: 'var(--acc-accent)',
+                    borderRadius: '6px',
+                    padding: '3px 8px',
+                    fontSize: '0.7rem',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  Preview
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEvidenceList((prev) => prev.filter((x) => x.id !== ev.id));
+                    if (previewEvidence?.id === ev.id) setPreviewEvidence(null);
+                  }}
+                  style={{
+                    background: 'transparent',
+                    border: 'none',
+                    color: 'var(--acc-red-text)',
+                    cursor: 'pointer',
+                    padding: '2px 4px'
+                  }}
+                  title="Remove file"
+                >
+                  <i className="fa-solid fa-xmark"></i>
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
   };
 
   // Comprehensive validation across all 6 steps (enforced on Submit; Next/Back remain non-blocking)
@@ -1632,13 +1794,34 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
         </div>
 
         {/* Hidden shared file input for both inline section uploads and Step 6 uploads */}
+        <style>{`
+          @keyframes accUploadDotPulse {
+            0%, 20% { opacity: 0.2; }
+            50% { opacity: 1; }
+            100% { opacity: 0.2; }
+          }
+          .acc-upload-dots {
+            display: inline-flex;
+            margin-left: 1px;
+          }
+          .acc-upload-dots span {
+            animation: accUploadDotPulse 1.2s infinite;
+            font-weight: 900;
+          }
+          .acc-upload-dots span:nth-child(2) {
+            animation-delay: 0.2s;
+          }
+          .acc-upload-dots span:nth-child(3) {
+            animation-delay: 0.4s;
+          }
+        `}</style>
         <input
           ref={fileInputRef}
           type="file"
           multiple
           accept={activeFileAccept}
           onChange={handleFilesSelected}
-          style={{ display: 'none' }}
+          style={{ position: 'fixed', width: 1, height: 1, opacity: 0, pointerEvents: 'none', top: -100, left: -100 }}
         />
 
         {/* Two-Pane Split Form Card */}
@@ -2161,14 +2344,20 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                           <button
                             type="button"
                             className="acc-back-btn"
+                            disabled={uploadingCategory === 'Written Authorization'}
                             onClick={() => triggerInlineUpload('Written Authorization')}
                             style={{ height: '41px' }}
                           >
                             <i className="fa-solid fa-paperclip" style={{ marginRight: '6px' }}></i>
-                            Attach Authorization ({countAttachments('Written Authorization')})
+                            {uploadingCategory === 'Written Authorization' ? (
+                              <>Uploading{renderAnimatedEllipses()}</>
+                            ) : (
+                              <>Attach Authorization ({countAttachments('Written Authorization')})</>
+                            )}
                           </button>
                         )}
                       </div>
+                      {authorisedOnBehalf === 'Yes' && renderInlineUploads('Written Authorization')}
 
                       {authorisedOnBehalf === 'No' && (
                         <div
@@ -2597,12 +2786,20 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       <button
                         type="button"
                         className="acc-back-btn"
+                        disabled={uploadingCategory === 'Correspondence Copy'}
                         onClick={() => triggerInlineUpload('Correspondence Copy')}
                         style={{ height: '41px' }}
                       >
                         <i className="fa-solid fa-paperclip" style={{ marginRight: '6px' }}></i>
-                        Attach ({countAttachments('Correspondence Copy')})
+                        {uploadingCategory === 'Correspondence Copy' ? (
+                          <>Uploading{renderAnimatedEllipses()}</>
+                        ) : (
+                          <>Attach ({countAttachments('Correspondence Copy')})</>
+                        )}
                       </button>
+                      <div style={{ gridColumn: '1 / -1' }}>
+                        {renderInlineUploads('Correspondence Copy')}
+                      </div>
                     </div>
                   ) : (
                     <div>
@@ -2692,13 +2889,21 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                           <button
                             type="button"
                             className="acc-back-btn"
+                            disabled={uploadingCategory === 'Supporting Exhibit'}
                             onClick={() => triggerInlineUpload('Supporting Exhibit')}
                             style={{ whiteSpace: 'nowrap' }}
+                            title="Attach Fee Note"
                           >
-                            <i className="fa-solid fa-paperclip"></i>
+                            <i className="fa-solid fa-paperclip" style={{ marginRight: '4px' }}></i>
+                            {uploadingCategory === 'Supporting Exhibit' ? (
+                              <>Uploading{renderAnimatedEllipses()}</>
+                            ) : (
+                              <>Attach ({countAttachments('Supporting Exhibit')})</>
+                            )}
                           </button>
                         )}
                       </div>
+                      {receivedFeeNote === 'Yes' && renderInlineUploads('Supporting Exhibit')}
                     </div>
                     <div>
                       <label className="form-label" htmlFor="field-written-fee">
@@ -2718,14 +2923,21 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                           <button
                             type="button"
                             className="acc-back-btn"
+                            disabled={uploadingCategory === 'Fee Agreement'}
                             onClick={() => triggerInlineUpload('Fee Agreement')}
                             style={{ whiteSpace: 'nowrap' }}
                             title="Attach Fee Agreement"
                           >
-                            <i className="fa-solid fa-paperclip"></i> ({countAttachments('Fee Agreement')})
+                            <i className="fa-solid fa-paperclip" style={{ marginRight: '4px' }}></i>
+                            {uploadingCategory === 'Fee Agreement' ? (
+                              <>Uploading{renderAnimatedEllipses()}</>
+                            ) : (
+                              <>Attach ({countAttachments('Fee Agreement')})</>
+                            )}
                           </button>
                         )}
                       </div>
+                      {hadWrittenFeeAgreement === 'Yes' && renderInlineUploads('Fee Agreement')}
                     </div>
                   </div>
 
@@ -2800,16 +3012,22 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                           <button
                             type="button"
                             className="acc-back-btn"
+                            disabled={uploadingCategory === 'Bank / M-Pesa Receipt'}
                             onClick={() => triggerInlineUpload('Bank / M-Pesa Receipt')}
                             style={{ height: '41px' }}
                           >
                             <i className="fa-solid fa-paperclip" style={{ marginRight: '5px' }}></i>
-                            ({countAttachments('Bank / M-Pesa Receipt')})
+                            {uploadingCategory === 'Bank / M-Pesa Receipt' ? (
+                              <>Uploading{renderAnimatedEllipses()}</>
+                            ) : (
+                              <>Attach ({countAttachments('Bank / M-Pesa Receipt')})</>
+                            )}
                           </button>
                         )}
                       </>
                     )}
                   </div>
+                  {paidAnyFee === 'Yes' && issuedWithReceipts === 'Yes' && renderInlineUploads('Bank / M-Pesa Receipt')}
 
                   {/* Q11(i): Advocate sued for unpaid legal fees + Date + Statutory Warning */}
                   <div
@@ -3315,13 +3533,19 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         <button
                           type="button"
                           className="acc-back-btn"
+                          disabled={uploadingCategory === 'Demand Letter / Court Order'}
                           onClick={() => triggerInlineUpload('Demand Letter / Court Order')}
                           style={{ height: '41px' }}
                         >
                           <i className="fa-solid fa-paperclip" style={{ marginRight: '6px' }}></i>
-                          Attach Court Docs ({countAttachments('Demand Letter / Court Order')})
+                          {uploadingCategory === 'Demand Letter / Court Order' ? (
+                            <>Uploading{renderAnimatedEllipses()}</>
+                          ) : (
+                            <>Attach Court Docs ({countAttachments('Demand Letter / Court Order')})</>
+                          )}
                         </button>
                       </div>
+                      {renderInlineUploads('Demand Letter / Court Order')}
                     </div>
                   )}
 
@@ -3451,14 +3675,20 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                           <button
                             type="button"
                             className="acc-back-btn"
+                            disabled={uploadingCategory === 'Police Abstract'}
                             onClick={() => triggerInlineUpload('Police Abstract')}
                             style={{ padding: '6px 10px', fontSize: '0.78rem' }}
                           >
                             <i className="fa-solid fa-paperclip" style={{ marginRight: '5px' }}></i>
-                            Attach Abstract ({countAttachments('Police Abstract')})
+                            {uploadingCategory === 'Police Abstract' ? (
+                              <>Uploading{renderAnimatedEllipses()}</>
+                            ) : (
+                              <>Attach Abstract ({countAttachments('Police Abstract')})</>
+                            )}
                           </button>
                         </div>
                       </div>
+                      {renderInlineUploads('Police Abstract')}
 
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                         <div>
@@ -3805,26 +4035,57 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         <button
                           type="button"
                           className="action-btn-primary"
+                          disabled={uploadingCategory !== null}
                           onClick={() => {
                             const selectedOpt =
                               UPLOAD_MEDIA_OPTIONS.find((o) => o.id === uploadMediaKind) || UPLOAD_MEDIA_OPTIONS[0];
-                            inlineFileCategoryRef.current = null;
-                            setActiveFileAccept(selectedOpt.accept);
-                            setTimeout(() => fileInputRef.current?.click(), 0);
+                            openFilePickerSync(selectedOpt.accept, null);
                           }}
                           style={{ height: '41px', padding: '0 16px' }}
                         >
                           <i
                             className={`fa-solid ${
-                              (UPLOAD_MEDIA_OPTIONS.find((o) => o.id === uploadMediaKind) || UPLOAD_MEDIA_OPTIONS[0]).icon
+                              uploadingCategory !== null
+                                ? 'fa-cloud-arrow-up'
+                                : (UPLOAD_MEDIA_OPTIONS.find((o) => o.id === uploadMediaKind) || UPLOAD_MEDIA_OPTIONS[0]).icon
                             }`}
                           ></i>
                           <span>
-                            {(UPLOAD_MEDIA_OPTIONS.find((o) => o.id === uploadMediaKind) || UPLOAD_MEDIA_OPTIONS[0]).buttonLabel}
+                            {uploadingCategory !== null ? (
+                              <>
+                                Uploading {uploadingCount} file{uploadingCount > 1 ? 's' : ''}
+                                {renderAnimatedEllipses()}
+                              </>
+                            ) : (
+                              (UPLOAD_MEDIA_OPTIONS.find((o) => o.id === uploadMediaKind) || UPLOAD_MEDIA_OPTIONS[0]).buttonLabel
+                            )}
                           </span>
                         </button>
                       </div>
                     </div>
+
+                    {uploadingCategory !== null && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '10px',
+                          padding: '10px 14px',
+                          borderRadius: '8px',
+                          background: 'var(--acc-accent-soft)',
+                          border: '1px solid var(--acc-accent-border)',
+                          color: 'var(--acc-accent)',
+                          fontSize: '0.82rem',
+                          fontWeight: 700
+                        }}
+                      >
+                        <i className="fa-solid fa-cloud-arrow-up"></i>
+                        <span>
+                          Uploading {uploadingCount} file{uploadingCount > 1 ? 's' : ''} ({uploadingCategory})
+                          {renderAnimatedEllipses()}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {evidenceList.length > 0 && (
@@ -3892,22 +4153,44 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                             </div>
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setConfirmDialog({
-                                title: 'Remove Attached Copy?',
-                                message: `Are you sure you want to remove "${ev.name}" from your complaint exhibits?`,
-                                confirmLabel: 'Remove File',
-                                variant: 'danger',
-                                onConfirm: () => {
-                                  setEvidenceList((prev) => prev.filter((x) => x.id !== ev.id));
-                                  if (previewEvidence?.id === ev.id) setPreviewEvidence(null);
-                                }
-                              })
-                            }
-                            style={{
-                              background: 'transparent',
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <button
+                              type="button"
+                              onClick={() => setPreviewEvidence(ev)}
+                              style={{
+                                background: 'var(--acc-accent-soft)',
+                                border: '1px solid var(--acc-accent-border)',
+                                color: 'var(--acc-accent)',
+                                borderRadius: '8px',
+                                padding: '6px 12px',
+                                fontSize: '0.76rem',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '5px'
+                              }}
+                            >
+                              <i className="fa-solid fa-eye"></i>
+                              <span>Preview</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setConfirmDialog({
+                                  title: 'Remove Attached Copy?',
+                                  message: `Are you sure you want to remove "${ev.name}" from your complaint exhibits?`,
+                                  confirmLabel: 'Remove File',
+                                  variant: 'danger',
+                                  onConfirm: () => {
+                                    setEvidenceList((prev) => prev.filter((x) => x.id !== ev.id));
+                                    if (previewEvidence?.id === ev.id) setPreviewEvidence(null);
+                                  }
+                                })
+                              }
+                              style={{
+                                background: 'transparent',
+                              border: 'none',
                               color: 'var(--acc-red-text)',
                               cursor: 'pointer',
                               fontWeight: 700,
@@ -3917,6 +4200,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                           >
                             Remove
                           </button>
+                          </div>
                         </div>
                       ))}
                     </div>

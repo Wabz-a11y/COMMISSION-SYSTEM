@@ -12,6 +12,8 @@ urlpatterns = [
     path('advocates/<str:adv_id>', views.advocate_detail_view),
     path('notifications', views.notifications_collection_view),
     path('notifications/status', views.notifications_status_view),
+    path('notifications/undelivered', views.notifications_undelivered_view),
+    path('notifications/retry-undelivered', views.notifications_retry_undelivered_view),
     path('notifications/mark-all-read', views.notifications_mark_all_read_view),
     path('notifications/clear', views.notifications_clear_view),
     path('notifications/test', views.notifications_test_view),

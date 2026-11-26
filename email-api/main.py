@@ -133,12 +133,15 @@ def _send_smtp(
 
     raw_msg = msg.as_string()
     ctx = ssl.create_default_context()
+    # Gmail SMTP rejects non-FQDN / Windows hostnames during EHLO; use a clean RFC-5321 FQDN.
+    ehlo_host = "acc.go.ke"
 
     # Attempt 1: IPv4 SMTP_SSL on port 465
     stage465 = "connect"
     err465: Optional[Exception] = None
     try:
-        with _IPv4SMTP_SSL("smtp.gmail.com", 465, timeout=15, context=ctx) as server:
+        with _IPv4SMTP_SSL("smtp.gmail.com", 465, local_hostname=ehlo_host, timeout=15, context=ctx) as server:
+            server.ehlo(ehlo_host)
             stage465 = "login"
             server.login(gmail_user, gmail_pass)
             stage465 = "sendmail"
@@ -150,11 +153,11 @@ def _send_smtp(
     # Attempt 2: IPv4 STARTTLS on port 587
     stage587 = "connect"
     try:
-        with _IPv4SMTP("smtp.gmail.com", 587, timeout=15) as server:
+        with _IPv4SMTP("smtp.gmail.com", 587, local_hostname=ehlo_host, timeout=15) as server:
             stage587 = "starttls"
-            server.ehlo()
+            server.ehlo(ehlo_host)
             server.starttls(context=ctx)
-            server.ehlo()
+            server.ehlo(ehlo_host)
             stage587 = "login"
             server.login(gmail_user, gmail_pass)
             stage587 = "sendmail"

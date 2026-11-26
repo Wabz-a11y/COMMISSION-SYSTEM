@@ -36,20 +36,133 @@ def _is_simple_greeting(q: str) -> bool:
     return len(words) <= 3 and any(clean.startswith(p + ' ') for p in ('hi', 'hello', 'hey', 'habari', 'jambo', 'mambo'))
 
 
-def _citizen_suggestions(complaints: List[Dict[str, Any]], is_sw: bool) -> List[str]:
-    if complaints:
-        cid = complaints[0].get('id', '')
-        if cid:
-            return (
-                [f'Angalia maendeleo ya kesi {cid}', f'Changanua nyaraka za kesi {cid}', 'Ni mambo gani ACC haiwezi kushughulikia?']
-                if is_sw
-                else [f'Check progress of {cid}', f'Scan & assess complaint {cid}', 'What can the ACC not handle?']
-            )
-    return (
-        ['Ninawezaje kuwasilisha malalamiko kwa ACC?', 'Ni mambo gani ACC haiwezi kushughulikia?', 'Onyesha malalamiko yangu']
-        if is_sw
-        else ['How do I file a complaint with ACC?', 'What can the ACC not handle?', 'Check my submitted complaints']
-    )
+def _normalize_topic_tokens(text: str) -> set:
+    stop = {
+        'a', 'an', 'the', 'to', 'of', 'in', 'on', 'for', 'with', 'do', 'i', 'my', 'me',
+        'can', 'is', 'are', 'how', 'what', 'about', 'acc', 'and', 'or', 'be', 'na', 'ya', 'wa', 'kwa',
+    }
+    words = re.findall(r'[a-z0-9]+', (text or '').lower())
+    return {w for w in words if len(w) > 2 and w not in stop}
+
+
+def _already_asked(candidate: str, prior_queries: List[str]) -> bool:
+    cand_low = candidate.lower().strip()
+    cand_tokens = _normalize_topic_tokens(cand_low)
+    for pq in prior_queries:
+        pq_low = (pq or '').lower().strip()
+        if not pq_low:
+            continue
+        if cand_low in pq_low or pq_low in cand_low:
+            return True
+        pq_tokens = _normalize_topic_tokens(pq_low)
+        if cand_tokens and pq_tokens:
+            overlap = len(cand_tokens & pq_tokens) / max(1, min(len(cand_tokens), len(pq_tokens)))
+            if overlap >= 0.6:
+                return True
+    return False
+
+
+def _contextual_citizen_suggestions(
+    query: str,
+    answer: str,
+    complaints: List[Dict[str, Any]],
+    history: Optional[List[Dict[str, str]]],
+    is_sw: bool,
+) -> List[str]:
+    q_low = (query or '').lower()
+    a_low = (answer or '').lower()
+    combined = f'{q_low} {a_low}'
+
+    prior_queries = [query]
+    if history:
+        for m in history[-10:]:
+            if isinstance(m, dict) and m.get('sender') == 'user' and m.get('text'):
+                prior_queries.append(str(m.get('text')))
+
+    if is_sw:
+        if any(k in combined for k in ('jaji', 'hakimu', 'polisi', 'jsc', 'ipoa', 'haiwezi', 'mahakama')):
+            pool = [
+                'Ni utovu gani wa nidhamu wa wakili ACC hushughulikia?',
+                'Je, ACC inaweza kutoa suluhu au maamuzi gani?',
+                'Ninawezaje kuthibitisha hali ya wakili kupitia LSK?',
+                'Ninawezaje kuwasilisha malalamiko kwa ACC?',
+            ]
+        elif any(k in combined for k in ('wasilisha', 'fomu', 'hatua', 'malalamiko yangu', 'kesi 0')):
+            pool = [
+                'Ni nyaraka zipi za ushahidi ninapaswa kuambatanisha?',
+                'Ninawezaje kuthibitisha hali ya wakili kupitia LSK?',
+                'Usuluhishi wa ADR wa ACC hufanyaje kazi?',
+                'Ni mambo gani ACC haiwezi kushughulikia?',
+            ]
+        elif any(k in combined for k in ('nyaraka', 'ushahidi', 'risiti', 'sahihi')):
+            pool = [
+                'Inachukua muda gani kwa ACC kushughulikia malalamiko?',
+                'Je, ACC inaweza kutoa suluhu au maamuzi gani?',
+                'Usuluhishi wa ADR wa ACC hufanyaje kazi?',
+            ]
+        else:
+            pool = [
+                'Ninawezaje kuwasilisha malalamiko kwa ACC?',
+                'Ni nyaraka zipi za ushahidi ninapaswa kuambatanisha?',
+                'Ninawezaje kuthibitisha hali ya wakili kupitia LSK?',
+                'Ni mambo gani ACC haiwezi kushughulikia?',
+                'Usuluhishi wa ADR wa ACC hufanyaje kazi?',
+            ]
+    else:
+        if complaints and any(k in combined for k in ('stage', 'progress', 'status', 'submitted complaint', 'my complaint')):
+            cid = complaints[0].get('id', '')
+            pool = [
+                f'Scan & assess complaint {cid}' if cid else 'What happens during Preliminary Assessment?',
+                'How does ACC ADR mediation work?',
+                'What remedies can the ACC provide?',
+                'What supporting documents should I attach?',
+            ]
+        elif any(k in combined for k in ('judge', 'magistrate', 'police', 'jsc', 'ipoa', 'cannot handle', 'not handle', 'sub judice', 'q11i', 'unpaid fee')):
+            pool = [
+                'What advocate misconduct can ACC handle?',
+                'What remedies can the ACC provide?',
+                'How do I verify an advocate via LSK?',
+                'How does ACC ADR mediation work?',
+            ]
+        elif any(k in combined for k in ('0 submitted', 'no submitted', 'my complaint', 'submitted complaint')):
+            pool = [
+                'What supporting documents should I attach?',
+                'How do I verify an advocate via LSK?',
+                'What remedies can the ACC provide?',
+                'How does ACC ADR mediation work?',
+            ]
+        elif any(k in combined for k in ('how do i file', 'step-by-step', 'help form', 'lodge a complaint', 'file a complaint')):
+            pool = [
+                'What supporting documents should I attach?',
+                'How do I verify an advocate via LSK?',
+                'How does ACC ADR mediation work?',
+                'What remedies can the ACC provide?',
+            ]
+        elif any(k in combined for k in ('document', 'attach', 'exhibit', 'receipt', 'evidence', 'sign')):
+            pool = [
+                'How does ACC ADR mediation work?',
+                'What remedies can the ACC provide?',
+                'What can the ACC not handle?',
+                'How do I verify an advocate via LSK?',
+            ]
+        elif any(k in combined for k in ('verify', 'lsk', 'practising', 'certificate')):
+            pool = [
+                'How do I file a complaint with ACC?',
+                'What supporting documents should I attach?',
+                'What remedies can the ACC provide?',
+            ]
+        else:
+            pool = [
+                'What supporting documents should I attach?',
+                'How do I verify an advocate via LSK?',
+                'How does ACC ADR mediation work?',
+                'What remedies can the ACC provide?',
+                'What can the ACC not handle?',
+                'How do I file a complaint with ACC?',
+            ]
+
+    fresh = [s for s in pool if not _already_asked(s, prior_queries)]
+    return fresh[:3]
 
 
 def handle_citizen_query(
@@ -65,7 +178,9 @@ def handle_citizen_query(
     q_lower = q.lower()
     is_sw = detect_kiswahili(q, user)
     tools_used: List[Dict[str, Any]] = []
-    suggestions = _citizen_suggestions(complaints, is_sw)
+
+    def _sugs(ans: str) -> List[str]:
+        return _contextual_citizen_suggestions(q, ans, complaints, history, is_sw)
 
     # 0A. Input Security Guardrail (Prompt Injection / Jailbreak / NoSQL probing)
     is_safe, refusal_msg, rule_tag = check_input_guardrails(q, is_sw=is_sw)
@@ -123,7 +238,7 @@ def handle_citizen_query(
             'toolsUsed': tools_used,
             'answer': answer,
             'language': 'Kiswahili' if is_sw else 'English',
-            'suggestions': suggestions,
+            'suggestions': _sugs(answer),
         }
 
     # 2. Specific Case Progress Check
@@ -150,7 +265,7 @@ def handle_citizen_query(
             'toolsUsed': tools_used,
             'answer': answer,
             'language': 'Kiswahili' if is_sw else 'English',
-            'suggestions': suggestions,
+            'suggestions': _sugs(answer),
         }
 
     # 3. List Citizen's Submitted Complaints
@@ -180,7 +295,7 @@ def handle_citizen_query(
             'toolsUsed': tools_used,
             'answer': answer,
             'language': 'Kiswahili' if is_sw else 'English',
-            'suggestions': suggestions,
+            'suggestions': _sugs(answer),
         }
 
     # 4. Retrieve Official ACC FAQ & Statutory Limits via RAG (acc.go.ke knowledge base)
@@ -221,16 +336,17 @@ def handle_citizen_query(
         portal='citizen',
     )
     if gemini_reply:
+        filtered_reply = filter_output_guardrails(gemini_reply, portal='citizen')
         return {
             'agent': 'juri_citizen',
             'toolsUsed': tools_used,
-            'answer': filter_output_guardrails(gemini_reply, portal='citizen'),
+            'answer': filtered_reply,
             'model': used_model,
             'active_model': get_active_model(),
             'switched_from': failed_models,
             'available_models': list_available_models(),
             'language': 'Kiswahili' if is_sw else 'English',
-            'suggestions': suggestions,
+            'suggestions': _sugs(filtered_reply),
         }
 
     # Clean offline fallback grounded in RAG

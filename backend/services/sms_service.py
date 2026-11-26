@@ -88,13 +88,14 @@ def send_sms(phone: str, message: str) -> Dict[str, Any]:
         with httpx.Client(timeout=15.0) as client:
             r = client.post(url, json=payload, headers=headers)
 
-        if r.status_code in (200, 201):
+        if r.status_code in (200, 201, 202):
             try:
                 data = r.json()
-                sms_id = data.get("id") or data.get("message_id") or (data.get("data") or {}).get("uid")
+                inner = data.get("data") if isinstance(data.get("data"), dict) else {}
+                sms_id = data.get("id") or data.get("message_id") or inner.get("uid") or inner.get("queue_uid")
                 status = str(data.get("status", "")).lower()
-                if status in ("success", "sent", "queued", ""):
-                    logger.info("[TALKSASA] SMS sent to %s (ID: %s)", recipient, sms_id)
+                if status in ("success", "sent", "queued", "accepted", ""):
+                    logger.info("[TALKSASA] SMS accepted/sent to %s (ID: %s)", recipient, sms_id)
                     return {"success": True, "provider": "talksasa", "recipient": recipient, "id": sms_id}
                 err = data.get("message") or data.get("error") or str(data)
                 logger.warning("[TALKSASA] Provider notice for %s: %s", recipient, err)
