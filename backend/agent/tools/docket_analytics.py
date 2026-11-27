@@ -10,7 +10,7 @@ Provides Commission State Counsel with:
 from collections import Counter, defaultdict
 from typing import Any, Dict, List
 
-from api.seed_data import STATUTORY_MANDATE
+from api.constants import STATUTORY_MANDATE
 from .complaint_scanner import scan_complaint_and_attachments
 from .mcp_registry import register_mcp_tool
 
