@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   CaseStageIndex,
   CaseStatusLabel,
   ComplaintCase,
   DocumentExhibitCategory,
+  EvidenceAttachment,
   UrgencyLevel
 } from '../types';
 import {
@@ -76,18 +77,37 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
   const [uploadCategory, setUploadCategory] = useState<DocumentExhibitCategory>('Demand Letter / Court Order');
   const [activeSubTab, setActiveSubTab] = useState<'action' | 'particulars' | 'exhibits' | 'timeline'>('action');
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
+  const [previewExhibit, setPreviewExhibit] = useState<EvidenceAttachment | null>(null);
+  const lastLoadedCaseIdRef = useRef<string | null>(null);
+
+  const formatFileSize = (bytes?: number): string => {
+    const b = Number(bytes || 0);
+    if (!b) return '';
+    if (b < 1024) return `${b} B`;
+    if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+    return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+  };
 
   useEffect(() => {
-    if (!complaint) return;
-    setStageIndex(complaint.stageIndex);
-    setUrgency(complaint.urgency);
-    setAssignedCounsel(complaint.assignedCounsel || COUNSEL_OPTIONS[0]);
-    setAdrEligible(complaint.adrEligible);
-    setAdrStatus(complaint.adrStatus);
-    setRecoveredAmountKes(complaint.recoveredAmountKes || 0);
-    setTimelineTitle('');
-    setTimelineNote('');
-    setActiveSubTab('action');
+    if (!complaint) {
+      lastLoadedCaseIdRef.current = null;
+      return;
+    }
+    // Only reset sub-tab & editable draft fields when opening a DIFFERENT complaint
+    // (prevents the 8-second background docket poll from kicking users off sub-tabs)
+    if (lastLoadedCaseIdRef.current !== complaint.id) {
+      lastLoadedCaseIdRef.current = complaint.id;
+      setStageIndex(complaint.stageIndex);
+      setUrgency(complaint.urgency);
+      setAssignedCounsel(complaint.assignedCounsel || COUNSEL_OPTIONS[0]);
+      setAdrEligible(complaint.adrEligible);
+      setAdrStatus(complaint.adrStatus);
+      setRecoveredAmountKes(complaint.recoveredAmountKes || 0);
+      setTimelineTitle('');
+      setTimelineNote('');
+      setActiveSubTab('action');
+      setPreviewExhibit(null);
+    }
   }, [complaint]);
 
   if (!complaint) return null;
@@ -103,13 +123,25 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
     return cleaned || null;
   };
 
-  const cleanLegacyBrief = (raw?: string): string => {
-    if (!raw) return 'Automated intake reviewed complaint particulars against the LSK Roll of Advocates.';
-    return raw
-      .replace(/•\s*\*\*([^*]+)\*\*\s*/g, '$1 ')
-      .replace(/\*\*/g, '')
-      .replace(/—\s*Confidence:\s*\d+%?/gi, '')
-      .trim();
+  const parseLegacyBriefItems = (raw?: string): { label: string; value: string }[] => {
+    if (!raw) return [];
+    const lines = raw
+      .split(/\n+|(?=\s*•\s*\*\*)/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const items: { label: string; value: string }[] = [];
+    for (const line of lines) {
+      const m = line.match(/^[•\-*]?\s*\*\*([^*:]+):?\*\*\s*(.+)$/);
+      if (m) {
+        const label = m[1].replace(/:$/, '').trim();
+        const value = m[2]
+          .replace(/—\s*Confidence:\s*\d+%?\.?/gi, '')
+          .replace(/\*\*/g, '')
+          .trim();
+        if (label && value) items.push({ label, value });
+      }
+    }
+    return items;
   };
 
   const handleRefreshCounselBrief = async () => {
@@ -215,9 +247,41 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
             )}
           </>
         ) : (
-          <div style={{ fontSize: '0.84rem', color: 'var(--text-main)', lineHeight: 1.55 }}>
-            {cleanLegacyBrief(complaint.aiSummaryBrief)}
-          </div>
+          (() => {
+            const legacyItems = parseLegacyBriefItems(complaint.aiSummaryBrief);
+            if (legacyItems.length > 0) {
+              return (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' }}>
+                  {legacyItems.map((item, idx) => (
+                    <div
+                      key={idx}
+                      style={{
+                        padding: '10px 12px',
+                        borderRadius: '8px',
+                        background: 'var(--bg-surface-lowest)',
+                        border: '1px solid var(--subtle-border)'
+                      }}
+                    >
+                      <div style={{ fontSize: '0.7rem', fontWeight: 800, textTransform: 'uppercase', color: 'var(--acc-accent)', marginBottom: '3px' }}>
+                        {item.label}
+                      </div>
+                      <div style={{ fontSize: '0.82rem', color: 'var(--text-main)', lineHeight: 1.45 }}>
+                        {item.value}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              );
+            }
+            return (
+              <div style={{ fontSize: '0.84rem', color: 'var(--text-main)', lineHeight: 1.55 }}>
+                {(complaint.aiSummaryBrief || 'Click "Re-Verify with Juri Counsel" to generate a structured case brief.')
+                  .replace(/\*\*/g, '')
+                  .replace(/—\s*Confidence:\s*\d+%?\.?/gi, '')
+                  .trim()}
+              </div>
+            );
+          })()
         )}
       </div>
     );
@@ -376,7 +440,11 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
               </span>
             </div>
             <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--acc-brand-heading)', marginTop: '6px' }}>
-              {complaint.title}
+              {complaint.advocateName
+                ? complaint.title
+                    .replace(new RegExp(`\\s*[—–\\-|•]\\s*${complaint.advocateName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'i'), '')
+                    .trim() || complaint.category
+                : complaint.title}
             </h3>
             <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '3px' }}>
               Complainant: <strong>{complaint.complainantName}</strong> ({complaint.complainantPhone}) • Respondent:{' '}
@@ -451,7 +519,7 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
               { id: 'action', label: 'Commission Action & Ruling', icon: 'fa-gavel' },
               { id: 'particulars', label: 'Case & Help Form Particulars', icon: 'fa-file-invoice' },
               { id: 'exhibits', label: `Digital Exhibits (${complaint.evidence?.length || 0})`, icon: 'fa-paperclip' },
-              { id: 'timeline', label: `Immutable Docket Log (${complaint.timeline?.length || 0})`, icon: 'fa-clock-rotate-left' }
+              { id: 'timeline', label: `Docket Logs (${complaint.timeline?.length || 0})`, icon: 'fa-clock-rotate-left' }
             ].map((t) => (
               <button
                 key={t.id}
@@ -797,45 +865,101 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  {complaint.evidence.map((ev) => (
-                    <div
-                      key={ev.id}
-                      className="glass-card"
-                      style={{
-                        padding: '12px 16px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '12px',
-                        flexWrap: 'wrap'
-                      }}
-                    >
-                      <div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <i className="fa-solid fa-file-shield" style={{ color: 'var(--acc-accent)' }}></i>
-                          <strong style={{ fontSize: '0.86rem' }}>{ev.name}</strong>
-                          <span className="pill-tag bronze">{ev.documentCategory}</span>
-                        </div>
-                        {cleanExhibitNote(ev.ocrExtractedSummary) && (
-                          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-                            {cleanExhibitNote(ev.ocrExtractedSummary)}
+                  {complaint.evidence.map((ev) => {
+                    const isImage =
+                      ev.type === 'image' ||
+                      (ev.mimeType || '').startsWith('image/') ||
+                      /\.(png|jpe?g|webp|gif)$/i.test(ev.name || '');
+                    const isVideo =
+                      ev.type === 'video' ||
+                      (ev.mimeType || '').startsWith('video/') ||
+                      /\.(mp4|webm|mov|avi)$/i.test(ev.name || '');
+                    const canPreview = Boolean(ev.url && ev.url !== '#');
+                    const sizeLabel = formatFileSize(ev.sizeBytes);
+                    return (
+                      <div
+                        key={ev.id}
+                        className="glass-card"
+                        style={{
+                          padding: '12px 16px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '12px',
+                          flexWrap: 'wrap'
+                        }}
+                      >
+                        <div
+                          onClick={() => canPreview && setPreviewExhibit(ev)}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '12px',
+                            minWidth: 0,
+                            flex: '1 1 240px',
+                            cursor: canPreview ? 'pointer' : 'default'
+                          }}
+                          title={canPreview ? 'Click to preview exhibit' : undefined}
+                        >
+                          {isImage && canPreview ? (
+                            <img
+                              src={ev.url}
+                              alt={ev.name}
+                              style={{
+                                width: '48px',
+                                height: '48px',
+                                borderRadius: '8px',
+                                objectFit: 'cover',
+                                border: '1px solid var(--acc-accent-border)',
+                                flexShrink: 0
+                              }}
+                            />
+                          ) : (
+                            <div
+                              style={{
+                                width: '48px',
+                                height: '48px',
+                                borderRadius: '8px',
+                                background: 'var(--acc-accent-soft)',
+                                border: '1px solid var(--acc-accent-border)',
+                                color: 'var(--acc-accent)',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                fontSize: '1.15rem',
+                                flexShrink: 0
+                              }}
+                            >
+                              <i className={`fa-solid ${isVideo ? 'fa-film' : 'fa-file-pdf'}`}></i>
+                            </div>
+                          )}
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                              <strong style={{ fontSize: '0.86rem', color: 'var(--text-main)' }}>{ev.name}</strong>
+                              <span className="pill-tag bronze">{ev.documentCategory}</span>
+                            </div>
+                            {sizeLabel && (
+                              <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: '3px' }}>
+                                {sizeLabel}
+                              </div>
+                            )}
                           </div>
+                        </div>
+
+                        {canPreview && (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewExhibit(ev)}
+                            className="action-btn-secondary"
+                            style={{ padding: '7px 13px', fontSize: '0.76rem' }}
+                          >
+                            <i className="fa-solid fa-eye" style={{ color: 'var(--acc-accent)' }}></i>
+                            <span>Preview</span>
+                          </button>
                         )}
                       </div>
-                      {ev.url && ev.url !== '#' && (
-                        <a
-                          href={ev.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="action-btn-secondary"
-                          style={{ textDecoration: 'none', padding: '6px 12px', fontSize: '0.76rem' }}
-                        >
-                          <i className="fa-solid fa-arrow-up-right-from-square"></i>
-                          <span>Open Exhibit</span>
-                        </a>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -871,6 +995,112 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
           )}
         </div>
       </div>
+      {previewExhibit && (
+        <div
+          className="modal-overlay"
+          style={{ zIndex: 2700 }}
+          onClick={() => setPreviewExhibit(null)}
+        >
+          <div
+            className="modal-card"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: '860px', width: '94%', maxHeight: '90vh' }}
+          >
+            <div
+              style={{
+                padding: '14px 18px',
+                borderBottom: '1px solid var(--subtle-border)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px'
+              }}
+            >
+              <div style={{ minWidth: 0 }}>
+                <div
+                  style={{
+                    fontWeight: 800,
+                    fontSize: '0.94rem',
+                    color: 'var(--acc-brand-heading)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap'
+                  }}
+                >
+                  {previewExhibit.name}
+                </div>
+                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                  {previewExhibit.documentCategory}
+                  {formatFileSize(previewExhibit.sizeBytes) ? ` • ${formatFileSize(previewExhibit.sizeBytes)}` : ''}
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                {previewExhibit.url && previewExhibit.url !== '#' && (
+                  <a
+                    href={previewExhibit.url}
+                    download={previewExhibit.name}
+                    className="action-btn-secondary"
+                    style={{ textDecoration: 'none', padding: '6px 12px', fontSize: '0.76rem' }}
+                  >
+                    <i className="fa-solid fa-download"></i>
+                    <span>Download</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  className="action-btn-secondary"
+                  onClick={() => setPreviewExhibit(null)}
+                  style={{ width: '34px', height: '34px', padding: 0, justifyContent: 'center' }}
+                  aria-label="Close preview"
+                >
+                  <i className="fa-solid fa-xmark"></i>
+                </button>
+              </div>
+            </div>
+
+            <div
+              style={{
+                flex: 1,
+                minHeight: '340px',
+                padding: '16px',
+                overflow: 'auto',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                background: 'var(--subtle-surface)'
+              }}
+            >
+              {previewExhibit.type === 'image' ||
+              (previewExhibit.mimeType || '').startsWith('image/') ||
+              /\.(png|jpe?g|webp|gif)$/i.test(previewExhibit.name || '') ? (
+                <img
+                  src={previewExhibit.url}
+                  alt={previewExhibit.name}
+                  style={{ maxWidth: '100%', maxHeight: '72vh', borderRadius: '10px', objectFit: 'contain' }}
+                />
+              ) : previewExhibit.type === 'video' ||
+                (previewExhibit.mimeType || '').startsWith('video/') ||
+                /\.(mp4|webm|mov|avi)$/i.test(previewExhibit.name || '') ? (
+                <video
+                  src={previewExhibit.url}
+                  controls
+                  style={{ maxWidth: '100%', maxHeight: '72vh', borderRadius: '10px', background: '#000' }}
+                />
+              ) : previewExhibit.url && previewExhibit.url !== '#' ? (
+                <iframe
+                  src={previewExhibit.url}
+                  title={previewExhibit.name}
+                  style={{ width: '100%', height: '70vh', border: 'none', borderRadius: '10px', background: '#ffffff' }}
+                />
+              ) : (
+                <div style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '24px' }}>
+                  Preview unavailable for this file.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
       <ConfirmDialog dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />
     </div>
   );

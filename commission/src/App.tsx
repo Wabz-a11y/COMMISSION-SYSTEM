@@ -63,6 +63,7 @@ export const App: React.FC = () => {
 
   const [isJuriOpen, setIsJuriOpen] = useState(false);
   const [juriMode, setJuriMode] = useState<JuriMode>('chat');
+  const [pendingJuriPrompt, setPendingJuriPrompt] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const [isHeaderHidden, setIsHeaderHidden] = useState(false);
@@ -193,11 +194,13 @@ export const App: React.FC = () => {
     showToast(`Signed in as ${newStaff.name} (${newStaff.role})`);
   };
 
-  const handleMarkNotificationRead = async (notifId: string) => {
+  const handleToggleNotificationRead = async (notifId: string) => {
     if (!token) return;
-    setNotifications((prev) => prev.map((n) => (n.id === notifId ? { ...n, read: true } : n)));
+    const target = notifications.find((n) => n.id === notifId);
+    const nextRead = target ? !target.read : true;
+    setNotifications((prev) => prev.map((n) => (n.id === notifId ? { ...n, read: nextRead } : n)));
     try {
-      await markCommissionNotificationReadApi(token, notifId, true);
+      await markCommissionNotificationReadApi(token, notifId, nextRead);
     } catch {}
   };
 
@@ -244,8 +247,10 @@ export const App: React.FC = () => {
     syncCommissionData();
   };
 
-  const activeQueueCount = complaints.filter((c) => c.stageIndex < 4).length;
-  const adrCount = complaints.filter((c) => c.adrEligible && c.stageIndex < 4).length;
+  const activeQueueCount = complaints.length;
+  const adrCount = complaints.filter(
+    (c) => c.adrEligible || c.adrStatus === 'In ADR Mediation' || c.adrStatus === 'ADR Settlement Reached'
+  ).length;
 
   if (!token || !staff) {
     return (
@@ -299,8 +304,10 @@ export const App: React.FC = () => {
               activeQueueCount={activeQueueCount}
               adrCount={adrCount}
               staff={staff}
+              complaints={complaints}
               notifications={notifications}
-              onMarkNotificationRead={handleMarkNotificationRead}
+              onOpenCase={(c) => setSelectedCase(c)}
+              onToggleNotificationRead={handleToggleNotificationRead}
               onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
               onDeleteNotification={handleDeleteNotification}
               onClearNotifications={handleClearNotifications}
@@ -382,7 +389,8 @@ export const App: React.FC = () => {
         staff={staff}
         onClose={() => setSelectedCase(null)}
         onCaseUpdated={handleCaseUpdated}
-        onAskJuriForCase={() => {
+        onAskJuriForCase={(prompt) => {
+          setPendingJuriPrompt(prompt);
           setJuriMode('chat');
           setIsJuriOpen(true);
         }}
@@ -394,6 +402,8 @@ export const App: React.FC = () => {
           staffId={staff.id}
           isOpen={isJuriOpen}
           mode={juriMode}
+          pendingPrompt={pendingJuriPrompt}
+          onConsumePendingPrompt={() => setPendingJuriPrompt(null)}
           onModeChange={setJuriMode}
           onToggleOpen={setIsJuriOpen}
         />

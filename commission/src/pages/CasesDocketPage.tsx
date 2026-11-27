@@ -192,14 +192,12 @@ export const CasesDocketPage: React.FC<CasesDocketPageProps> = ({ complaints, on
 
                 <div className="acc-submission-highlight">
                   <span style={{ color: 'var(--text-main)', fontWeight: 500 }}>
-                    {c.title} • <strong>Complainant:</strong> {c.complainantName}
-                    {c.advocateName && !c.title.toLowerCase().includes(c.advocateName.toLowerCase()) ? (
-                      <>
-                        {' '}vs. <strong>{c.advocateName}</strong> ({c.advocateLskNumber})
-                      </>
-                    ) : (
-                      <> ({c.advocateLskNumber})</>
-                    )}
+                    {c.advocateName
+                      ? c.title
+                          .replace(new RegExp(`\\s*[—–\\-|•]\\s*${c.advocateName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'i'), '')
+                          .trim() || c.category
+                      : c.title}{' '}
+                    • <strong>Complainant:</strong> {c.complainantName} vs. <strong>{c.advocateName}</strong> ({c.advocateLskNumber})
                   </span>
                   <span style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--acc-accent)', whiteSpace: 'nowrap' }}>
                     Open Counsel Modal <i className="fa-solid fa-arrow-up-right-from-square" style={{ fontSize: '0.68rem', marginLeft: '4px' }}></i>

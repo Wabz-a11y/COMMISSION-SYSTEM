@@ -304,8 +304,12 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
                 <div className="acc-submission-highlight">
                   <span style={{ color: 'var(--text-main)', fontWeight: 500 }}>
-                    {c.title}
-                    {c.advocateName && !c.title.toLowerCase().includes(c.advocateName.toLowerCase()) && (
+                    {c.advocateName
+                      ? c.title
+                          .replace(new RegExp(`\\s*[—–\\-|•]\\s*${c.advocateName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'i'), '')
+                          .trim() || c.category
+                      : c.title}
+                    {c.advocateName && (
                       <span style={{ color: 'var(--text-muted)' }}> • Respondent: {c.advocateName}</span>
                     )}
                   </span>

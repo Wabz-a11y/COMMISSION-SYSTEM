@@ -1276,7 +1276,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
     }, 90);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const allIssues: FieldValidationIssue[] = [];
     for (let s = 1; s <= FORM_STEPS.length; s++) {
@@ -1296,6 +1296,20 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
 
     setValidationIssues([]);
     setFieldErrors({});
+    setConfirmDialog({
+      title: 'Confirm Complaint Submission',
+      message:
+        'Please confirm that all details and supporting documents you have provided are correct. After submission, no further edits will be allowed once the Advocates Complaints Commission begins acting on your complaint.',
+      confirmLabel: 'Confirm & Submit',
+      cancelLabel: 'Review Details',
+      variant: 'primary',
+      onConfirm: () => {
+        void executeSubmit();
+      }
+    });
+  };
+
+  const executeSubmit = async () => {
     setIsSubmitting(true);
     submittedRef.current = true;
     onDraftSubmitted(draftId);

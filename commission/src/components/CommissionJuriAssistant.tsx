@@ -9,6 +9,8 @@ interface CommissionJuriAssistantProps {
   staffId: string;
   isOpen: boolean;
   mode: JuriMode;
+  pendingPrompt?: string | null;
+  onConsumePendingPrompt?: () => void;
   onModeChange: (mode: JuriMode) => void;
   onToggleOpen: (open: boolean) => void;
 }
@@ -363,6 +365,8 @@ export const CommissionJuriAssistant: React.FC<CommissionJuriAssistantProps> = (
   staffId,
   isOpen,
   mode,
+  pendingPrompt,
+  onConsumePendingPrompt,
   onModeChange,
   onToggleOpen
 }) => {
@@ -529,6 +533,15 @@ export const CommissionJuriAssistant: React.FC<CommissionJuriAssistantProps> = (
     setActiveSessionId(s.id);
     onModeChange('chat');
   };
+
+  // Auto-submit contextual case prompts (e.g. "Draft Show Cause notice for ACC-2026-xxxx")
+  useEffect(() => {
+    if (isOpen && pendingPrompt && !isProcessing) {
+      const promptToRun = pendingPrompt;
+      onConsumePendingPrompt?.();
+      handlePromptSubmit(promptToRun);
+    }
+  }, [isOpen, pendingPrompt, isProcessing]);
 
   const providerProps: any = signedUrl ? { signedUrl } : { agentId: agentId || '' };
 

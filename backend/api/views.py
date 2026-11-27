@@ -5,6 +5,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from django.http import HttpResponse, JsonResponse
+from django.views.decorators.clickjacking import xframe_options_exempt
 from django.views.decorators.csrf import csrf_exempt
 
 from .agent_service import (
@@ -399,6 +400,26 @@ def refresh_complaint_brief_view(request, case_id: str):
     return JsonResponse({'complaint': updated_doc})
 
 
+def _has_commission_acted(case_doc: dict) -> bool:
+    if case_doc.get('commissionActed'):
+        return True
+    if int(case_doc.get('stageIndex') or 0) > 0:
+        return True
+    for ev in (case_doc.get('timeline') or []):
+        title = str(ev.get('title') or '').lower()
+        actor = str(ev.get('actor') or '').lower()
+        if (
+            title.startswith('commission')
+            or title.startswith('acc commission')
+            or title.startswith('official commission')
+            or title.startswith('advanced to stage')
+            or title.startswith('adr consent')
+            or any(role in actor for role in ('counsel', 'commissioner', 'administrator', 'registry', 'mediator'))
+        ):
+            return True
+    return False
+
+
 @csrf_exempt
 def complaint_detail_view(request, case_id: str):
     db = get_db()
@@ -414,6 +435,14 @@ def complaint_detail_view(request, case_id: str):
         now = _now_iso()
         comm_user = extract_bearer_user(request)
         portal = body.get('portal') or ('commission' if comm_user else 'citizen')
+
+        # Citizens may only edit during Phase 1 (stageIndex == 0) AND before the Commission has acted
+        if portal == 'citizen' and _has_commission_acted(existing):
+            return JsonResponse(
+                {'error': 'Editing is locked: this complaint is already in progress or has been acted upon by the Commission.'},
+                status=403,
+            )
+
         actor = (
             body.get('actor')
             or (comm_user.get('name') if comm_user else None)
@@ -421,6 +450,8 @@ def complaint_detail_view(request, case_id: str):
         )
 
         updates = {'updatedAt': now}
+        if portal == 'commission':
+            updates['commissionActed'] = True
         editable_fields = [
             'title', 'advocateName', 'advocateLskNumber', 'lawFirmName',
             'category', 'legalMatterType', 'claimedAmountKes', 'recoveredAmountKes',
@@ -763,6 +794,7 @@ def extract_signature_view(request):
         )
 
 
+@xframe_options_exempt
 def serve_media_view(request, media_id: str):
     db = get_db()
     doc = db.media_files.find_one({'id': media_id})

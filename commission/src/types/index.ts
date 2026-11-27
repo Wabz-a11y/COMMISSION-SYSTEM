@@ -289,6 +289,7 @@ export interface ComplaintCase {
   aiSummaryBrief: string;
   juriCitizenAssessment?: JuriCitizenAssessment;
   juriCounselBrief?: JuriCounselBrief;
+  commissionActed?: boolean;
   evidence: EvidenceAttachment[];
   timeline: CaseTimelineEvent[];
   helpFormDetails?: AccHelpFormDetails;

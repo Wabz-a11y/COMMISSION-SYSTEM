@@ -130,7 +130,12 @@ export const AdrDeskPage: React.FC<AdrDeskPageProps> = ({
 
                 <div className="acc-submission-highlight" style={{ alignItems: 'center' }}>
                   <span>
-                    <strong>{c.complainantName}</strong> vs. <strong>{c.advocateName}</strong> — {c.title}
+                    <strong>{c.complainantName}</strong> vs. <strong>{c.advocateName}</strong> —{' '}
+                    {c.advocateName
+                      ? c.title
+                          .replace(new RegExp(`\\s*[—–\\-|•]\\s*${c.advocateName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'i'), '')
+                          .trim() || c.category
+                      : c.title}
                   </span>
                   <div style={{ display: 'flex', gap: '8px' }} onClick={(e) => e.stopPropagation()}>
                     {c.stageIndex < 4 && (

@@ -69,6 +69,35 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [refreshingBrief, setRefreshingBrief] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const lastLoadedCaseIdRef = useRef<string | null>(null);
+
+  const hydrateEditFields = (c: ComplaintCase) => {
+    setTitle(c.title);
+    setAdvocateName(c.advocateName);
+    setAdvocateLskNumber(c.advocateLskNumber);
+    setLawFirmName(c.lawFirmName);
+    if (MISCONDUCT_CATEGORIES.includes(c.category)) {
+      setCategory(c.category);
+      setCategoryOtherText(
+        c.category === 'Other' ? c.helpFormDetails?.misconductOtherText || '' : ''
+      );
+    } else {
+      setCategory('Other');
+      setCategoryOtherText(c.category);
+    }
+    if (LEGAL_MATTER_TYPES.includes(c.legalMatterType)) {
+      setLegalMatterType(c.legalMatterType);
+      setLegalMatterOtherText(
+        c.legalMatterType === 'Other' ? c.helpFormDetails?.legalMatterOtherText || '' : ''
+      );
+    } else {
+      setLegalMatterType('Other');
+      setLegalMatterOtherText(c.legalMatterType);
+    }
+    setClaimedAmountKes(String(c.claimedAmountKes));
+    setNarrative(c.narrative);
+    setEvidence(c.evidence);
+  };
 
   const cleanExhibitSummary = (summary?: string): string | null => {
     if (!summary) return null;
@@ -105,36 +134,43 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
     }
   };
 
+  const hasCommissionActed = (c: ComplaintCase): boolean => {
+    if (c.commissionActed || c.stageIndex > 0) return true;
+    return (c.timeline || []).some((ev) => {
+      const t = (ev.title || '').toLowerCase();
+      const a = (ev.actor || '').toLowerCase();
+      return (
+        t.startsWith('commission') ||
+        t.startsWith('acc commission') ||
+        t.startsWith('official commission') ||
+        t.startsWith('advanced to stage') ||
+        t.startsWith('adr consent') ||
+        a.includes('counsel') ||
+        a.includes('commissioner') ||
+        a.includes('administrator') ||
+        a.includes('registry') ||
+        a.includes('mediator')
+      );
+    });
+  };
+
   useEffect(() => {
-    if (complaint) {
-      setIsEditing(initialEditMode && complaint.stageIndex === 0);
-      setTitle(complaint.title);
-      setAdvocateName(complaint.advocateName);
-      setAdvocateLskNumber(complaint.advocateLskNumber);
-      setLawFirmName(complaint.lawFirmName);
-      if (MISCONDUCT_CATEGORIES.includes(complaint.category)) {
-        setCategory(complaint.category);
-        setCategoryOtherText(
-          complaint.category === 'Other' ? complaint.helpFormDetails?.misconductOtherText || '' : ''
-        );
-      } else {
-        setCategory('Other');
-        setCategoryOtherText(complaint.category);
-      }
-      if (LEGAL_MATTER_TYPES.includes(complaint.legalMatterType)) {
-        setLegalMatterType(complaint.legalMatterType);
-        setLegalMatterOtherText(
-          complaint.legalMatterType === 'Other' ? complaint.helpFormDetails?.legalMatterOtherText || '' : ''
-        );
-      } else {
-        setLegalMatterType('Other');
-        setLegalMatterOtherText(complaint.legalMatterType);
-      }
-      setClaimedAmountKes(String(complaint.claimedAmountKes));
-      setNarrative(complaint.narrative);
-      setEvidence(complaint.evidence);
+    if (!complaint) {
+      lastLoadedCaseIdRef.current = null;
+      return;
     }
-  }, [complaint, initialEditMode]);
+    // If Commission acts while modal is open, immediately exit edit mode
+    if (hasCommissionActed(complaint) && isEditing) {
+      setIsEditing(false);
+    }
+    // Only reset edit mode & form fields when opening a DIFFERENT complaint
+    // (prevents the 8-second poll and file-picker window-focus sync from kicking users out of Edit mode)
+    if (lastLoadedCaseIdRef.current !== complaint.id) {
+      lastLoadedCaseIdRef.current = complaint.id;
+      setIsEditing(initialEditMode && !hasCommissionActed(complaint));
+      hydrateEditFields(complaint);
+    }
+  }, [complaint, initialEditMode, isEditing]);
 
   if (!complaint) return null;
 
@@ -259,7 +295,7 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
     });
   };
 
-  const canCitizenEdit = complaint.stageIndex === 0;
+  const canCitizenEdit = !hasCommissionActed(complaint);
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -356,16 +392,48 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
                 <button
                   type="button"
                   className={isEditing ? 'action-btn-secondary' : 'action-btn-primary'}
-                  onClick={() => setIsEditing(!isEditing)}
+                  onClick={() => {
+                    if (!isEditing) {
+                      hydrateEditFields(complaint);
+                      setIsEditing(true);
+                    } else {
+                      setIsEditing(false);
+                    }
+                  }}
                 >
                   <i className={`fa-solid ${isEditing ? 'fa-eye' : 'fa-pen-to-square'}`}></i>
                   <span>{isEditing ? 'Switch to View Mode' : 'Edit Case / Attach Evidence'}</span>
                 </button>
               ) : (
-                <span className="pill-tag mahogany" title="Case editing is locked once Commission review begins">
-                  <i className="fa-solid fa-lock"></i>
-                  {complaint.stageIndex === 4 ? 'Case Closed' : 'Under Commission Review'}
-                </span>
+                <>
+                  <button
+                    type="button"
+                    disabled
+                    aria-disabled="true"
+                    title="Editing is locked because the Commission has begun acting on this complaint"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '8px 14px',
+                      borderRadius: '10px',
+                      background: 'var(--subtle-surface)',
+                      border: '1px solid var(--subtle-border)',
+                      color: 'var(--text-dim)',
+                      fontSize: '0.8rem',
+                      fontWeight: 700,
+                      opacity: 0.55,
+                      cursor: 'not-allowed',
+                      pointerEvents: 'none'
+                    }}
+                  >
+                    <i className="fa-solid fa-lock"></i>
+                    <span>Edit Case</span>
+                  </button>
+                  <span className="pill-tag mahogany" title="Case editing is locked once Commission review begins">
+                    {complaint.stageIndex === 4 ? 'Case Closed' : 'Under Commission Review'}
+                  </span>
+                </>
               )}
             </div>
           </div>
