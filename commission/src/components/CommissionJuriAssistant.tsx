@@ -737,7 +737,7 @@ export const CommissionJuriAssistant: React.FC<CommissionJuriAssistantProps> = (
                       </div>
                     )}
 
-                    {activeMessages.map((msg) => (
+                    {activeMessages.map((msg, msgIdx) => (
                       <div key={msg.id} className={`chat-msg ${msg.sender === 'user' ? 'user-msg' : 'ai-msg'}`}>
                         <div
                           className="msg-avatar"
@@ -750,15 +750,17 @@ export const CommissionJuriAssistant: React.FC<CommissionJuriAssistantProps> = (
                         </div>
                         <div className="msg-bubble">
                           {renderFormattedText(msg.text)}
-                          {msg.suggestions && msg.suggestions.length > 0 && (
-                            <div className="quick-chips" style={{ marginTop: '8px' }}>
-                              {msg.suggestions.map((s, i) => (
-                                <button key={i} type="button" className="chip-btn" onClick={() => handlePromptSubmit(s)}>
-                                  {s}
-                                </button>
-                              ))}
-                            </div>
-                          )}
+                          {msgIdx === activeMessages.length - 1 &&
+                            msg.suggestions &&
+                            msg.suggestions.length > 0 && (
+                              <div className="quick-chips" style={{ marginTop: '8px' }}>
+                                {msg.suggestions.map((s, i) => (
+                                  <button key={i} type="button" className="chip-btn" onClick={() => handlePromptSubmit(s)}>
+                                    {s}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
                         </div>
                       </div>
                     ))}

@@ -47,19 +47,96 @@ def _is_simple_greeting(q: str) -> bool:
     return len(words) <= 3 and any(clean.startswith(p + ' ') for p in ('hi', 'hello', 'hey', 'habari', 'jambo', 'mambo'))
 
 
-def _counsel_suggestions(complaints: List[Dict[str, Any]], is_sw: bool) -> List[str]:
-    if complaints:
-        cid = complaints[0].get('id', '')
-        return (
-            ['Panga kesi kwa kipaumbele (Priority Rank)', 'Ripoti ya mawakili wanaorudia makosa', f'Andaa notisi ya siku 21 kwa {cid}']
-            if is_sw
-            else ['Rank docket by priority & frequency', 'Show repeat-offender advocate report', f'Draft 21-day Show Cause notice for {cid}']
-        )
-    return (
-        ['Je, unafanya nini kama Juri Counsel?', 'Angalia muhtasari wa malalamiko mapya', 'Hakiki wakili kupitia LSK']
-        if is_sw
-        else ['What do you do as Juri Counsel?', 'Show recent intake summaries', 'Verify an advocate through LSK']
-    )
+def _normalize_counsel_tokens(text: str) -> set:
+    stop = {
+        'a', 'an', 'the', 'to', 'of', 'in', 'on', 'for', 'with', 'show', 'me', 'my',
+        'by', 'and', 'or', 'is', 'are', 'what', 'do', 'you', 'as', 'kwa', 'ya', 'wa', 'na',
+    }
+    words = re.findall(r'[a-z0-9]+', (text or '').lower())
+    return {w for w in words if len(w) > 2 and w not in stop}
+
+
+def _already_asked_counsel(candidate: str, prior_queries: List[str]) -> bool:
+    cand_low = candidate.lower().strip()
+    cand_tokens = _normalize_counsel_tokens(cand_low)
+    for pq in prior_queries:
+        pq_low = (pq or '').lower().strip()
+        if not pq_low:
+            continue
+        if cand_low in pq_low or pq_low in cand_low:
+            return True
+        pq_tokens = _normalize_counsel_tokens(pq_low)
+        if cand_tokens and pq_tokens:
+            overlap = len(cand_tokens & pq_tokens) / max(1, min(len(cand_tokens), len(pq_tokens)))
+            if overlap >= 0.55:
+                return True
+    return False
+
+
+def _contextual_counsel_suggestions(
+    query: str,
+    answer: str,
+    complaints: List[Dict[str, Any]],
+    history: Optional[List[Dict[str, str]]],
+    is_sw: bool,
+) -> List[str]:
+    combined = f"{(query or '').lower()} {(answer or '').lower()}"
+    prior_queries = [query]
+    if history:
+        for m in history[-12:]:
+            if isinstance(m, dict) and m.get('sender') == 'user' and m.get('text'):
+                prior_queries.append(str(m.get('text')))
+
+    cid = complaints[0].get('id', '') if complaints else ''
+    adv_name = complaints[0].get('advocateName', '').replace('Adv. ', '').strip() if complaints else ''
+
+    if is_sw:
+        pool = [
+            'Panga kesi kwa kipaumbele (Priority Rank)',
+            'Ripoti ya mawakili wanaorudia makosa',
+            f'Andaa notisi ya siku 21 kwa {cid}' if cid else 'Andaa notisi ya siku 21',
+            'Angalia muhtasari wa malalamiko mapya',
+            f'Hakiki {adv_name} kupitia LSK' if adv_name else 'Hakiki wakili kupitia LSK',
+        ]
+    else:
+        if any(k in combined for k in ('repeat-offender', 'repeat alert', 'single report', 'complainant pattern')):
+            pool = [
+                f'Draft 21-day Show Cause notice for {cid}' if cid else 'Draft a 21-day Show Cause notice',
+                f'Verify {adv_name} via LSK' if adv_name else 'Verify an advocate via LSK',
+                'Rank docket by priority & frequency',
+                'Review recent intake summaries',
+            ]
+        elif any(k in combined for k in ('priority', 'ranked', 'frequency')):
+            pool = [
+                'Show repeat-offender advocate report',
+                f'Draft 21-day Show Cause notice for {cid}' if cid else 'Draft a 21-day Show Cause notice',
+                'Review recent intake summaries',
+                f'Verify {adv_name} via LSK' if adv_name else 'Verify an advocate via LSK',
+            ]
+        elif any(k in combined for k in ('show cause', '21-day', 'notice')):
+            pool = [
+                f'Verify {adv_name} via LSK' if adv_name else 'Verify an advocate via LSK',
+                'Review recent intake summaries',
+                'Rank docket by priority & frequency',
+                'Show repeat-offender advocate report',
+            ]
+        elif any(k in combined for k in ('lsk', 'practising', 'roll lookup')):
+            pool = [
+                f'Draft 21-day Show Cause notice for {cid}' if cid else 'Draft a 21-day Show Cause notice',
+                'Rank docket by priority & frequency',
+                'Show repeat-offender advocate report',
+                'Review recent intake summaries',
+            ]
+        else:
+            pool = [
+                'Rank docket by priority & frequency',
+                'Show repeat-offender advocate report',
+                f'Draft 21-day Show Cause notice for {cid}' if cid else 'Review recent intake summaries',
+                f'Verify {adv_name} via LSK' if adv_name else 'Verify an advocate via LSK',
+            ]
+
+    fresh = [s for s in pool if not _already_asked_counsel(s, prior_queries)]
+    return fresh[:3]
 
 
 def handle_counsel_query(
@@ -75,7 +152,9 @@ def handle_counsel_query(
     q_lower = q.lower()
     is_sw = detect_kiswahili(q, user)
     tools_used: List[Dict[str, Any]] = []
-    suggestions = _counsel_suggestions(complaints, is_sw)
+
+    def _sugs(ans: str) -> List[str]:
+        return _contextual_counsel_suggestions(q, ans, complaints, history, is_sw)
 
     # 0A. Input Security Guardrail (Prompt Injection / Jailbreak / Secret Exfiltration)
     is_safe, refusal_msg, rule_tag = check_input_guardrails(q, is_sw=is_sw)
@@ -143,31 +222,33 @@ def handle_counsel_query(
             'toolsUsed': [],
             'answer': answer,
             'language': 'Kiswahili' if is_sw else 'English',
-            'suggestions': suggestions,
+            'suggestions': _sugs(answer),
         }
 
     # 2. Draft 21-Day Show Cause / ADR Notice
     if any(k in q_lower for k in ('show cause', 'notice', 'summons', 'draft letter', 'notisi', 'andaa notisi')):
         target = matched_case or (complaints[0] if complaints else None)
         if not target:
+            empty_notice_ans = 'There are currently **0 complaints** in the Commission docket to draft a Show Cause notice for.'
             return {
                 'agent': 'juri_counsel',
                 'toolsUsed': [],
-                'answer': 'There are currently **0 complaints** in the Commission docket to draft a Show Cause notice for.',
+                'answer': empty_notice_ans,
                 'language': 'Kiswahili' if is_sw else 'English',
-                'suggestions': suggestions,
+                'suggestions': _sugs(empty_notice_ans),
             }
         tools_used.append({
             'toolName': 'draft_show_cause_notice',
             'args': {'case_id': target['id'], 'statute': STATUTORY_MANDATE},
             'resultSummary': f"Drafted 21-day notice for {target['advocateName']}",
         })
+        notice_ans = draft_show_cause_notice(target, is_sw=is_sw)
         return {
             'agent': 'juri_counsel',
             'toolsUsed': tools_used,
-            'answer': draft_show_cause_notice(target, is_sw=is_sw),
+            'answer': notice_ans,
             'language': 'Kiswahili' if is_sw else 'English',
-            'suggestions': suggestions,
+            'suggestions': _sugs(notice_ans),
         }
 
     # 3. Priority Ranking & Frequency Report
@@ -205,7 +286,7 @@ def handle_counsel_query(
             'toolsUsed': tools_used,
             'answer': answer,
             'language': 'Kiswahili' if is_sw else 'English',
-            'suggestions': suggestions,
+            'suggestions': _sugs(answer),
         }
 
     # 4. Repeat-Offender & Multi-Complainant Intelligence Report
@@ -232,7 +313,7 @@ def handle_counsel_query(
             'toolsUsed': tools_used,
             'answer': answer,
             'language': 'Kiswahili' if is_sw else 'English',
-            'suggestions': suggestions,
+            'suggestions': _sugs(answer),
         }
 
     # 5. Recent Intake Summaries / Re-Scan Request
@@ -284,7 +365,7 @@ def handle_counsel_query(
             'toolsUsed': tools_used,
             'answer': answer,
             'language': 'Kiswahili' if is_sw else 'English',
-            'suggestions': suggestions,
+            'suggestions': _sugs(answer),
         }
 
     # 6. LSK Lookup via MCP tool
@@ -307,12 +388,13 @@ def handle_counsel_query(
                             f"Status: **{a['practicingStatus']} ({a['practicingYear']})** | Firm: *{a['lawFirm']}* | "
                             f"ACC Active Complaints: **{a['accActiveComplaints']}**"
                         )
+                    lsk_answer = '\n'.join(lines)
                     return {
                         'agent': 'juri_counsel',
                         'toolsUsed': tools_used,
-                        'answer': '\n'.join(lines),
+                        'answer': lsk_answer,
                         'language': 'Kiswahili' if is_sw else 'English',
-                        'suggestions': suggestions,
+                        'suggestions': _sugs(lsk_answer),
                     }
             except Exception:
                 pass
@@ -365,6 +447,7 @@ def handle_counsel_query(
         portal='commission',
     )
     if gemini_reply:
+        filtered_counsel = filter_output_guardrails(gemini_reply, portal='commission')
         return {
             'agent': 'juri_counsel',
             'toolsUsed': tools_used or [{
@@ -372,26 +455,27 @@ def handle_counsel_query(
                 'args': {'cases_analyzed': len(complaints), 'a2a_briefs': len(a2a_msgs), 'model': used_model},
                 'resultSummary': f'Grounded State Counsel intelligence via {used_model}',
             }],
-            'answer': filter_output_guardrails(gemini_reply, portal='commission'),
+            'answer': filtered_counsel,
             'model': used_model,
             'active_model': get_active_model(),
             'switched_from': failed_models,
             'available_models': list_available_models(),
             'language': 'Kiswahili' if is_sw else 'English',
-            'suggestions': suggestions,
+            'suggestions': _sugs(filtered_counsel),
         }
 
     # Clean offline fallback for Commission Counsel
+    fallback_ans = (
+        f"I am **Juri Counsel**, ready to assist with the Commission docket (**{len(complaints)} complaint(s)**). "
+        "Ask me to **rank the docket by priority**, **show repeat-offender & frequency reports**, "
+        "**review recent intake summaries**, **verify an advocate through LSK**, or **draft a 21-day Show Cause notice**."
+    )
     return {
         'agent': 'juri_counsel',
         'toolsUsed': tools_used,
-        'answer': (
-            f"I am **Juri Counsel**, ready to assist with the Commission docket (**{len(complaints)} complaint(s)**). "
-            "Ask me to **rank the docket by priority**, **show repeat-offender & frequency reports**, "
-            "**review recent intake summaries**, **verify an advocate through LSK**, or **draft a 21-day Show Cause notice**."
-        ),
+        'answer': fallback_ans,
         'language': 'Kiswahili' if is_sw else 'English',
-        'suggestions': suggestions,
+        'suggestions': _sugs(fallback_ans),
     }
 
 
