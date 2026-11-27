@@ -11,6 +11,8 @@ import httpx
 
 from agent import (
     a2a_bus,
+    assess_submitted_complaint,
+    curate_counsel_brief,
     format_kes,
     get_active_model,
     handle_citizen_query,
@@ -21,7 +23,7 @@ from agent import (
     scan_complaint_and_attachments,
     set_active_model,
 )
-from .seed_data import STATUTORY_MANDATE
+from .constants import STATUTORY_MANDATE
 
 
 def run_juri_triage(
@@ -110,22 +112,19 @@ def run_juri_triage(
         else f"{advocate_name or 'Respondent Advocate'} ({advocate_lsk_number or 'Pending LSK Verification'})."
     )
 
-    brief_lines = [
-        f'• **Misconduct Classification:** {suggested_category} ({legal_matter_type}).',
-        f'• **Financial Claim at Stake:** {format_kes(amount)} ({urgency} Priority).',
-        f'• **Advocate Registry Check:** {adv_line}',
-        f'• **ADR Routing Decision:** '
-        f"{'Recommended for Fast-Track Early ADR (est. 21–35 days)' if adr_eligible else 'Route to Formal Preliminary Assessment / Investigation'} "
-        f'({evidence_count} exhibit(s) attached).',
+    brief_parts = [
+        f"Alleged {suggested_category} in a {legal_matter_type} matter against {adv_line}",
+        f"Claimed amount: {format_kes(amount)} ({urgency} priority) with {evidence_count} attached document(s).",
+        adr_reason,
     ]
     if sued_for_fees == 'Yes':
-        brief_lines.append(
-            f"• **⚠️ JURISDICTIONAL ALERT (Q11i):** Advocate commenced court proceedings for unpaid fees "
+        brief_parts.append(
+            f"Jurisdictional Alert: Advocate commenced court proceedings for unpaid fees "
             f"({hf.get('suedCommencementDate') or 'date not stated'}). Generally ACC cannot handle complaints once recovery proceedings have commenced."
         )
     if before_court == 'Yes':
-        brief_lines.append(
-            f"• **⚠️ SUB JUDICE ALERT:** Matter is already before a Court or the Advocates Disciplinary Tribunal "
+        brief_parts.append(
+            f"Sub Judice Alert: Matter is already before a Court or the Advocates Disciplinary Tribunal "
             f"({hf.get('alreadyBeforeCourtDetails') or 'see file'})."
         )
 
@@ -135,7 +134,7 @@ def run_juri_triage(
         'confidenceScore': 96,
         'adrEligible': adr_eligible,
         'adrReason': adr_reason,
-        'executiveBrief': '\n'.join(brief_lines),
+        'executiveBrief': ' '.join(brief_parts),
         'repeatOffenderFlag': repeat_flag,
         'priorComplaintsAgainstAdvocate': prior_complaints,
         'estimatedResolutionDays': 30 if adr_eligible else 90,
@@ -220,6 +219,8 @@ def get_elevenlabs_voice_session() -> Dict[str, Any]:
 
 __all__ = [
     'a2a_bus',
+    'assess_submitted_complaint',
+    'curate_counsel_brief',
     'format_kes',
     'get_active_model',
     'get_elevenlabs_voice_session',

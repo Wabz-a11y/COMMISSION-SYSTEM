@@ -8,11 +8,13 @@ Role:
   Intelligence Briefs with Juri Counsel (`juri_counsel`) over the A2A communication bus.
 """
 
+from datetime import datetime, timezone
 import json
 import re
 from typing import Any, Callable, Dict, List, Optional
 
-from api.seed_data import CASE_STAGES, STATUTORY_MANDATE
+from api.constants import CASE_STAGES, STATUTORY_MANDATE
+from .a2a_bus import a2a_bus
 from .guardrails import check_input_guardrails, filter_output_guardrails
 from .llm_client import call_gemini, detect_kiswahili, get_active_model, get_runtime_context_block, list_available_models
 from .rag import acc_rag
@@ -370,5 +372,240 @@ def handle_citizen_query(
         'toolsUsed': tools_used,
         'answer': answer,
         'language': 'Kiswahili' if is_sw else 'English',
-        'suggestions': suggestions,
+        'suggestions': _sugs(answer),
     }
+
+
+def _extract_json_object(raw_text: Optional[str]) -> Optional[Dict[str, Any]]:
+    if not raw_text:
+        return None
+    cleaned = raw_text.strip()
+    cleaned = re.sub(r'^```(?:json)?\s*', '', cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r'\s*```$', '', cleaned)
+    start = cleaned.find('{')
+    end = cleaned.rfind('}')
+    if start == -1 or end == -1 or end <= start:
+        return None
+    try:
+        parsed = json.loads(cleaned[start:end + 1])
+        return parsed if isinstance(parsed, dict) else None
+    except Exception:
+        return None
+
+
+def assess_submitted_complaint(
+    case_doc: Dict[str, Any],
+    media_loader: Optional[Callable[[str], Optional[Dict[str, Any]]]] = None,
+    publish_to_counsel: bool = True,
+) -> Dict[str, Any]:
+    """
+    Juri Citizen automatic intake processor:
+    1. Scans the complaint narrative, Help Form particulars, and attached evidence files.
+    2. Determines whether the complaint falls within ACC's statutory mandate (Section 53(1) Cap 16).
+    3. Ranks priority (Critical / High / Medium / Standard) with clear reasoning.
+    4. Curates clear next steps for the complainant (or referral guidance if outside ACC remit).
+    5. Publishes the structured assessment to Juri Counsel via the A2A bus.
+    """
+    scan = scan_complaint_and_attachments(case_doc, media_loader=media_loader, publish_to_counsel=False)
+    hf = case_doc.get('helpFormDetails') or {}
+    case_id = str(case_doc.get('id') or 'UNASSIGNED')
+    advocate_name = str(case_doc.get('advocateName') or 'Respondent Advocate').strip()
+    category = str(case_doc.get('category') or 'Professional Misconduct').strip()
+    matter_type = str(case_doc.get('legalMatterType') or 'Legal Matter').strip()
+    claimed_kes = float(case_doc.get('claimedAmountKes') or 0)
+    narrative = str(case_doc.get('narrative') or '').strip()
+    work_desc = str(hf.get('workInstructedDescription') or '').strip()
+    work_status = str(hf.get('workStatusSoFar') or '').strip()
+    remedies = list(hf.get('remediesSought') or [])
+    if hf.get('otherRemedySpecification'):
+        remedies.append(str(hf['otherRemedySpecification']))
+
+    evidence_reviewed = [
+        f"{att.get('name', 'Document')} ({att.get('category', 'Supporting Exhibit')})"
+        for att in (scan.get('attachments') or [])
+    ]
+
+    # Deterministic baseline (used directly if LLM is unavailable or merged with LLM output)
+    acc_valid = bool(scan.get('accAdmissible', True))
+    priority_tier = str(scan.get('priorityTier') or 'Standard')
+    priority_score = int(scan.get('priorityScore') or 45)
+    admissibility_status = str(scan.get('admissibilityStatus') or 'Within ACC Statutory Mandate (Section 53(1) Cap 16)')
+    flags = list(scan.get('admissibilityFlags') or [])
+    referral_body = scan.get('recommendedReferral')
+
+    if acc_valid:
+        default_verdict = 'Valid for ACC Review — Within Section 53(1) Advocates Act (Cap 16) Mandate'
+        default_priority_reason = (
+            f"Ranked {priority_tier} ({priority_score}/100) based on alleged {category.lower()}"
+            f"{f' involving {format_kes(claimed_kes)}' if claimed_kes > 0 else ''} "
+            f"and {len(evidence_reviewed)} supporting document(s) attached."
+        )
+        default_summary = (
+            f"The complainant alleges {category.lower()} against {advocate_name} in a {matter_type.lower()} matter"
+            f"{f' involving {format_kes(claimed_kes)}' if claimed_kes > 0 else ''}. "
+            f"{(narrative[:220] + ('...' if len(narrative) > 220 else '')) if narrative else 'Details were provided in the Help Form.'}"
+        )
+        default_next_steps = [
+            f"Keep your reference number ({case_id}) safe and monitor updates on your ACC Portal.",
+            'ACC State Counsel will verify your complaint and issue a 21-day notice to the respondent advocate or route eligible fee/funds disputes to Early ADR mediation.',
+            'Keep copies of all receipts, correspondence, and agreements ready in case State Counsel requests clarification.'
+        ]
+        if flags:
+            default_next_steps.insert(0, f"Address intake note: {flags[0]}")
+    else:
+        default_verdict = admissibility_status
+        default_priority_reason = (
+            f"Flagged for jurisdictional review ({priority_tier} — {priority_score}/100): "
+            f"{flags[0] if flags else 'Complaint appears outside ACC statutory jurisdiction.'}"
+        )
+        default_summary = (
+            f"Your submission regarding {advocate_name} ({category}) has been reviewed against the Advocates Act (Cap 16). "
+            f"{flags[0] if flags else 'It appears to fall outside the matters the ACC is legally permitted to handle.'}"
+        )
+        default_next_steps = []
+        if referral_body:
+            default_next_steps.append(
+                f"Submit this matter to the appropriate body: {referral_body}."
+            )
+        if str(hf.get('suedForUnpaidFees') or '') == 'Yes':
+            default_next_steps.append(
+                'Because the advocate has already filed court proceedings for unpaid legal fees, raise your defence or fee taxation directly before that court.'
+            )
+        if str(hf.get('alreadyBeforeCourtOrTribunal') or '') == 'Yes':
+            default_next_steps.append(
+                'Because this dispute is already pending before a Court or the Advocates Disciplinary Tribunal, pursue the matter within those active proceedings.'
+            )
+        if not default_next_steps:
+            default_next_steps.append(
+                'Review the ACC statutory scope and consult an independent advocate or the National Legal Aid Service (NLAS) for the right forum.'
+            )
+        default_next_steps.append(
+            'ACC State Counsel will still verify this screening result and confirm the Commission’s decision to you in writing.'
+        )
+
+    default_findings = [
+        f"Category & Matter: {category} ({matter_type})",
+        f"Claimed Amount: {format_kes(claimed_kes)}" if claimed_kes > 0 else 'No specific monetary claim stated',
+        f"Attachments Reviewed: {len(evidence_reviewed)} file(s)",
+    ]
+    if flags:
+        default_findings.append(f"Jurisdictional Note: {flags[0]}")
+
+    # Attempt real Juri Citizen LLM synthesis for richer, case-specific assessment
+    llm_payload = {
+        'caseId': case_id,
+        'advocateName': advocate_name,
+        'lawFirmName': case_doc.get('lawFirmName', ''),
+        'respondentType': hf.get('respondentType', 'Advocate'),
+        'category': category,
+        'legalMatterType': matter_type,
+        'claimedAmountKes': claimed_kes,
+        'narrative': narrative[:1800],
+        'workInstructed': work_desc[:800],
+        'workStatus': work_status[:600],
+        'remediesSought': remedies[:6],
+        'suedForUnpaidFees': hf.get('suedForUnpaidFees', 'No'),
+        'alreadyBeforeCourtOrTribunal': hf.get('alreadyBeforeCourtOrTribunal', 'No'),
+        'attachments': scan.get('attachments', [])[:6],
+        'deterministicScan': {
+            'accAdmissible': acc_valid,
+            'admissibilityStatus': admissibility_status,
+            'admissibilityFlags': flags,
+            'priorityTier': priority_tier,
+            'priorityScore': priority_score,
+            'recommendedReferral': referral_body,
+        },
+    }
+
+    system_prompt = (
+        'You are Juri Citizen, the official intake and screening assistant for the Advocates Complaints Commission (ACC) of Kenya.\n'
+        f'Statutory mandate: {STATUTORY_MANDATE}.\n'
+        'Analyze the submitted complaint and its attached evidence excerpts, then return ONLY a valid JSON object (no markdown, no commentary) with these exact keys:\n'
+        '{\n'
+        '  "accJurisdictionValid": boolean,\n'
+        '  "jurisdictionVerdict": "concise 1-sentence verdict",\n'
+        '  "priorityTier": "Critical" | "High" | "Medium" | "Standard",\n'
+        '  "priorityReason": "1-2 plain sentences explaining why this priority was assigned",\n'
+        '  "summary": "2-3 clear plain-English sentences summarizing what the complaint and attached evidence are about",\n'
+        '  "keyFindings": ["2 to 4 crisp factual findings"],\n'
+        '  "nextStepsForComplainant": ["2 to 3 clear, practical next steps for the citizen; if invalid, clearly state why ACC cannot handle it and where to go"],\n'
+        '  "referralBody": null or "name of appropriate institution if outside ACC remit"\n'
+        '}\n'
+        'Rules:\n'
+        '- ACC handles professional misconduct by Advocates, Law Firms, and their employees only (Judges/Magistrates -> JSC; Police -> IPOA; civil/land disputes -> Courts).\n'
+        '- If suedForUnpaidFees is "Yes" or alreadyBeforeCourtOrTribunal is "Yes", accJurisdictionValid MUST be false.\n'
+        '- Never use the word "OCR". Never give legal advice — provide factual screening and clear procedural next steps only.\n'
+        '- Write in clear, natural, easily understandable English.'
+    )
+
+    parsed_llm = None
+    try:
+        reply, _, _ = call_gemini(
+            system_prompt=system_prompt,
+            query=f'Assess this submitted complaint:\n{json.dumps(llm_payload)}',
+            temperature=0.2,
+            max_tokens=650,
+            portal='citizen',
+        )
+        parsed_llm = _extract_json_object(reply)
+    except Exception:
+        parsed_llm = None
+
+    if parsed_llm:
+        llm_valid = parsed_llm.get('accJurisdictionValid')
+        if isinstance(llm_valid, bool):
+            # Never override a hard statutory blocker (Q11i / sub judice / outside remit)
+            acc_valid = acc_valid and llm_valid
+        llm_tier = str(parsed_llm.get('priorityTier') or '').strip()
+        if llm_tier in ('Critical', 'High', 'Medium', 'Standard'):
+            priority_tier = llm_tier
+        verdict = str(parsed_llm.get('jurisdictionVerdict') or default_verdict).strip()
+        priority_reason = str(parsed_llm.get('priorityReason') or default_priority_reason).strip()
+        summary = str(parsed_llm.get('summary') or default_summary).strip()
+        key_findings = [str(x).strip() for x in (parsed_llm.get('keyFindings') or []) if str(x).strip()][:5] or default_findings
+        next_steps = [str(x).strip() for x in (parsed_llm.get('nextStepsForComplainant') or []) if str(x).strip()][:4] or default_next_steps
+        referral_body = parsed_llm.get('referralBody') or referral_body
+    else:
+        verdict = default_verdict
+        priority_reason = default_priority_reason
+        summary = default_summary
+        key_findings = default_findings
+        next_steps = default_next_steps
+
+    assessment = {
+        'accJurisdictionValid': acc_valid,
+        'jurisdictionVerdict': verdict,
+        'priorityTier': priority_tier,
+        'priorityScore': priority_score,
+        'priorityReason': priority_reason,
+        'summary': summary,
+        'evidenceReviewed': evidence_reviewed,
+        'keyFindings': key_findings,
+        'nextStepsForComplainant': next_steps,
+        'referralBody': referral_body,
+        'admissibilityFlags': flags,
+        'extractedEntities': scan.get('extractedEntities') or {},
+        'assessedAt': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
+        'assessedBy': 'Juri Citizen',
+    }
+
+    if publish_to_counsel:
+        msg_type = (
+            'INVALID_COMPLAINT_ALERT'
+            if not acc_valid
+            else ('ESCALATION_ALERT' if priority_tier == 'Critical' else 'INTAKE_ASSESSMENT')
+        )
+        a2a_bus.publish(
+            sender='juri_citizen',
+            recipient='juri_counsel',
+            message_type=msg_type,
+            case_id=case_id,
+            summary=(
+                f"Juri Citizen assessed {case_id} ({advocate_name}): "
+                f"{'ACC Eligible' if acc_valid else 'Outside ACC Mandate / Blocked'} • "
+                f"Priority: {priority_tier} ({priority_score}/100) • {len(evidence_reviewed)} attachment(s) reviewed."
+            ),
+            payload=assessment,
+        )
+
+    return assessment

@@ -8,6 +8,7 @@ import {
 } from '../types';
 import {
   CommissionStaff,
+  commissionRefreshBriefApi,
   commissionUpdateCaseApi,
   commissionUploadExhibitApi,
   formatDateTime,
@@ -20,12 +21,12 @@ export const COMMISSION_STAGES: {
   label: CaseStatusLabel;
   shortLabel: string;
 }[] = [
-  { index: 0, label: 'Intake & OCR Triage', shortLabel: 'Intake' },
-  { index: 1, label: 'Preliminary Assessment', shortLabel: 'Assessment' },
-  { index: 2, label: 'ADR Routing & Advocate Response', shortLabel: 'ADR / Response' },
-  { index: 3, label: 'Investigation & Tribunal Hearing', shortLabel: 'Investigation' },
-  { index: 4, label: 'Resolved / Funds Recovered', shortLabel: 'Resolved' }
-];
+    { index: 0, label: 'Intake & Initial Review', shortLabel: 'Intake' },
+    { index: 1, label: 'Preliminary Assessment', shortLabel: 'Assessment' },
+    { index: 2, label: 'ADR Routing & Advocate Response', shortLabel: 'ADR / Response' },
+    { index: 3, label: 'Investigation & Tribunal Hearing', shortLabel: 'Investigation' },
+    { index: 4, label: 'Resolved / Funds Recovered', shortLabel: 'Resolved' }
+  ];
 
 const COUNSEL_OPTIONS = [
   'State Counsel Desk A (Nairobi)',
@@ -70,6 +71,7 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
   const [timelineTitle, setTimelineTitle] = useState('');
   const [timelineNote, setTimelineNote] = useState('');
   const [saving, setSaving] = useState(false);
+  const [refreshingBrief, setRefreshingBrief] = useState(false);
   const [uploadingFile, setUploadingFile] = useState(false);
   const [uploadCategory, setUploadCategory] = useState<DocumentExhibitCategory>('Demand Letter / Court Order');
   const [activeSubTab, setActiveSubTab] = useState<'action' | 'particulars' | 'exhibits' | 'timeline'>('action');
@@ -89,6 +91,137 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
   }, [complaint]);
 
   if (!complaint) return null;
+
+  const cleanExhibitNote = (note?: string): string | null => {
+    if (!note) return null;
+    const cleaned = note
+      .replace(/Juri\s+OCR\s+Verified\s+Copy/gi, 'Attached Copy')
+      .replace(/Juri\s+OCR\s+Indexed/gi, 'Attached Copy')
+      .replace(/\bOCR\b/gi, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    return cleaned || null;
+  };
+
+  const cleanLegacyBrief = (raw?: string): string => {
+    if (!raw) return 'Automated intake reviewed complaint particulars against the LSK Roll of Advocates.';
+    return raw
+      .replace(/•\s*\*\*([^*]+)\*\*\s*/g, '$1 ')
+      .replace(/\*\*/g, '')
+      .replace(/—\s*Confidence:\s*\d+%?/gi, '')
+      .trim();
+  };
+
+  const handleRefreshCounselBrief = async () => {
+    setRefreshingBrief(true);
+    try {
+      const res = await commissionRefreshBriefApi(token, complaint.id);
+      if (res?.complaint) {
+        onCaseUpdated(res.complaint, `Juri Counsel re-verified ${complaint.id} and updated the brief.`);
+      }
+    } catch (err: any) {
+      alert(err?.message || 'Could not refresh Juri Counsel brief.');
+    } finally {
+      setRefreshingBrief(false);
+    }
+  };
+
+  const renderJuriCounselBriefCard = () => {
+    const cb = complaint.juriCounselBrief;
+    const ca = complaint.juriCitizenAssessment;
+    return (
+      <div
+        style={{
+          padding: '14px 16px',
+          borderRadius: '12px',
+          background: 'var(--subtle-surface)',
+          border: '1px solid var(--acc-accent-border)',
+          borderLeft: '4px solid #94510d',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '10px'
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: 'var(--acc-accent)', textTransform: 'uppercase' }}>
+            <i className="fa-solid fa-scale-balanced" style={{ marginRight: '6px' }}></i>
+            Juri Counsel Curated Brief &amp; Action Plan
+          </div>
+          <button
+            type="button"
+            onClick={handleRefreshCounselBrief}
+            disabled={refreshingBrief}
+            className="action-btn-secondary"
+            style={{ padding: '4px 10px', fontSize: '0.72rem' }}
+          >
+            <i className={`fa-solid ${refreshingBrief ? 'fa-spinner fa-spin' : 'fa-rotate'}`}></i>
+            <span>{refreshingBrief ? 'Verifying...' : 'Re-Verify with Juri Counsel'}</span>
+          </button>
+        </div>
+
+        {cb ? (
+          <>
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              <span className="pill-tag bronze" style={{ fontSize: '0.7rem' }}>
+                Track: {cb.recommendedTrack}
+              </span>
+              {ca && (
+                <span
+                  className={`pill-tag ${ca.accJurisdictionValid ? 'green' : 'danger'}`}
+                  style={{ fontSize: '0.7rem' }}
+                >
+                  {ca.accJurisdictionValid ? 'ACC Jurisdiction Confirmed' : 'Jurisdictional Flag'}
+                </span>
+              )}
+            </div>
+
+            <div style={{ fontSize: '0.84rem', color: 'var(--text-main)', lineHeight: 1.55 }}>
+              {cb.executiveSummary}
+            </div>
+
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+              <strong style={{ color: 'var(--acc-brand-heading)' }}>Independent Verification: </strong>
+              {cb.verificationVerdict}
+            </div>
+
+            {cb.recommendedActions?.length > 0 && (
+              <div>
+                <div style={{ fontSize: '0.74rem', fontWeight: 800, color: 'var(--acc-brand-heading)', marginBottom: '4px' }}>
+                  Recommended Commission Actions
+                </div>
+                <ol style={{ margin: '0 0 0 18px', padding: 0, fontSize: '0.8rem', lineHeight: 1.5, color: 'var(--text-main)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  {cb.recommendedActions.map((act, i) => (
+                    <li key={i}>{act}</li>
+                  ))}
+                </ol>
+              </div>
+            )}
+
+            {cb.riskFlags?.length > 0 && (
+              <div
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: '8px',
+                  background: 'var(--acc-red-soft)',
+                  border: '1px solid var(--acc-red-border)',
+                  color: 'var(--acc-red-text)',
+                  fontSize: '0.78rem',
+                  lineHeight: 1.45
+                }}
+              >
+                <strong>Flags to Verify: </strong>
+                {cb.riskFlags.join(' • ')}
+              </div>
+            )}
+          </>
+        ) : (
+          <div style={{ fontSize: '0.84rem', color: 'var(--text-main)', lineHeight: 1.55 }}>
+            {cleanLegacyBrief(complaint.aiSummaryBrief)}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const selectedStageMeta =
     COMMISSION_STAGES.find((s) => s.index === stageIndex) || COMMISSION_STAGES[0];
@@ -354,7 +487,7 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
                   <i className="fa-solid fa-circle-check" style={{ fontSize: '1.3rem' }}></i>
                   <div>
                     <div style={{ fontWeight: 800, fontSize: '0.92rem' }}>
-                      Case Resolved & Archived (Read-Only)
+                      Case Resolved &amp; Archived
                     </div>
                     <div style={{ fontSize: '0.8rem', marginTop: '2px', color: 'var(--text-main)' }}>
                       Final restitution recorded: <strong>{formatKes(complaint.recoveredAmountKes)}</strong> of{' '}
@@ -362,161 +495,129 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
                     </div>
                   </div>
                 </div>
-                <div
-                  style={{
-                    padding: '14px 16px',
-                    borderRadius: '12px',
-                    background: 'var(--subtle-surface)',
-                    border: '1px solid var(--acc-accent-border)',
-                    borderLeft: '4px solid #94510d'
-                  }}
-                >
-                  <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--acc-accent)', textTransform: 'uppercase', marginBottom: '4px' }}>
-                    Juri NLP Triage & Section 53(1) Executive Brief
-                  </div>
-                  <div style={{ fontSize: '0.84rem', color: 'var(--text-main)', lineHeight: 1.55 }}>
-                    {complaint.aiSummaryBrief || 'Complaint determination completed and archived.'}
-                  </div>
-                </div>
+                {renderJuriCounselBriefCard()}
               </div>
             ) : (
-            <form onSubmit={handleSaveCommissionAction} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              {/* AI Triage Brief Banner */}
-              <div
-                style={{
-                  padding: '14px 16px',
-                  borderRadius: '12px',
-                  background: 'var(--subtle-surface)',
-                  border: '1px solid var(--acc-accent-border)',
-                  borderLeft: '4px solid #94510d'
-                }}
-              >
-                <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--acc-accent)', textTransform: 'uppercase', marginBottom: '4px' }}>
-                  <i className="fa-solid fa-scale-balanced" style={{ marginRight: '6px' }}></i>
-                  Juri NLP Triage & Section 53(1) Executive Brief
-                </div>
-                <div style={{ fontSize: '0.84rem', color: 'var(--text-main)', lineHeight: 1.55 }}>
-                  {complaint.aiSummaryBrief || 'Automated intake verified complaint particulars against the LSK Roll of Advocates.'}
-                </div>
-              </div>
+              <form onSubmit={handleSaveCommissionAction} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                {renderJuriCounselBriefCard()}
 
-              <div className="form-grid-2">
-                <div>
-                  <label className="form-label">Official Pipeline Stage *</label>
-                  <select
-                    className="form-select"
-                    value={stageIndex}
-                    onChange={(e) => setStageIndex(Number(e.target.value) as CaseStageIndex)}
-                  >
-                    {COMMISSION_STAGES.map((st) => (
-                      <option key={st.index} value={st.index}>
-                        Stage {st.index + 1}: {st.label}
-                      </option>
-                    ))}
-                  </select>
+                <div className="form-grid-2">
+                  <div>
+                    <label className="form-label">Official Pipeline Stage *</label>
+                    <select
+                      className="form-select"
+                      value={stageIndex}
+                      onChange={(e) => setStageIndex(Number(e.target.value) as CaseStageIndex)}
+                    >
+                      {COMMISSION_STAGES.map((st) => (
+                        <option key={st.index} value={st.index}>
+                          Stage {st.index + 1}: {st.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="form-label">Urgency Classification *</label>
+                    <select
+                      className="form-select"
+                      value={urgency}
+                      onChange={(e) => setUrgency(e.target.value as UrgencyLevel)}
+                    >
+                      <option value="Critical">Critical (Fiduciary / Repeat Pattern)</option>
+                      <option value="High">High Priority</option>
+                      <option value="Medium">Medium Priority</option>
+                      <option value="Standard">Standard Docket</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="form-label">Assigned State Counsel / Desk *</label>
+                    <select
+                      className="form-select"
+                      value={assignedCounsel}
+                      onChange={(e) => setAssignedCounsel(e.target.value)}
+                    >
+                      {COUNSEL_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="form-label">ADR / Investigation Track *</label>
+                    <select
+                      className="form-select"
+                      value={adrStatus}
+                      onChange={(e) => {
+                        const val = e.target.value as ComplaintCase['adrStatus'];
+                        setAdrStatus(val);
+                        setAdrEligible(val !== 'Formal Investigation Required');
+                      }}
+                    >
+                      <option value="Recommended for Early ADR">Recommended for Early ADR</option>
+                      <option value="In ADR Mediation">In ADR Mediation</option>
+                      <option value="ADR Settlement Reached">ADR Settlement Reached</option>
+                      <option value="Formal Investigation Required">Formal Investigation / Tribunal Prosecution</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="form-label">Claimed Amount (KES)</label>
+                    <input
+                      type="text"
+                      className="form-input"
+                      value={formatKes(complaint.claimedAmountKes)}
+                      disabled
+                    />
+                  </div>
+
+                  <div>
+                    <label className="form-label">Verified Restitution / Recovered Funds (KES)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      className="form-input"
+                      value={recoveredAmountKes}
+                      onChange={(e) => setRecoveredAmountKes(Number(e.target.value))}
+                    />
+                  </div>
                 </div>
 
                 <div>
-                  <label className="form-label">Urgency Classification *</label>
-                  <select
-                    className="form-select"
-                    value={urgency}
-                    onChange={(e) => setUrgency(e.target.value as UrgencyLevel)}
-                  >
-                    <option value="Critical">Critical (Fiduciary / Repeat Pattern)</option>
-                    <option value="High">High Priority</option>
-                    <option value="Medium">Medium Priority</option>
-                    <option value="Standard">Standard Docket</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="form-label">Assigned State Counsel / Desk *</label>
-                  <select
-                    className="form-select"
-                    value={assignedCounsel}
-                    onChange={(e) => setAssignedCounsel(e.target.value)}
-                  >
-                    {COUNSEL_OPTIONS.map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="form-label">ADR / Investigation Track *</label>
-                  <select
-                    className="form-select"
-                    value={adrStatus}
-                    onChange={(e) => {
-                      const val = e.target.value as ComplaintCase['adrStatus'];
-                      setAdrStatus(val);
-                      setAdrEligible(val !== 'Formal Investigation Required');
-                    }}
-                  >
-                    <option value="Recommended for Early ADR">Recommended for Early ADR</option>
-                    <option value="In ADR Mediation">In ADR Mediation</option>
-                    <option value="ADR Settlement Reached">ADR Settlement Reached</option>
-                    <option value="Formal Investigation Required">Formal Investigation / Tribunal Prosecution</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="form-label">Claimed Amount (KES)</label>
+                  <label className="form-label">Official Ruling / Directive Heading</label>
                   <input
                     type="text"
                     className="form-input"
-                    value={formatKes(complaint.claimedAmountKes)}
-                    disabled
+                    placeholder="e.g., 21-Day Show Cause Notice Issued Under Section 53(3A) OR ADR Consent Recorded"
+                    value={timelineTitle}
+                    onChange={(e) => setTimelineTitle(e.target.value)}
                   />
                 </div>
 
                 <div>
-                  <label className="form-label">Verified Restitution / Recovered Funds (KES)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    className="form-input"
-                    value={recoveredAmountKes}
-                    onChange={(e) => setRecoveredAmountKes(Number(e.target.value))}
+                  <label className="form-label">State Counsel Minute & Citizen Notification Message</label>
+                  <textarea
+                    rows={3}
+                    className="form-textarea"
+                    placeholder="Enter official State Counsel directions. Saving immediately updates the case file and notifies the citizen portal..."
+                    value={timelineNote}
+                    onChange={(e) => setTimelineNote(e.target.value)}
                   />
                 </div>
-              </div>
 
-              <div>
-                <label className="form-label">Official Ruling / Directive Heading</label>
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="e.g., 21-Day Show Cause Notice Issued Under Section 53(3A) OR ADR Consent Recorded"
-                  value={timelineTitle}
-                  onChange={(e) => setTimelineTitle(e.target.value)}
-                />
-              </div>
-
-              <div>
-                <label className="form-label">State Counsel Minute & Citizen Notification Message</label>
-                <textarea
-                  rows={3}
-                  className="form-textarea"
-                  placeholder="Enter official State Counsel directions. Saving immediately updates the case file and notifies the citizen portal..."
-                  value={timelineNote}
-                  onChange={(e) => setTimelineNote(e.target.value)}
-                />
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-                <button type="button" className="action-btn-secondary" onClick={onClose}>
-                  Close
-                </button>
-                <button type="submit" className="action-btn-primary" disabled={saving}>
-                  <i className={`fa-solid ${saving ? 'fa-spinner fa-spin' : 'fa-check-double'}`}></i>
-                  <span>{saving ? 'Recording Official Action...' : 'Commit Commission Action & Notify Citizen'}</span>
-                </button>
-              </div>
-            </form>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+                  <button type="button" className="action-btn-secondary" onClick={onClose}>
+                    Close
+                  </button>
+                  <button type="submit" className="action-btn-primary" disabled={saving}>
+                    <i className={`fa-solid ${saving ? 'fa-spinner fa-spin' : 'fa-check-double'}`}></i>
+                    <span>{saving ? 'Recording Official Action...' : 'Commit Commission Action & Notify Citizen'}</span>
+                  </button>
+                </div>
+              </form>
             )
           )}
 
@@ -544,8 +645,18 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
                     <div><strong>Advocate:</strong> {complaint.advocateName}</div>
                     <div><strong>Practising No:</strong> <span style={{ fontFamily: 'JetBrains Mono' }}>{complaint.advocateLskNumber}</span></div>
                     <div><strong>Law Firm:</strong> {complaint.lawFirmName}</div>
-                    <div><strong>Legal Matter:</strong> {complaint.legalMatterType}</div>
-                    <div><strong>Alleged Misconduct:</strong> {complaint.category}</div>
+                    <div>
+                      <strong>Legal Matter:</strong>{' '}
+                      {complaint.legalMatterType === 'Other' && complaint.helpFormDetails?.legalMatterOtherText
+                        ? complaint.helpFormDetails.legalMatterOtherText
+                        : complaint.legalMatterType}
+                    </div>
+                    <div>
+                      <strong>Alleged Misconduct:</strong>{' '}
+                      {complaint.category === 'Other' && complaint.helpFormDetails?.misconductOtherText
+                        ? complaint.helpFormDetails.misconductOtherText
+                        : complaint.category}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -561,26 +672,26 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
                   <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid var(--subtle-border)', display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.82rem' }}>
                     {(complaint.helpFormDetails.suedForUnpaidFees === 'Yes' ||
                       complaint.helpFormDetails.alreadyBeforeCourtOrTribunal === 'Yes') && (
-                      <div
-                        style={{
-                          padding: '10px 12px',
-                          borderRadius: '8px',
-                          background: 'var(--acc-red-soft)',
-                          border: '1px solid var(--acc-red-border)',
-                          color: 'var(--acc-red-text)',
-                          fontWeight: 700
-                        }}
-                      >
-                        <i className="fa-solid fa-triangle-exclamation" style={{ marginRight: '6px' }}></i>
-                        JURISDICTIONAL SCREENING ALERT:{' '}
-                        {complaint.helpFormDetails.suedForUnpaidFees === 'Yes'
-                          ? `Advocate sued for unpaid fees on ${complaint.helpFormDetails.suedCommencementDate || 'unspecified date'} (Q11i). `
-                          : ''}
-                        {complaint.helpFormDetails.alreadyBeforeCourtOrTribunal === 'Yes'
-                          ? `Matter already before Court/Tribunal (${complaint.helpFormDetails.alreadyBeforeCourtDetails || 'see file'}).`
-                          : ''}
-                      </div>
-                    )}
+                        <div
+                          style={{
+                            padding: '10px 12px',
+                            borderRadius: '8px',
+                            background: 'var(--acc-red-soft)',
+                            border: '1px solid var(--acc-red-border)',
+                            color: 'var(--acc-red-text)',
+                            fontWeight: 700
+                          }}
+                        >
+                          <i className="fa-solid fa-triangle-exclamation" style={{ marginRight: '6px' }}></i>
+                          JURISDICTIONAL SCREENING ALERT:{' '}
+                          {complaint.helpFormDetails.suedForUnpaidFees === 'Yes'
+                            ? `Advocate sued for unpaid fees on ${complaint.helpFormDetails.suedCommencementDate || 'unspecified date'} (Q11i). `
+                            : ''}
+                          {complaint.helpFormDetails.alreadyBeforeCourtOrTribunal === 'Yes'
+                            ? `Matter already before Court/Tribunal (${complaint.helpFormDetails.alreadyBeforeCourtDetails || 'see file'}).`
+                            : ''}
+                        </div>
+                      )}
 
                     <div className="form-grid-2">
                       <div>
@@ -601,18 +712,24 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
                       </div>
                     </div>
 
-                    {complaint.helpFormDetails.remediesSought && complaint.helpFormDetails.remediesSought.length > 0 && (
-                      <div>
-                        <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '6px' }}>
-                          Remedies Sought (Help Form Section 6):
+                    {((complaint.helpFormDetails.remediesSought && complaint.helpFormDetails.remediesSought.length > 0) ||
+                      complaint.helpFormDetails.otherRemedySpecification) && (
+                        <div>
+                          <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '6px' }}>
+                            Remedies Sought (Help Form Section 6):
+                          </div>
+                          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                            {(complaint.helpFormDetails.remediesSought || []).map((r, idx) => (
+                              <span key={idx} className="pill-tag bronze">{r}</span>
+                            ))}
+                            {complaint.helpFormDetails.otherRemedySpecification && (
+                              <span className="pill-tag bronze">
+                                Other: {complaint.helpFormDetails.otherRemedySpecification}
+                              </span>
+                            )}
+                          </div>
                         </div>
-                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                          {complaint.helpFormDetails.remediesSought.map((r, idx) => (
-                            <span key={idx} className="pill-tag bronze">{r}</span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
+                      )}
 
                     {complaint.helpFormDetails.signatureDataUrl && (
                       <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -698,11 +815,10 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
                           <i className="fa-solid fa-file-shield" style={{ color: 'var(--acc-accent)' }}></i>
                           <strong style={{ fontSize: '0.86rem' }}>{ev.name}</strong>
                           <span className="pill-tag bronze">{ev.documentCategory}</span>
-                          {ev.ocrVerified && <span className="pill-tag green">OCR Verified</span>}
                         </div>
-                        {ev.ocrExtractedSummary && (
+                        {cleanExhibitNote(ev.ocrExtractedSummary) && (
                           <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-                            {ev.ocrExtractedSummary}
+                            {cleanExhibitNote(ev.ocrExtractedSummary)}
                           </div>
                         )}
                       </div>

@@ -13,7 +13,7 @@ const ITEMS_PER_PAGE = 6;
 const getShortStageBadge = (stageIndex: number): string => {
   switch (stageIndex) {
     case 0:
-      return 'INTAKE & OCR';
+      return 'INTAKE & REVIEW';
     case 1:
       return 'ASSESSMENT';
     case 2:
@@ -60,7 +60,7 @@ export const CasesDocketPage: React.FC<CasesDocketPageProps> = ({ complaints, on
             <div>
               <h2 className="acc-submissions-title">Master ACC Complaints Docket ({filtered.length})</h2>
               <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                Inspect sworn Help Form particulars, verify OCR evidence, and issue stage progressions or rulings
+                Inspect sworn Help Form particulars, review attached evidence, and issue stage progressions or rulings
               </div>
             </div>
           </div>
@@ -192,7 +192,14 @@ export const CasesDocketPage: React.FC<CasesDocketPageProps> = ({ complaints, on
 
                 <div className="acc-submission-highlight">
                   <span style={{ color: 'var(--text-main)', fontWeight: 500 }}>
-                    {c.title} • <strong>Complainant:</strong> {c.complainantName} vs. <strong>{c.advocateName}</strong> ({c.advocateLskNumber})
+                    {c.title} • <strong>Complainant:</strong> {c.complainantName}
+                    {c.advocateName && !c.title.toLowerCase().includes(c.advocateName.toLowerCase()) ? (
+                      <>
+                        {' '}vs. <strong>{c.advocateName}</strong> ({c.advocateLskNumber})
+                      </>
+                    ) : (
+                      <> ({c.advocateLskNumber})</>
+                    )}
                   </span>
                   <span style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--acc-accent)', whiteSpace: 'nowrap' }}>
                     Open Counsel Modal <i className="fa-solid fa-arrow-up-right-from-square" style={{ fontSize: '0.68rem', marginLeft: '4px' }}></i>

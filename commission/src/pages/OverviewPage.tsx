@@ -15,7 +15,7 @@ interface OverviewPageProps {
 const getShortStageBadge = (stageIndex: number): string => {
   switch (stageIndex) {
     case 0:
-      return 'INTAKE & OCR';
+      return 'INTAKE & REVIEW';
     case 1:
       return 'ASSESSMENT';
     case 2:
@@ -304,7 +304,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
                 <div className="acc-submission-highlight">
                   <span style={{ color: 'var(--text-main)', fontWeight: 500 }}>
-                    {c.title} <span style={{ color: 'var(--text-muted)' }}>• Respondent: {c.advocateName}</span>
+                    {c.title}
+                    {c.advocateName && !c.title.toLowerCase().includes(c.advocateName.toLowerCase()) && (
+                      <span style={{ color: 'var(--text-muted)' }}> • Respondent: {c.advocateName}</span>
+                    )}
                   </span>
                   <span style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--acc-accent)', whiteSpace: 'nowrap' }}>
                     Review & Act <i className="fa-solid fa-gavel" style={{ fontSize: '0.7rem', marginLeft: '4px' }}></i>

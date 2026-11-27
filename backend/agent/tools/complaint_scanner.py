@@ -24,19 +24,39 @@ def _extract_attachment_text_preview(ev: Dict[str, Any], media_loader: Optional[
     if ev.get('ocrExtractedSummary'):
         snippets.append(str(ev['ocrExtractedSummary']))
 
-    # If media_loader is supplied and URL references /api/media/<id>, scan printable strings inside file
+    # If media_loader is supplied and URL references /api/media/<id>, extract real PDF text or printable text
     url = str(ev.get('url') or '')
     m = re.search(r'/api/media/([a-zA-Z0-9_-]+)', url)
     if m and media_loader:
         try:
             doc = media_loader(m.group(1))
             if doc and doc.get('data_b64'):
-                raw = base64.b64decode(doc['data_b64'])[:120_000]
-                printable = re.findall(rb'[A-Za-z0-9.,:/\-@ ]{6,}', raw)
-                if printable:
-                    joined = ' '.join(p.decode('ascii', errors='ignore') for p in printable[:40])
-                    if joined.strip():
-                        snippets.append(joined[:400])
+                raw = base64.b64decode(doc['data_b64'])
+                fname = str(doc.get('name') or ev.get('name') or '').lower()
+                mime = str(doc.get('mimeType') or ev.get('mimeType') or '').lower()
+                extracted_pdf_text = ''
+                if mime == 'application/pdf' or fname.endswith('.pdf'):
+                    try:
+                        import io
+                        from pypdf import PdfReader
+
+                        reader = PdfReader(io.BytesIO(raw))
+                        pages_txt = []
+                        for page in reader.pages[:4]:
+                            txt = (page.extract_text() or '').strip()
+                            if txt:
+                                pages_txt.append(txt)
+                        extracted_pdf_text = ' '.join(pages_txt).strip()
+                    except Exception:
+                        extracted_pdf_text = ''
+                if extracted_pdf_text:
+                    snippets.append(extracted_pdf_text[:700])
+                else:
+                    printable = re.findall(rb'[A-Za-z0-9.,:/\-@ ]{6,}', raw[:120_000])
+                    if printable:
+                        joined = ' '.join(p.decode('ascii', errors='ignore') for p in printable[:40])
+                        if joined.strip():
+                            snippets.append(joined[:400])
         except Exception:
             pass
     return ' '.join(snippets).strip()

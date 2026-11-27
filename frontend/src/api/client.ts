@@ -86,6 +86,32 @@ export async function uploadEvidenceFileApi(
   return data.attachment as EvidenceAttachment;
 }
 
+export async function extractSignatureApi(
+  file: File
+): Promise<{ signatureDataUrl: string; sourceFileName: string; method: string }> {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const res = await fetch(`${API_BASE_URL}/complaints/extract-signature`, {
+    method: 'POST',
+    body: formData
+  });
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error(errBody.error || 'Could not extract signature from file');
+  }
+  return res.json();
+}
+
+export async function refreshComplaintBriefApi(
+  caseId: string
+): Promise<{ complaint: ComplaintCase }> {
+  return requestJson(`/complaints/${encodeURIComponent(caseId)}/refresh-brief`, {
+    method: 'POST',
+    body: JSON.stringify({})
+  });
+}
+
 export async function updateCitizenProfileApi(profile: CitizenProfile): Promise<CitizenProfile> {
   const data = await requestJson<{ profile: CitizenProfile }>('/profile', {
     method: 'PUT',

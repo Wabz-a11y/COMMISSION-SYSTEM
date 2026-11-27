@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 from dotenv import load_dotenv
 from .auth_utils import hash_password
-from .seed_data import INITIAL_CITIZEN_PROFILE
+from .constants import INITIAL_CITIZEN_PROFILE
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env')

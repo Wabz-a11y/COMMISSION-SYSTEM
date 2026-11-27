@@ -74,7 +74,8 @@ const DOC_CATEGORIES: DocumentExhibitCategory[] = [
   'Police Abstract',
   'Sworn Affidavit',
   'Video / Audio Recording',
-  'Supporting Exhibit'
+  'Supporting Exhibit',
+  'Other'
 ];
 
 type UploadMediaKind = 'document' | 'image' | 'video';
@@ -119,7 +120,8 @@ const REMEDY_OPTIONS = [
   'Improve the service provided with the advocate',
   'Receive an apology',
   'Resolve my dispute about fees',
-  'Resolve my dispute with the advocate'
+  'Resolve my dispute with the advocate',
+  'Other'
 ];
 
 interface FieldValidationIssue {
@@ -259,9 +261,10 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
   // STEP 2: ADVOCATE / FIRM DETAILS (PDF Section Two A: Q8–Q10)
   // =========================================================================
   const initAdv = extractAdvocatePrefill(preselectedAdvocate);
-  const [respondentType, setRespondentType] = useState<'Advocate' | 'Law Firm' | 'Employee of Law Firm'>(
+  const [respondentType, setRespondentType] = useState<'Advocate' | 'Law Firm' | 'Employee of Law Firm' | 'Other'>(
     d.respondentType || 'Advocate'
   );
+  const [respondentTypeOtherText, setRespondentTypeOtherText] = useState<string>(d.respondentTypeOtherText || '');
   const [advocateSurname, setAdvocateSurname] = useState<string>(d.advocateSurname ?? initAdv.surname);
   const [advocateFirstName, setAdvocateFirstName] = useState<string>(d.advocateFirstName ?? initAdv.firstName);
   const [advocateOtherName, setAdvocateOtherName] = useState<string>(d.advocateOtherName ?? initAdv.otherName);
@@ -419,9 +422,13 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
   const [category, setCategory] = useState<MisconductCategory>(d.category || 'Withholding Client Funds');
   const [misconductOtherText, setMisconductOtherText] = useState<string>(d.misconductOtherText || '');
   const [dissatisfactionDetails, setDissatisfactionDetails] = useState<string>(d.dissatisfactionDetails || '');
-  const [remediesSought, setRemediesSought] = useState<string[]>(
-    Array.isArray(d.remediesSought) ? d.remediesSought : []
-  );
+  const [remediesSought, setRemediesSought] = useState<string[]>(() => {
+    const base = Array.isArray(d.remediesSought) ? [...d.remediesSought] : [];
+    if (d.otherRemedySpecification && !base.includes('Other')) {
+      base.push('Other');
+    }
+    return base;
+  });
   const [documentsToBeReturned, setDocumentsToBeReturned] = useState<string>(d.documentsToBeReturned || '');
   const [otherRemedySpecification, setOtherRemedySpecification] = useState<string>(d.otherRemedySpecification || '');
 
@@ -433,6 +440,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
   );
   const [attachedDocumentsList, setAttachedDocumentsList] = useState<string>(d.attachedDocumentsList || '');
   const [selectedDocCategory, setSelectedDocCategory] = useState<DocumentExhibitCategory>('Correspondence Copy');
+  const [docCategoryOtherText, setDocCategoryOtherText] = useState<string>(d.docCategoryOtherText || '');
   const [uploadMediaKind, setUploadMediaKind] = useState<UploadMediaKind>('document');
   const [activeFileAccept, setActiveFileAccept] = useState<string>('.pdf,.doc,.docx,.txt');
   const [previewEvidence, setPreviewEvidence] = useState<EvidenceAttachment | null>(null);
@@ -486,9 +494,11 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
       [advocateFirstName, advocateSurname].filter(Boolean).length > 0
         ? `Adv. ${[advocateFirstName, advocateSurname].filter(Boolean).join(' ')}`
         : lawFirmName.trim() || 'Advocate details pending';
+    const displayCategory =
+      category === 'Other' && misconductOtherText.trim() ? misconductOtherText.trim() : category;
     const titlePreview =
       complaintTitle.trim() ||
-      (dissatisfactionDetails.trim() ? dissatisfactionDetails.trim().slice(0, 64) : `${category} Draft`);
+      (dissatisfactionDetails.trim() ? dissatisfactionDetails.trim().slice(0, 64) : `${displayCategory} Draft`);
 
     onSaveDraft({
       id: draftId,
@@ -520,6 +530,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
         reasonOnBehalf,
         authorisedOnBehalf,
         respondentType,
+        respondentTypeOtherText,
         advocateSurname,
         advocateFirstName,
         advocateOtherName,
@@ -608,6 +619,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
         otherRemedySpecification,
         evidenceList,
         attachedDocumentsList,
+        docCategoryOtherText,
         dataProtectionConsent,
         swornDeclaration,
         signatureName,
@@ -642,6 +654,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
     reasonOnBehalf,
     authorisedOnBehalf,
     respondentType,
+    respondentTypeOtherText,
     advocateSurname,
     advocateFirstName,
     advocateOtherName,
@@ -730,6 +743,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
     otherRemedySpecification,
     evidenceList,
     attachedDocumentsList,
+    docCategoryOtherText,
     dataProtectionConsent,
     swornDeclaration,
     signatureName,
@@ -816,7 +830,11 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
     const files = e.target.files;
     if (!files || files.length === 0) return;
     const selectedFiles = Array.from(files);
-    const activeCat = inlineFileCategoryRef.current || selectedDocCategory;
+    const resolvedSelectedCat: DocumentExhibitCategory =
+      selectedDocCategory === 'Other'
+        ? (docCategoryOtherText.trim() || 'Other')
+        : selectedDocCategory;
+    const activeCat = inlineFileCategoryRef.current || resolvedSelectedCat;
     inlineFileCategoryRef.current = null;
     if (fileInputRef.current) fileInputRef.current.value = '';
 
@@ -1059,6 +1077,13 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
       }
     }
     if (step === 2) {
+      if (respondentType === 'Other' && !respondentTypeOtherText.trim()) {
+        issues.push({
+          step: 2,
+          fieldId: 'field-respondent-type-other',
+          message: 'Please specify who the subject of your complaint is.'
+        });
+      }
       if (respondentType === 'Law Firm') {
         if (!lawFirmName.trim()) {
           issues.push({ step: 2, fieldId: 'field-law-firm', message: 'Please enter the Law Firm name.' });
@@ -1068,7 +1093,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
           issues.push({
             step: 2,
             fieldId: 'field-adv-surname',
-            message: 'Please enter the Advocate’s / Employee’s name or Law Firm name.'
+            message: 'Please enter the Respondent’s / Advocate’s name or Law Firm name.'
           });
         }
       }
@@ -1153,6 +1178,13 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
           step: 5,
           fieldId: 'remedies-group',
           message: 'Please select at least one desired remedy or specify another remedy (Q23).'
+        });
+      }
+      if (remediesSought.includes('Other') && !otherRemedySpecification.trim()) {
+        issues.push({
+          step: 5,
+          fieldId: 'field-other-remedy',
+          message: 'Please specify the other remedy you would like done (Q23).'
         });
       }
       if (
@@ -1304,13 +1336,18 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
       .filter(Boolean)
       .join(' • ');
 
+    const resolvedLegalMatter: LegalMatterType =
+      legalMatterType === 'Other' && legalMatterOtherText.trim()
+        ? legalMatterOtherText.trim()
+        : legalMatterType;
+
     const numericClaim = Number(claimedAmountKes || 0);
     const triage = runJuriAITriage({
       narrative: `${dissatisfactionDetails} ${workInstructedDescription}`,
       claimedAmountKes: numericClaim,
       advocateName: advocateFullName,
       advocateLskNumber,
-      legalMatterType,
+      legalMatterType: resolvedLegalMatter,
       evidenceCount: evidenceList.length,
       suedForUnpaidFees,
       alreadyBeforeCourtOrTribunal
@@ -1347,6 +1384,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
       authorisedOnBehalf: onBehalfOfAnother ? authorisedOnBehalf : undefined,
 
       respondentType,
+      respondentTypeOtherText: respondentType === 'Other' ? respondentTypeOtherText.trim() : undefined,
       advocateSurname: advocateSurname.trim(),
       advocateFirstName: advocateFirstName.trim(),
       advocateOtherName: advocateOtherName.trim(),
@@ -1443,11 +1481,14 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
 
       misconductOtherText: category === 'Other' ? misconductOtherText.trim() : undefined,
       dissatisfactionDetails: dissatisfactionDetails.trim(),
-      remediesSought,
+      remediesSought: remediesSought.filter((r) => r !== 'Other'),
       documentsToBeReturned: remediesSought.includes('Have my documents/file returned to me')
         ? documentsToBeReturned.trim()
         : undefined,
-      otherRemedySpecification: otherRemedySpecification.trim() || undefined,
+      otherRemedySpecification:
+        remediesSought.includes('Other') || otherRemedySpecification.trim()
+          ? otherRemedySpecification.trim() || undefined
+          : undefined,
       attachedDocumentsList: attachedDocumentsList.trim() || undefined,
 
       dataProtectionConsent,
@@ -1456,12 +1497,15 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
       signatureDataUrl
     };
 
-    const resolvedCategory = category === 'Other' ? 'Other' : category || triage.suggestedCategory;
+    const resolvedCategory: MisconductCategory =
+      category === 'Other' && misconductOtherText.trim()
+        ? misconductOtherText.trim()
+        : category || triage.suggestedCategory;
     const newComplaint: ComplaintCase = {
       id: newCaseId,
       title:
         complaintTitle.trim() ||
-        `${category === 'Other' && misconductOtherText.trim() ? misconductOtherText.trim() : category} — ${advocateFullName}`,
+        `${resolvedCategory} (${resolvedLegalMatter})`,
       complainantName: complainantFullName,
       complainantIdNumber: idNumber.trim(),
       complainantPhone: mobilePhone.trim(),
@@ -1470,7 +1514,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
       advocateName: advocateFullName,
       advocateLskNumber: advocateLskNumber.trim() || 'LSK/PENDING',
       lawFirmName: lawFirmName.trim() || `${advocateSurname.trim() || 'Respondent'} Advocates`,
-      legalMatterType,
+      legalMatterType: resolvedLegalMatter,
       category: resolvedCategory,
       claimedAmountKes: numericClaim,
       recoveredAmountKes: 0,
@@ -1478,7 +1522,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
       submittedAt: nowIso,
       updatedAt: nowIso,
       stageIndex: 0,
-      status: 'Intake & OCR Triage',
+      status: 'Intake & Initial Review',
       urgency: triage.urgency,
       assignedCounsel:
         triage.urgency === 'Critical'
@@ -1648,7 +1692,13 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                 </div>
               </div>
               <div style={{ padding: '12px', borderRadius: '8px', background: 'var(--subtle-surface)', border: '1px solid var(--subtle-border)' }}>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Respondent ({hf?.respondentType || 'Advocate'})</div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                  Respondent (
+                  {hf?.respondentType === 'Other' && hf?.respondentTypeOtherText
+                    ? hf.respondentTypeOtherText
+                    : hf?.respondentType || 'Advocate'}
+                  )
+                </div>
                 <strong>{submittedReceipt.advocateName}</strong>
                 <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
                   {submittedReceipt.lawFirmName} • {submittedReceipt.advocateLskNumber}
@@ -1662,6 +1712,50 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                 </div>
               </div>
             </div>
+
+            {submittedReceipt.juriCitizenAssessment && (
+              <div
+                style={{
+                  padding: '14px 16px',
+                  borderRadius: '10px',
+                  background: submittedReceipt.juriCitizenAssessment.accJurisdictionValid
+                    ? 'var(--acc-accent-soft)'
+                    : 'var(--acc-red-soft)',
+                  border: submittedReceipt.juriCitizenAssessment.accJurisdictionValid
+                    ? '1px solid var(--acc-accent-border)'
+                    : '1px solid var(--acc-red-border)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px',
+                  fontSize: '0.82rem'
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <strong style={{ color: 'var(--acc-brand-heading)' }}>
+                    <i className="fa-solid fa-scale-balanced" style={{ marginRight: '6px', color: 'var(--acc-accent)' }}></i>
+                    Juri Intake Review &amp; Recommended Next Steps
+                  </strong>
+                  <span
+                    className={`pill-tag ${submittedReceipt.juriCitizenAssessment.accJurisdictionValid ? 'green' : 'danger'}`}
+                    style={{ fontSize: '0.7rem' }}
+                  >
+                    {submittedReceipt.juriCitizenAssessment.accJurisdictionValid
+                      ? `ACC Eligible • ${submittedReceipt.juriCitizenAssessment.priorityTier} Priority`
+                      : 'Jurisdiction Alert'}
+                  </span>
+                </div>
+                <div style={{ lineHeight: 1.5, color: 'var(--text-main)' }}>
+                  {submittedReceipt.juriCitizenAssessment.summary}
+                </div>
+                {submittedReceipt.juriCitizenAssessment.nextStepsForComplainant?.length > 0 && (
+                  <ul style={{ margin: '0 0 0 18px', padding: 0, lineHeight: 1.5, color: 'var(--text-main)' }}>
+                    {submittedReceipt.juriCitizenAssessment.nextStepsForComplainant.map((step, idx) => (
+                      <li key={idx}>{step}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
 
             {hf?.signatureDataUrl && (
               <div style={{ padding: '12px 14px', borderRadius: '8px', background: 'var(--subtle-surface)', border: '1px solid var(--subtle-border)' }}>
@@ -2393,11 +2487,15 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         id="field-respondent-type"
                         className="form-select"
                         value={respondentType}
-                        onChange={(e) => setRespondentType(e.target.value as any)}
+                        onChange={(e) => {
+                          setRespondentType(e.target.value as any);
+                          clearFieldError('field-respondent-type-other');
+                        }}
                       >
                         <option value="Advocate">An Individual Advocate</option>
                         <option value="Law Firm">A Law Firm</option>
                         <option value="Employee of Law Firm">An Employee of a Law Firm</option>
+                        <option value="Other">Other</option>
                       </select>
                     </div>
                     <div>
@@ -2434,6 +2532,28 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                     </div>
                   </div>
 
+                  {respondentType === 'Other' && (
+                    <div>
+                      <label className="form-label" htmlFor="field-respondent-type-other">
+                        Please Specify Subject of Complaint *
+                      </label>
+                      <input
+                        id="field-respondent-type-other"
+                        type="text"
+                        className="form-input"
+                        required
+                        aria-invalid={Boolean(fieldErrors['field-respondent-type-other'])}
+                        placeholder="e.g. Pupil, Legal Clerk, Paralegal, Managing Partner"
+                        value={respondentTypeOtherText}
+                        onChange={(e) => {
+                          setRespondentTypeOtherText(e.target.value);
+                          clearFieldError('field-respondent-type-other');
+                        }}
+                      />
+                      {renderFieldError('field-respondent-type-other')}
+                    </div>
+                  )}
+
                   {advocates.length > 0 && (
                     <div>
                       <label className="form-label">Quick-Fill from ACC Local Registry (Optional)</label>
@@ -2458,7 +2578,11 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '14px' }}>
                     <div>
                       <label className="form-label" htmlFor="field-adv-surname">
-                        {respondentType === 'Employee of Law Firm' ? 'Employee’s Surname *' : 'Advocate’s Surname *'}
+                        {respondentType === 'Employee of Law Firm'
+                          ? 'Employee’s Surname *'
+                          : respondentType === 'Other'
+                            ? 'Respondent’s Surname *'
+                            : 'Advocate’s Surname *'}
                       </label>
                       <input
                         id="field-adv-surname"
@@ -2475,7 +2599,11 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                     </div>
                     <div>
                       <label className="form-label" htmlFor="field-adv-first">
-                        {respondentType === 'Employee of Law Firm' ? 'Employee’s First Name' : 'Advocate’s First Name'}
+                        {respondentType === 'Employee of Law Firm'
+                          ? 'Employee’s First Name'
+                          : respondentType === 'Other'
+                            ? 'Respondent’s First Name'
+                            : 'Advocate’s First Name'}
                       </label>
                       <input
                         id="field-adv-first"
@@ -3837,6 +3965,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         className="form-input"
                         required
                         aria-invalid={Boolean(fieldErrors['field-misconduct-other'])}
+                        placeholder="e.g. Forgery of signature, breach of confidentiality, misrepresentation"
                         value={misconductOtherText}
                         onChange={(e) => {
                           setMisconductOtherText(e.target.value);
@@ -3908,19 +4037,28 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                     </div>
                   )}
 
-                  <div>
-                    <label className="form-label" htmlFor="field-other-remedy">Other Remedy (Optional)</label>
-                    <input
-                      id="field-other-remedy"
-                      type="text"
-                      className="form-input"
-                      value={otherRemedySpecification}
-                      onChange={(e) => {
-                        setOtherRemedySpecification(e.target.value);
-                        clearFieldError('remedies-group');
-                      }}
-                    />
-                  </div>
+                  {remediesSought.includes('Other') && (
+                    <div>
+                      <label className="form-label" htmlFor="field-other-remedy">
+                        Please Specify Other Remedy *
+                      </label>
+                      <input
+                        id="field-other-remedy"
+                        type="text"
+                        className="form-input"
+                        required
+                        aria-invalid={Boolean(fieldErrors['field-other-remedy'])}
+                        placeholder="Describe any other remedy or outcome you would like..."
+                        value={otherRemedySpecification}
+                        onChange={(e) => {
+                          setOtherRemedySpecification(e.target.value);
+                          clearFieldError('field-other-remedy');
+                          clearFieldError('remedies-group');
+                        }}
+                      />
+                      {renderFieldError('field-other-remedy')}
+                    </div>
+                  )}
                 </>
               )}
 
@@ -4017,11 +4155,17 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
 
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '12px', alignItems: 'end' }}>
                       <div>
-                        <label className="form-label">2. Exhibit Category (Multiple Files Allowed)</label>
+                        <label className="form-label" htmlFor="field-doc-category">
+                          2. Exhibit Category (Multiple Files Allowed)
+                        </label>
                         <select
+                          id="field-doc-category"
                           className="form-select"
                           value={selectedDocCategory}
-                          onChange={(e) => setSelectedDocCategory(e.target.value as DocumentExhibitCategory)}
+                          onChange={(e) => {
+                            setSelectedDocCategory(e.target.value as DocumentExhibitCategory);
+                            clearFieldError('field-doc-category-other');
+                          }}
                         >
                           {DOC_CATEGORIES.map((dc) => (
                             <option key={dc} value={dc}>
@@ -4037,6 +4181,14 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                           className="action-btn-primary"
                           disabled={uploadingCategory !== null}
                           onClick={() => {
+                            if (selectedDocCategory === 'Other' && !docCategoryOtherText.trim()) {
+                              setFieldErrors((prev) => ({
+                                ...prev,
+                                'field-doc-category-other': 'Please specify the exhibit category before selecting files.'
+                              }));
+                              document.getElementById('field-doc-category-other')?.focus();
+                              return;
+                            }
                             const selectedOpt =
                               UPLOAD_MEDIA_OPTIONS.find((o) => o.id === uploadMediaKind) || UPLOAD_MEDIA_OPTIONS[0];
                             openFilePickerSync(selectedOpt.accept, null);
@@ -4063,6 +4215,27 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         </button>
                       </div>
                     </div>
+
+                    {selectedDocCategory === 'Other' && (
+                      <div>
+                        <label className="form-label" htmlFor="field-doc-category-other">
+                          Specify Other Exhibit Category *
+                        </label>
+                        <input
+                          id="field-doc-category-other"
+                          type="text"
+                          className="form-input"
+                          aria-invalid={Boolean(fieldErrors['field-doc-category-other'])}
+                          placeholder="e.g. Title Deed Copy, Sale Agreement, Grant of Probate, Medical Report"
+                          value={docCategoryOtherText}
+                          onChange={(e) => {
+                            setDocCategoryOtherText(e.target.value);
+                            clearFieldError('field-doc-category-other');
+                          }}
+                        />
+                        {renderFieldError('field-doc-category-other')}
+                      </div>
+                    )}
 
                     {uploadingCategory !== null && (
                       <div
@@ -4291,9 +4464,9 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                     {renderFieldError('field-declaration')}
                   </div>
 
-                  {/* Interactive Drawn Electronic Signature Pad */}
+                  {/* Interactive Drawn or Uploaded Electronic Signature Pad */}
                   <div id="field-signature-pad" tabIndex={-1}>
-                    <label className="form-label">Electronic Signature (Draw Your Signature Below) *</label>
+                    <label className="form-label">Electronic Signature (Draw or Upload Signed Image / File) *</label>
                     <SignaturePad
                       value={signatureDataUrl}
                       hasError={Boolean(fieldErrors['field-signature-pad'])}

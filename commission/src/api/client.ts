@@ -287,6 +287,16 @@ export async function commissionUpdateCaseApi(
   });
 }
 
+export async function commissionRefreshBriefApi(
+  token: string,
+  caseId: string
+): Promise<{ complaint: ComplaintCase }> {
+  return requestJson(`/complaints/${encodeURIComponent(caseId)}/refresh-brief`, token, {
+    method: 'POST',
+    body: JSON.stringify({})
+  });
+}
+
 export async function commissionUploadExhibitApi(
   file: File,
   documentCategory: DocumentExhibitCategory

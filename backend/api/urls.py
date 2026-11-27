@@ -5,6 +5,8 @@ urlpatterns = [
     path('health', views.health_view),
     path('complaints', views.complaints_collection_view),
     path('complaints/upload', views.upload_evidence_view),
+    path('complaints/extract-signature', views.extract_signature_view),
+    path('complaints/<str:case_id>/refresh-brief', views.refresh_complaint_brief_view),
     path('complaints/<str:case_id>', views.complaint_detail_view),
     path('media/<str:media_id>', views.serve_media_view),
     path('advocates', views.advocates_collection_view),

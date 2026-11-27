@@ -82,16 +82,42 @@ def dispatch_complaint_filed_notifications(
     channels_used: List[str] = ["In-App"]
     case_id = case.get("id") or ""
 
+    citizen_assessment = case.get("juriCitizenAssessment") or {}
+    is_valid_for_acc = citizen_assessment.get("accJurisdictionValid", True)
+    jurisdiction_verdict = (citizen_assessment.get("jurisdictionVerdict") or "").strip()
+    next_steps = citizen_assessment.get("nextStepsForComplainant") or []
+    first_next_step = (next_steps[0] if isinstance(next_steps, list) and next_steps else "").strip()
+
     if targets["email"] and targets["emailEnabled"] and "@" in targets["email"]:
-        res = dispatch_with_outbox(
-            channel="email",
-            kind="complaint_receipt",
-            recipient=targets["email"],
-            payload={"case": case},
-            notification_id=notification_id,
-            case_id=case_id,
-            background=True,
-        )
+        if not is_valid_for_acc:
+            res = dispatch_with_outbox(
+                channel="email",
+                kind="case_update",
+                recipient=targets["email"],
+                payload={
+                    "case": case,
+                    "title": f"Jurisdiction Notice for {case_id} — Action Required",
+                    "message": (
+                        f"Juri Citizen reviewed your complaint ({case_id}) and flagged that it may fall outside "
+                        f"the Advocates Complaints Commission (ACC) mandate: {jurisdiction_verdict}. "
+                        f"{('Recommended next step: ' + first_next_step) if first_next_step else ''}"
+                    ).strip(),
+                    "actor": "Juri Citizen (ACC Intake Assistant)",
+                },
+                notification_id=notification_id,
+                case_id=case_id,
+                background=True,
+            )
+        else:
+            res = dispatch_with_outbox(
+                channel="email",
+                kind="complaint_receipt",
+                recipient=targets["email"],
+                payload={"case": case},
+                notification_id=notification_id,
+                case_id=case_id,
+                background=True,
+            )
         report["email"] = res
         channels_used.append("Email")
 
@@ -100,11 +126,19 @@ def dispatch_complaint_filed_notifications(
         if len(phone_norm) >= 9:
             advocate = case.get("advocateName") or "Advocate"
             urgency = case.get("urgency") or "Standard"
-            sms_msg = (
-                f"ACC Notice: Your complaint ({case_id}) against {advocate} has been registered "
-                f"(Priority: {urgency}). Quote {case_id} in all correspondence. "
-                f"Track progress on the ACC Portal."
-            )
+            if not is_valid_for_acc:
+                short_reason = (jurisdiction_verdict or "Outside ACC mandate")[:110]
+                short_next = first_next_step[:110] if first_next_step else "Check your ACC Portal for guidance."
+                sms_msg = (
+                    f"ACC Jurisdiction Notice ({case_id}): Your submission may not be handled by ACC "
+                    f"({short_reason}). Next step: {short_next}"
+                )
+            else:
+                sms_msg = (
+                    f"ACC Notice: Your complaint ({case_id}) against {advocate} has been registered "
+                    f"(Priority: {urgency}). Quote {case_id} in all correspondence. "
+                    f"Track progress on the ACC Portal."
+                )
             res = dispatch_with_outbox(
                 channel="sms",
                 kind="sms_text",

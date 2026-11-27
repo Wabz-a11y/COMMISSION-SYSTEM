@@ -9,8 +9,8 @@ Inspired by PAPGENT modular architecture:
 """
 
 from .a2a_bus import a2a_bus
-from .juri_citizen import handle_citizen_query
-from .juri_counsel import handle_counsel_query
+from .juri_citizen import assess_submitted_complaint, handle_citizen_query
+from .juri_counsel import curate_counsel_brief, handle_counsel_query
 from .llm_client import (
     get_active_model,
     has_llm_api_key,
@@ -34,6 +34,8 @@ from .tools import (
 __all__ = [
     'a2a_bus',
     'acc_rag',
+    'assess_submitted_complaint',
+    'curate_counsel_brief',
     'handle_citizen_query',
     'handle_counsel_query',
     'get_active_model',

@@ -6,8 +6,8 @@ import {
   MisconductCategory
 } from '../types';
 import { CASE_STAGES } from '../utils/accData';
-import { formatDateTime, formatFileSize, formatKes, runJuriAITriage } from '../utils/triageEngine';
-import { uploadEvidenceFileApi } from '../api/client';
+import { formatFileSize, formatKes, runJuriAITriage } from '../utils/triageEngine';
+import { refreshComplaintBriefApi, uploadEvidenceFileApi } from '../api/client';
 import { ConfirmDialog, ConfirmDialogState } from './ConfirmDialog';
 
 interface CaseDetailModalProps {
@@ -56,15 +56,54 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
   const [advocateLskNumber, setAdvocateLskNumber] = useState('');
   const [lawFirmName, setLawFirmName] = useState('');
   const [category, setCategory] = useState<MisconductCategory>('Withholding Client Funds');
+  const [categoryOtherText, setCategoryOtherText] = useState('');
   const [legalMatterType, setLegalMatterType] = useState<LegalMatterType>('Insurance Payout / Personal Injury');
+  const [legalMatterOtherText, setLegalMatterOtherText] = useState('');
   const [claimedAmountKes, setClaimedAmountKes] = useState('0');
   const [narrative, setNarrative] = useState('');
   const [evidence, setEvidence] = useState<EvidenceAttachment[]>([]);
   const [docCategory, setDocCategory] =
     useState<EvidenceAttachment['documentCategory']>('Supporting Exhibit');
+  const [docCategoryOtherText, setDocCategoryOtherText] = useState('');
   const [uploadMediaKind, setUploadMediaKind] = useState<'document' | 'image' | 'video'>('document');
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
+  const [refreshingBrief, setRefreshingBrief] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const cleanExhibitSummary = (summary?: string): string | null => {
+    if (!summary) return null;
+    const cleaned = summary
+      .replace(/Juri\s+OCR\s+Verified\s+Copy/gi, 'Attached Copy')
+      .replace(/Juri\s+OCR\s+Indexed/gi, 'Attached Copy')
+      .replace(/\bOCR\b/gi, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    return cleaned || null;
+  };
+
+  const cleanLegacyBrief = (raw?: string): string => {
+    if (!raw) return 'Awaiting Juri review.';
+    return raw
+      .replace(/•\s*\*\*([^*]+)\*\*\s*/g, '$1 ')
+      .replace(/\*\*/g, '')
+      .replace(/—\s*Confidence:\s*\d+%?/gi, '')
+      .trim();
+  };
+
+  const handleRefreshBrief = async () => {
+    if (!complaint || refreshingBrief) return;
+    setRefreshingBrief(true);
+    try {
+      const res = await refreshComplaintBriefApi(complaint.id);
+      if (res?.complaint) {
+        onUpdateComplaint(res.complaint, `Juri refreshed the case brief for ${complaint.id}.`);
+      }
+    } catch {
+      // Ignore network errors quietly
+    } finally {
+      setRefreshingBrief(false);
+    }
+  };
 
   useEffect(() => {
     if (complaint) {
@@ -73,8 +112,24 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
       setAdvocateName(complaint.advocateName);
       setAdvocateLskNumber(complaint.advocateLskNumber);
       setLawFirmName(complaint.lawFirmName);
-      setCategory(complaint.category);
-      setLegalMatterType(complaint.legalMatterType);
+      if (MISCONDUCT_CATEGORIES.includes(complaint.category)) {
+        setCategory(complaint.category);
+        setCategoryOtherText(
+          complaint.category === 'Other' ? complaint.helpFormDetails?.misconductOtherText || '' : ''
+        );
+      } else {
+        setCategory('Other');
+        setCategoryOtherText(complaint.category);
+      }
+      if (LEGAL_MATTER_TYPES.includes(complaint.legalMatterType)) {
+        setLegalMatterType(complaint.legalMatterType);
+        setLegalMatterOtherText(
+          complaint.legalMatterType === 'Other' ? complaint.helpFormDetails?.legalMatterOtherText || '' : ''
+        );
+      } else {
+        setLegalMatterType('Other');
+        setLegalMatterOtherText(complaint.legalMatterType);
+      }
       setClaimedAmountKes(String(complaint.claimedAmountKes));
       setNarrative(complaint.narrative);
       setEvidence(complaint.evidence);
@@ -88,11 +143,13 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
     if (!files || files.length === 0) return;
     const selectedFiles = Array.from(files);
     if (fileInputRef.current) fileInputRef.current.value = '';
+    const resolvedDocCategory: EvidenceAttachment['documentCategory'] =
+      docCategory === 'Other' ? docCategoryOtherText.trim() || 'Other' : docCategory;
 
     const added: EvidenceAttachment[] = await Promise.all(
       selectedFiles.map(async (file) => {
         try {
-          return await uploadEvidenceFileApi(file, docCategory);
+          return await uploadEvidenceFileApi(file, resolvedDocCategory);
         } catch {
           const mime = file.type || '';
           let fileType: 'pdf' | 'image' | 'video' = 'pdf';
@@ -109,9 +166,9 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
             sizeBytes: file.size,
             uploadedAt: new Date().toISOString(),
             url: URL.createObjectURL(file),
-            documentCategory: docCategory,
+            documentCategory: resolvedDocCategory,
             ocrVerified: true,
-            ocrExtractedSummary: `Juri OCR Indexed (${fileType.toUpperCase()}): Supplemental evidence linked to ${complaint.id}`
+            ocrExtractedSummary: `Attached Copy (${resolvedDocCategory})`
           };
         }
       })
@@ -133,12 +190,19 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
 
   const executeSaveEdits = () => {
     const nowIso = new Date().toISOString();
+    const resolvedCategory: MisconductCategory =
+      category === 'Other' && categoryOtherText.trim() ? categoryOtherText.trim() : category;
+    const resolvedLegalMatter: LegalMatterType =
+      legalMatterType === 'Other' && legalMatterOtherText.trim()
+        ? legalMatterOtherText.trim()
+        : legalMatterType;
+
     const reTriage = runJuriAITriage({
       narrative,
       claimedAmountKes: Number(claimedAmountKes || 0),
       advocateName,
       advocateLskNumber,
-      legalMatterType,
+      legalMatterType: resolvedLegalMatter,
       evidenceCount: evidence.length
     });
 
@@ -148,12 +212,19 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
       advocateName: advocateName.trim() || complaint.advocateName,
       advocateLskNumber: advocateLskNumber.trim() || complaint.advocateLskNumber,
       lawFirmName: lawFirmName.trim() || complaint.lawFirmName,
-      category,
-      legalMatterType,
+      category: resolvedCategory,
+      legalMatterType: resolvedLegalMatter,
       claimedAmountKes: Number(claimedAmountKes || 0),
       narrative: narrative.trim() || complaint.narrative,
       updatedAt: nowIso,
       aiSummaryBrief: reTriage.executiveBrief,
+      helpFormDetails: complaint.helpFormDetails
+        ? {
+          ...complaint.helpFormDetails,
+          misconductOtherText: category === 'Other' ? categoryOtherText.trim() || undefined : undefined,
+          legalMatterOtherText: legalMatterType === 'Other' ? legalMatterOtherText.trim() || undefined : undefined
+        }
+        : undefined,
       evidence,
       timeline: [
         ...complaint.timeline,
@@ -163,7 +234,7 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
           title: 'Complainant Updated Case Particulars & Evidence Exhibits',
           description: `Case edited via Citizen Portal. Claimed sum: ${formatKes(
             Number(claimedAmountKes || 0)
-          )} • Total exhibits: ${evidence.length}. Re-verified by Juri OCR.`,
+          )} • Total exhibits: ${evidence.length}.`,
           timestamp: nowIso,
           actor: `${complaint.complainantName} (Complainant)`
         }
@@ -293,7 +364,7 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
               ) : (
                 <span className="pill-tag mahogany" title="Case editing is locked once Commission review begins">
                   <i className="fa-solid fa-lock"></i>
-                  {complaint.stageIndex === 4 ? 'Case Closed (Read-Only)' : 'Under Commission Review (Read-Only)'}
+                  {complaint.stageIndex === 4 ? 'Case Closed' : 'Under Commission Review'}
                 </span>
               )}
             </div>
@@ -306,7 +377,7 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
             <>
               <div>
                 <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '8px' }}>
-                  Live ACC Resolution Pipeline (Stage {complaint.stageIndex + 1} of 5)
+                  Case Progress (Stage {complaint.stageIndex + 1} of 5)
                 </div>
                 <div className="stage-stepper">
                   {CASE_STAGES.map((st) => {
@@ -385,15 +456,73 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
                     padding: '16px',
                     borderRadius: '12px',
                     background: 'var(--acc-accent-soft)',
-                    border: '1px solid var(--acc-accent-border)'
+                    border: '1px solid var(--acc-accent-border)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px'
                   }}
                 >
-                  <div style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--acc-accent)', marginBottom: '8px' }}>
-                    <i className="fa-solid fa-brain"></i> JURI AI STRUCTURED STATE COUNSEL BRIEF
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <div style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--acc-accent)' }}>
+                      <i className="fa-solid fa-scale-balanced" style={{ marginRight: '6px' }}></i>
+                      JURI CASE BRIEF &amp; NEXT STEPS
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleRefreshBrief}
+                      disabled={refreshingBrief}
+                      className="action-btn-secondary"
+                      style={{ padding: '4px 10px', fontSize: '0.7rem' }}
+                      title="Ask Juri to review this complaint and refresh the brief"
+                    >
+                      <i className={`fa-solid ${refreshingBrief ? 'fa-spinner fa-spin' : 'fa-rotate'}`}></i>
+                      <span>{refreshingBrief ? 'Reviewing...' : 'Refresh Brief'}</span>
+                    </button>
                   </div>
-                  <div style={{ fontSize: '0.82rem', whiteSpace: 'pre-line', lineHeight: 1.55, color: 'var(--text-main)' }}>
-                    {complaint.aiSummaryBrief}
-                  </div>
+
+                  {complaint.juriCitizenAssessment ? (
+                    <>
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        <span
+                          className={`pill-tag ${complaint.juriCitizenAssessment.accJurisdictionValid ? 'green' : 'danger'}`}
+                          style={{ fontSize: '0.7rem' }}
+                        >
+                          {complaint.juriCitizenAssessment.accJurisdictionValid
+                            ? 'Eligible for ACC Review'
+                            : 'Jurisdiction Alert'}
+                        </span>
+                        <span className="pill-tag bronze" style={{ fontSize: '0.7rem' }}>
+                          {complaint.juriCitizenAssessment.priorityTier} Priority
+                        </span>
+                      </div>
+
+                      <div style={{ fontSize: '0.83rem', lineHeight: 1.55, color: 'var(--text-main)' }}>
+                        {complaint.juriCitizenAssessment.summary}
+                      </div>
+
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                        <strong style={{ color: 'var(--acc-brand-heading)' }}>Assessment: </strong>
+                        {complaint.juriCitizenAssessment.jurisdictionVerdict}
+                      </div>
+
+                      {complaint.juriCitizenAssessment.nextStepsForComplainant?.length > 0 && (
+                        <div>
+                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: 'var(--acc-brand-heading)', marginBottom: '4px' }}>
+                            Recommended Next Steps
+                          </div>
+                          <ul style={{ margin: '0 0 0 16px', padding: 0, fontSize: '0.79rem', lineHeight: 1.5, color: 'var(--text-main)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                            {complaint.juriCitizenAssessment.nextStepsForComplainant.map((step, i) => (
+                              <li key={i}>{step}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div style={{ fontSize: '0.83rem', lineHeight: 1.55, color: 'var(--text-main)' }}>
+                      {cleanLegacyBrief(complaint.aiSummaryBrief)}
+                    </div>
+                  )}
                 </div>
 
                 <div
@@ -464,28 +593,28 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
                   </div>
                   {(complaint.helpFormDetails.suedForUnpaidFees === 'Yes' ||
                     complaint.helpFormDetails.alreadyBeforeCourtOrTribunal === 'Yes') && (
-                    <div
-                      style={{
-                        marginTop: '10px',
-                        padding: '8px 12px',
-                        borderRadius: '6px',
-                        background: 'var(--acc-red-soft)',
-                        border: '1px solid var(--acc-red-border)',
-                        color: 'var(--acc-red-text)',
-                        fontSize: '0.78rem',
-                        fontWeight: 600
-                      }}
-                    >
-                      <i className="fa-solid fa-triangle-exclamation" style={{ marginRight: '6px' }}></i>
-                      Jurisdictional Flag:{' '}
-                      {complaint.helpFormDetails.suedForUnpaidFees === 'Yes'
-                        ? `Advocate sued for unpaid fees (${complaint.helpFormDetails.suedCommencementDate || 'date not given'}). `
-                        : ''}
-                      {complaint.helpFormDetails.alreadyBeforeCourtOrTribunal === 'Yes'
-                        ? `Matter already before Court/Tribunal (${complaint.helpFormDetails.alreadyBeforeCourtDetails || 'details pending'}).`
-                        : ''}
-                    </div>
-                  )}
+                      <div
+                        style={{
+                          marginTop: '10px',
+                          padding: '8px 12px',
+                          borderRadius: '6px',
+                          background: 'var(--acc-red-soft)',
+                          border: '1px solid var(--acc-red-border)',
+                          color: 'var(--acc-red-text)',
+                          fontSize: '0.78rem',
+                          fontWeight: 600
+                        }}
+                      >
+                        <i className="fa-solid fa-triangle-exclamation" style={{ marginRight: '6px' }}></i>
+                        Jurisdictional Flag:{' '}
+                        {complaint.helpFormDetails.suedForUnpaidFees === 'Yes'
+                          ? `Advocate sued for unpaid fees (${complaint.helpFormDetails.suedCommencementDate || 'date not given'}). `
+                          : ''}
+                        {complaint.helpFormDetails.alreadyBeforeCourtOrTribunal === 'Yes'
+                          ? `Matter already before Court/Tribunal (${complaint.helpFormDetails.alreadyBeforeCourtDetails || 'details pending'}).`
+                          : ''}
+                      </div>
+                    )}
                   {complaint.helpFormDetails.signatureDataUrl && (
                     <div style={{ marginTop: '10px', display: 'flex', alignItems: 'center', gap: '12px' }}>
                       <img
@@ -504,123 +633,84 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
               <div>
                 <h4 style={{ fontSize: '0.95rem', fontWeight: 800, marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--acc-brand-heading)' }}>
                   <i className="fa-solid fa-paperclip" style={{ color: 'var(--acc-accent)' }}></i>
-                  Attached Evidence & OCR Exhibits ({complaint.evidence.length})
+                  Attached Evidence ({complaint.evidence.length})
                 </h4>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '12px' }}>
-                  {complaint.evidence.map((ev) => (
-                    <div
-                      key={ev.id}
-                      style={{
-                        padding: '12px',
-                        borderRadius: '12px',
-                        background: 'var(--subtle-surface)',
-                        border: '1px solid var(--subtle-border)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '8px'
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <i
-                          className={`fa-solid ${ev.type === 'pdf'
+                  {complaint.evidence.map((ev) => {
+                    const summaryText = cleanExhibitSummary(ev.ocrExtractedSummary);
+                    return (
+                      <div
+                        key={ev.id}
+                        style={{
+                          padding: '12px',
+                          borderRadius: '12px',
+                          background: 'var(--subtle-surface)',
+                          border: '1px solid var(--subtle-border)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '8px'
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                          <i
+                            className={`fa-solid ${ev.type === 'pdf'
                               ? 'fa-file-pdf'
                               : ev.type === 'image'
                                 ? 'fa-file-image'
                                 : 'fa-file-video'
-                            }`}
-                          style={{
-                            fontSize: '1.2rem',
-                            color:
-                              ev.type === 'pdf'
-                                ? 'var(--acc-red-text)'
-                                : ev.type === 'image'
-                                  ? 'var(--acc-accent)'
-                                  : 'var(--acc-mahogany-text)'
-                          }}
-                        ></i>
-                        <div style={{ overflow: 'hidden' }}>
-                          <div style={{ fontSize: '0.82rem', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {ev.name}
+                              }`}
+                            style={{
+                              fontSize: '1.2rem',
+                              color:
+                                ev.type === 'pdf'
+                                  ? 'var(--acc-red-text)'
+                                  : ev.type === 'image'
+                                    ? 'var(--acc-accent)'
+                                    : 'var(--acc-mahogany-text)'
+                            }}
+                          ></i>
+                          <div style={{ overflow: 'hidden' }}>
+                            <div style={{ fontSize: '0.82rem', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {ev.name}
+                            </div>
+                            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                              {ev.documentCategory} • {formatFileSize(ev.sizeBytes)}
+                            </div>
                           </div>
-                          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                            {ev.documentCategory} • {formatFileSize(ev.sizeBytes)}
+                        </div>
+
+                        {ev.type === 'image' && (
+                          <img
+                            src={ev.url}
+                            alt={ev.name}
+                            style={{ width: '100%', height: '130px', objectFit: 'cover', borderRadius: '8px' }}
+                          />
+                        )}
+
+                        {ev.type === 'video' && (
+                          <video
+                            src={ev.url}
+                            controls
+                            style={{ width: '100%', height: '130px', borderRadius: '8px', background: '#000' }}
+                          />
+                        )}
+
+                        {summaryText && (
+                          <div
+                            style={{
+                              fontSize: '0.72rem',
+                              padding: '6px 8px',
+                              borderRadius: '6px',
+                              background: 'var(--acc-green-soft)',
+                              color: 'var(--acc-green-text)'
+                            }}
+                          >
+                            <i className="fa-solid fa-check-double"></i> {summaryText}
                           </div>
-                        </div>
+                        )}
                       </div>
-
-                      {ev.type === 'image' && (
-                        <img
-                          src={ev.url}
-                          alt={ev.name}
-                          style={{ width: '100%', height: '130px', objectFit: 'cover', borderRadius: '8px' }}
-                        />
-                      )}
-
-                      {ev.type === 'video' && (
-                        <video
-                          src={ev.url}
-                          controls
-                          style={{ width: '100%', height: '130px', borderRadius: '8px', background: '#000' }}
-                        />
-                      )}
-
-                      {ev.ocrExtractedSummary && (
-                        <div
-                          style={{
-                            fontSize: '0.72rem',
-                            padding: '6px 8px',
-                            borderRadius: '6px',
-                            background: 'var(--acc-green-soft)',
-                            color: 'var(--acc-green-text)'
-                          }}
-                        >
-                          <i className="fa-solid fa-check-double"></i> {ev.ocrExtractedSummary}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <h4 style={{ fontSize: '0.95rem', fontWeight: 800, marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--acc-brand-heading)' }}>
-                  <i className="fa-solid fa-clock-rotate-left" style={{ color: 'var(--acc-mahogany-text)' }}></i>
-                  Immutable Case Audit Log & Notification History
-                </h4>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  {complaint.timeline.map((tl) => (
-                    <div
-                      key={tl.id}
-                      style={{
-                        padding: '12px 14px',
-                        borderRadius: '10px',
-                        background: 'var(--subtle-surface)',
-                        border: '1px solid var(--subtle-border)',
-                        borderLeft: '3px solid #94510d',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'flex-start',
-                        gap: '12px',
-                        flexWrap: 'wrap'
-                      }}
-                    >
-                      <div>
-                        <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-main)' }}>
-                          {tl.title}
-                        </div>
-                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                          {tl.description}
-                        </div>
-                        <div style={{ fontSize: '0.7rem', color: 'var(--acc-accent)', marginTop: '4px', fontWeight: 600 }}>
-                          Actor: {tl.actor}
-                          {tl.channelNotified && ` • Notified via: ${tl.channelNotified.join(', ')}`}
-                        </div>
-                      </div>
-                      <span style={{ fontSize: '0.72rem', fontFamily: 'JetBrains Mono', color: 'var(--text-dim)' }}>
-                        {formatDateTime(tl.timestamp)}
-                      </span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             </>
@@ -706,6 +796,17 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
                       </option>
                     ))}
                   </select>
+                  {category === 'Other' && (
+                    <input
+                      type="text"
+                      className="form-input"
+                      style={{ marginTop: '8px' }}
+                      placeholder="Specify misconduct type..."
+                      value={categoryOtherText}
+                      onChange={(e) => setCategoryOtherText(e.target.value)}
+                      required
+                    />
+                  )}
                 </div>
 
                 <div>
@@ -721,6 +822,17 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
                       </option>
                     ))}
                   </select>
+                  {legalMatterType === 'Other' && (
+                    <input
+                      type="text"
+                      className="form-input"
+                      style={{ marginTop: '8px' }}
+                      placeholder="Specify nature of legal matter..."
+                      value={legalMatterOtherText}
+                      onChange={(e) => setLegalMatterOtherText(e.target.value)}
+                      required
+                    />
+                  )}
                 </div>
               </div>
 
@@ -778,7 +890,18 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
                       <option value="Fee Agreement">Fee Agreement</option>
                       <option value="Demand Letter / Court Order">Demand Letter / Court Order</option>
                       <option value="Video / Audio Recording">Video / Audio Recording</option>
+                      <option value="Other">Other</option>
                     </select>
+                    {docCategory === 'Other' && (
+                      <input
+                        type="text"
+                        className="form-input"
+                        style={{ width: '200px', padding: '6px 10px', fontSize: '0.78rem' }}
+                        placeholder="Specify exhibit category..."
+                        value={docCategoryOtherText}
+                        onChange={(e) => setDocCategoryOtherText(e.target.value)}
+                      />
+                    )}
                     <input
                       ref={fileInputRef}
                       type="file"
@@ -799,13 +922,12 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
                       onClick={() => fileInputRef.current?.click()}
                     >
                       <i
-                        className={`fa-solid ${
-                          uploadMediaKind === 'image'
+                        className={`fa-solid ${uploadMediaKind === 'image'
                             ? 'fa-file-image'
                             : uploadMediaKind === 'video'
                               ? 'fa-film'
                               : 'fa-file-pdf'
-                        }`}
+                          }`}
                         style={{ color: 'var(--acc-accent)' }}
                       ></i>
                       <span>
@@ -836,10 +958,10 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                         <i
                           className={`fa-solid ${ev.type === 'pdf'
-                              ? 'fa-file-pdf'
-                              : ev.type === 'image'
-                                ? 'fa-file-image'
-                                : 'fa-file-video'
+                            ? 'fa-file-pdf'
+                            : ev.type === 'image'
+                              ? 'fa-file-image'
+                              : 'fa-file-video'
                             }`}
                           style={{ color: 'var(--acc-accent)' }}
                         ></i>

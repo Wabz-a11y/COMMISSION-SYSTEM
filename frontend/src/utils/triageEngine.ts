@@ -162,33 +162,26 @@ export const runJuriAITriage = (params: {
             : 'severity of professional misconduct / high-value forensic audit'
         }.`;
 
-  const briefLines = [
-    `• **Misconduct Classification:** ${suggestedCategory} (${params.legalMatterType}) — Confidence: 96%.`,
-    `• **Financial Claim at Stake:** ${formatKes(amount)} (${urgency} Priority).`,
-    `• **Advocate Registry Check:** ${
-      matchedAdv
-        ? `${matchedAdv.name} (${matchedAdv.lskNumber}) — Status: ${matchedAdv.practisingStatus}. ${
-            repeatOffenderFlag
-              ? `⚠️ REPEAT OFFENDER ALERT (${priorComplaints} active complaints on record).`
-              : 'No repeat-offender red flags.'
-          }`
-        : `${params.advocateName || 'Respondent Advocate'} (${params.advocateLskNumber || 'LSK Pending Verification'}).`
-    }`,
-    `• **ADR Routing Decision:** ${adrEligible ? 'Recommended for Fast-Track Early ADR (est. 21–35 days)' : 'Route to Formal Preliminary Assessment / Investigation'} (${params.evidenceCount} exhibit(s) attached).`
+  const briefParts = [
+    `Alleged ${suggestedCategory} in a ${params.legalMatterType} matter against ${
+      matchedAdv ? `${matchedAdv.name} (${matchedAdv.lskNumber})` : params.advocateName || 'Respondent Advocate'
+    }.`,
+    `Claimed amount: ${formatKes(amount)} (${urgency} Priority) with ${params.evidenceCount} attached document(s).`,
+    adrReason
   ];
 
   if (params.suedForUnpaidFees === 'Yes') {
-    briefLines.push(
-      '• **⚠️ JURISDICTIONAL ALERT (Q11i):** Complainant indicated the advocate has commenced court proceedings for unpaid legal fees. Generally, the ACC cannot handle a complaint once recovery proceedings have commenced.'
+    briefParts.push(
+      'Jurisdictional Alert: Complainant indicated the advocate has commenced court proceedings for unpaid legal fees.'
     );
   }
   if (params.alreadyBeforeCourtOrTribunal === 'Yes') {
-    briefLines.push(
-      '• **⚠️ SUB JUDICE ALERT:** Complainant indicated this matter is already before a Court or the Advocates Disciplinary Tribunal. Verify jurisdiction before taking action.'
+    briefParts.push(
+      'Sub Judice Alert: Complainant indicated this matter is already before a Court or the Advocates Disciplinary Tribunal.'
     );
   }
 
-  const executiveBrief = briefLines.join('\n');
+  const executiveBrief = briefParts.join(' ');
 
   return {
     suggestedCategory,

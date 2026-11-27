@@ -8,12 +8,7 @@ import {
   NavTab,
   SystemNotification
 } from './types';
-import {
-  INITIAL_CITIZEN_PROFILE,
-  INITIAL_COMPLAINTS,
-  INITIAL_NOTIFICATIONS,
-  KENYA_ADVOCATES_REGISTRY
-} from './utils/accData';
+import { INITIAL_CITIZEN_PROFILE } from './utils/accData';
 import {
   clearAllNotificationsApi,
   createComplaintApi,
@@ -52,9 +47,9 @@ export const App: React.FC = () => {
   }, [currentTab]);
 
   const [user, setUser] = useState<CitizenProfile>(INITIAL_CITIZEN_PROFILE);
-  const [complaints, setComplaints] = useState<ComplaintCase[]>(INITIAL_COMPLAINTS);
-  const [advocates, setAdvocates] = useState<AdvocateRecord[]>(KENYA_ADVOCATES_REGISTRY);
-  const [notifications, setNotifications] = useState<SystemNotification[]>(INITIAL_NOTIFICATIONS);
+  const [complaints, setComplaints] = useState<ComplaintCase[]>([]);
+  const [advocates, setAdvocates] = useState<AdvocateRecord[]>([]);
+  const [notifications, setNotifications] = useState<SystemNotification[]>([]);
 
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {

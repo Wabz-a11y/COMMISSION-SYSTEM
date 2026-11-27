@@ -1,9 +1,9 @@
 CASE_STAGES = [
     {
         'index': 0,
-        'label': 'Intake & OCR Triage',
-        'shortLabel': '1. Intake & OCR',
-        'description': 'Sworn affidavit, receipts, and evidence digitized via OCR and classified by Juri NLP.',
+        'label': 'Intake & Initial Review',
+        'shortLabel': '1. Intake & Review',
+        'description': 'Complaint details and supporting documents received and reviewed by Juri.',
     },
     {
         'index': 1,

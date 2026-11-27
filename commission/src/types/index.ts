@@ -18,7 +18,8 @@ export type MisconductCategory =
   | 'Undercutting'
   | 'Failure to Respond to Commission Correspondence'
   | 'Delay / Failure to Prosecute Matter'
-  | 'Other';
+  | 'Other'
+  | (string & {});
 
 export type LegalMatterType =
   | 'Insurance Payout / Personal Injury'
@@ -28,11 +29,13 @@ export type LegalMatterType =
   | 'Employment / Labor Award'
   | 'Matrimonial / Family Property'
   | 'Criminal Defence / Appeal'
-  | 'Other';
+  | 'Other'
+  | (string & {});
 
 export type CaseStageIndex = 0 | 1 | 2 | 3 | 4;
 
 export type CaseStatusLabel =
+  | 'Intake & Initial Review'
   | 'Intake & OCR Triage'
   | 'Preliminary Assessment'
   | 'ADR Routing & Advocate Response'
@@ -50,7 +53,9 @@ export type DocumentExhibitCategory =
   | 'Correspondence Copy'
   | 'Police Abstract'
   | 'Video / Audio Recording'
-  | 'Supporting Exhibit';
+  | 'Supporting Exhibit'
+  | 'Other'
+  | (string & {});
 
 export interface EvidenceAttachment {
   id: string;
@@ -116,7 +121,8 @@ export interface AccHelpFormDetails {
   authorisedOnBehalf?: 'Yes' | 'No';
 
   // Section 2: Advocate & Prior Raising / Fees / New Advocate
-  respondentType?: 'Advocate' | 'Law Firm' | 'Employee of Law Firm';
+  respondentType?: 'Advocate' | 'Law Firm' | 'Employee of Law Firm' | 'Other';
+  respondentTypeOtherText?: string;
   advocateSurname: string;
   advocateFirstName: string;
   advocateOtherName: string;
@@ -131,11 +137,11 @@ export interface AccHelpFormDetails {
   advocateMobilePhone: string;
   advocateEmail: string;
   relationshipToAdvocate:
-    | 'I am a client'
-    | 'I am a former client'
-    | 'I am an opposing party'
-    | 'I am an opposing advocate'
-    | 'Other';
+  | 'I am a client'
+  | 'I am a former client'
+  | 'I am an opposing party'
+  | 'I am an opposing advocate'
+  | 'Other';
   relationshipOtherText?: string;
   firstContactDate?: string;
   lastContactDate?: string;
@@ -221,6 +227,35 @@ export interface AccHelpFormDetails {
   signatureDataUrl?: string;
 }
 
+export interface JuriCitizenAssessment {
+  accJurisdictionValid: boolean;
+  jurisdictionVerdict: string;
+  priorityTier: UrgencyLevel;
+  priorityScore: number;
+  priorityReason: string;
+  summary: string;
+  evidenceReviewed: string[];
+  keyFindings: string[];
+  nextStepsForComplainant: string[];
+  referralBody?: string | null;
+  admissibilityFlags?: string[];
+  assessedAt: string;
+  assessedBy: string;
+}
+
+export interface JuriCounselBrief {
+  executiveSummary: string;
+  verificationVerdict: string;
+  agreedWithCitizenAgent: boolean;
+  priorityTier: UrgencyLevel;
+  adrEligible?: boolean;
+  recommendedTrack: string;
+  recommendedActions: string[];
+  riskFlags: string[];
+  reviewedAt: string;
+  reviewedBy: string;
+}
+
 export interface ComplaintCase {
   id: string; // e.g., ACC-2026-4161
   title: string;
@@ -245,8 +280,15 @@ export interface ComplaintCase {
   assignedCounsel: string;
   narrative: string;
   adrEligible: boolean;
-  adrStatus: 'Recommended for Early ADR' | 'In ADR Mediation' | 'Formal Investigation Required' | 'ADR Settlement Reached';
+  adrStatus:
+  | 'Recommended for Early ADR'
+  | 'In ADR Mediation'
+  | 'Formal Investigation Required'
+  | 'ADR Settlement Reached'
+  | 'Jurisdictional Review Required';
   aiSummaryBrief: string;
+  juriCitizenAssessment?: JuriCitizenAssessment;
+  juriCounselBrief?: JuriCounselBrief;
   evidence: EvidenceAttachment[];
   timeline: CaseTimelineEvent[];
   helpFormDetails?: AccHelpFormDetails;

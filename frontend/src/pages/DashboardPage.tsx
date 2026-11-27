@@ -18,7 +18,7 @@ const ITEMS_PER_PAGE = 5;
 const getShortStageBadge = (stageIndex: number): string => {
   switch (stageIndex) {
     case 0:
-      return 'INTAKE & OCR';
+      return 'INTAKE & REVIEW';
     case 1:
       return 'ASSESSMENT';
     case 2:
@@ -309,7 +309,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     {/* Concise Highlight + Modal Trigger Hint */}
                     <div className="acc-submission-highlight">
                       <span style={{ color: 'var(--text-main)', fontWeight: 500 }}>
-                        {c.title} <span style={{ color: 'var(--text-muted)' }}>• {c.advocateName}</span>
+                        {c.title}
+                        {c.advocateName &&
+                          !c.title.toLowerCase().includes(c.advocateName.toLowerCase()) && (
+                            <span style={{ color: 'var(--text-muted)' }}> • {c.advocateName}</span>
+                          )}
                       </span>
                       <span
                         style={{

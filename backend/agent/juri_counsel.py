@@ -9,11 +9,12 @@ Role:
   notices, and performs live LSK verification lookups.
 """
 
+from datetime import datetime, timezone
 import json
 import re
 from typing import Any, Callable, Dict, List, Optional
 
-from api.seed_data import STATUTORY_MANDATE
+from api.constants import STATUTORY_MANDATE
 from .a2a_bus import a2a_bus
 from .guardrails import check_input_guardrails, filter_output_guardrails
 from .llm_client import call_gemini, detect_kiswahili, get_active_model, get_runtime_context_block, list_available_models
@@ -391,4 +392,225 @@ def handle_counsel_query(
         ),
         'language': 'Kiswahili' if is_sw else 'English',
         'suggestions': suggestions,
+    }
+
+
+def _extract_counsel_json(raw_text: Optional[str]) -> Optional[Dict[str, Any]]:
+    if not raw_text:
+        return None
+    cleaned = raw_text.strip()
+    cleaned = re.sub(r'^```(?:json)?\s*', '', cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r'\s*```$', '', cleaned)
+    start = cleaned.find('{')
+    end = cleaned.rfind('}')
+    if start == -1 or end == -1 or end <= start:
+        return None
+    try:
+        parsed = json.loads(cleaned[start:end + 1])
+        return parsed if isinstance(parsed, dict) else None
+    except Exception:
+        return None
+
+
+def curate_counsel_brief(
+    case_doc: Dict[str, Any],
+    citizen_assessment: Optional[Dict[str, Any]] = None,
+    advocates: Optional[List[Dict[str, Any]]] = None,
+    all_complaints: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """
+    Juri Counsel independent verification & Commission brief curation:
+    1. Reads Juri Citizen's intake assessment (passed directly or pulled from A2A bus).
+    2. Independently reviews the complaint particulars, attached evidence, and advocate history.
+    3. Confirms Juri Citizen's findings and curates a concise executive summary + concrete Commission action plan.
+    """
+    case_id = str(case_doc.get('id') or 'UNASSIGNED')
+    if citizen_assessment is None:
+        a2a_msgs = a2a_bus.get_messages(recipient='juri_counsel', case_id=case_id, limit=5)
+        if a2a_msgs and isinstance(a2a_msgs[0].get('payload'), dict):
+            citizen_assessment = a2a_msgs[0]['payload']
+        else:
+            citizen_assessment = {}
+
+    advocate_name = str(case_doc.get('advocateName') or 'Respondent Advocate').strip()
+    advocate_lsk = str(case_doc.get('advocateLskNumber') or 'Pending LSK Verification').strip()
+    category = str(case_doc.get('category') or 'Professional Misconduct').strip()
+    matter_type = str(case_doc.get('legalMatterType') or 'Legal Matter').strip()
+    claimed_kes = float(case_doc.get('claimedAmountKes') or 0)
+    narrative = str(case_doc.get('narrative') or '').strip()
+    hf = case_doc.get('helpFormDetails') or {}
+    evidence = case_doc.get('evidence') or []
+
+    # Check advocate registry & prior docket history
+    matched_adv = None
+    for adv in (advocates or []):
+        if (advocate_lsk and adv.get('lskNumber', '').lower() == advocate_lsk.lower()) or (
+            advocate_name and advocate_name.lower() in adv.get('name', '').lower()
+        ):
+            matched_adv = adv
+            break
+
+    prior_cases = [
+        c for c in (all_complaints or [])
+        if c.get('id') != case_id and (
+            (advocate_lsk and advocate_lsk != 'LSK/PENDING' and str(c.get('advocateLskNumber') or '').lower() == advocate_lsk.lower())
+            or (advocate_name and advocate_name.lower() in str(c.get('advocateName') or '').lower())
+        )
+    ]
+    repeat_flag = bool((matched_adv and matched_adv.get('repeatOffenderFlag')) or len(prior_cases) >= 2)
+
+    acc_valid = bool(citizen_assessment.get('accJurisdictionValid', True))
+    priority_tier = str(citizen_assessment.get('priorityTier') or case_doc.get('urgency') or 'Standard')
+    if repeat_flag and priority_tier in ('Standard', 'Medium'):
+        priority_tier = 'High'
+
+    adr_eligible = (
+        acc_valid
+        and (not matched_adv or matched_adv.get('practisingStatus') != 'Suspended')
+        and (
+            category in ('Overcharging / Fee Dispute', 'Failure to Account', 'Failure to Keep Client Informed')
+            or (category == 'Withholding Client Funds' and claimed_kes <= 2_500_000)
+        )
+    )
+
+    if not acc_valid:
+        default_track = 'Jurisdictional Verification & Written Referral'
+    elif adr_eligible:
+        default_track = 'Fast-Track Early ADR Mediation (21–35 Days)'
+    else:
+        default_track = 'Formal Preliminary Assessment & Investigation'
+
+    risk_flags: List[str] = list(citizen_assessment.get('admissibilityFlags') or [])
+    if repeat_flag:
+        risk_flags.append(
+            f"Repeat-offender pattern detected: {advocate_name} has {len(prior_cases)} other complaint(s) on record."
+        )
+    if matched_adv and matched_adv.get('practisingStatus') == 'Suspended':
+        risk_flags.append(f"Advocate practising status is currently Suspended ({advocate_lsk}).")
+    if len(evidence) == 0:
+        risk_flags.append('No supporting documents attached yet — request copies during preliminary assessment.')
+
+    default_summary = (
+        citizen_assessment.get('summary')
+        or (
+            f"Complaint {case_id} alleges {category.lower()} against {advocate_name} ({advocate_lsk}) "
+            f"in a {matter_type.lower()} matter"
+            f"{f' involving {format_kes(claimed_kes)}' if claimed_kes > 0 else ''}."
+        )
+    )
+    default_verification = (
+        f"Juri Counsel independently reviewed the complaint particulars and {len(evidence)} attached file(s), "
+        f"confirming Juri Citizen’s intake assessment ({'ACC jurisdiction valid' if acc_valid else 'jurisdictional bar flagged'})."
+    )
+    referral_body = citizen_assessment.get('referralBody')
+    if not acc_valid:
+        referral_clause = f' and referring them to {referral_body}' if referral_body else ''
+        default_actions = [
+            'Verify the jurisdictional flag raised during intake (Section 53(1) Cap 16 / Q11i / sub judice check).',
+            f"Issue a written determination notifying {case_doc.get('complainantName', 'the complainant')} of the jurisdictional outcome{referral_clause}.",
+            'Close or archive the docket entry once the written advisory is dispatched.'
+        ]
+    elif adr_eligible:
+        default_actions = [
+            f"Verify {advocate_name}’s current LSK practising certificate ({advocate_lsk}) and confirm attached exhibits.",
+            'Issue a 21-day Show Cause / Response notice to the respondent advocate with copies of the complaint.',
+            f"Route the dispute to In-House Dispute Resolution (Early ADR) for mediated settlement of {format_kes(claimed_kes)}."
+            if claimed_kes > 0
+            else 'Route the dispute to In-House Dispute Resolution (Early ADR) for mediated resolution.'
+        ]
+    else:
+        default_actions = [
+            f"Verify {advocate_name}’s LSK practising status ({advocate_lsk}) and review all {len(evidence)} attached exhibit(s).",
+            'Issue a formal 21-day Show Cause notice under Section 53(3A) of the Advocates Act (Cap 16).',
+            'Prepare the file for formal investigation and possible prosecution before the Advocates Disciplinary Tribunal.'
+        ]
+
+    # Ask Juri Counsel LLM to verify & curate a sharp Commission brief
+    llm_input = {
+        'caseId': case_id,
+        'complainantName': case_doc.get('complainantName', ''),
+        'advocateName': advocate_name,
+        'advocateLskNumber': advocate_lsk,
+        'lawFirmName': case_doc.get('lawFirmName', ''),
+        'category': category,
+        'legalMatterType': matter_type,
+        'claimedAmountKes': claimed_kes,
+        'narrative': narrative[:1800],
+        'workInstructed': str(hf.get('workInstructedDescription') or '')[:700],
+        'evidenceCount': len(evidence),
+        'evidenceNames': [str(ev.get('name') or '') for ev in evidence[:6]],
+        'repeatOffenderFlag': repeat_flag,
+        'priorComplaintsCount': len(prior_cases),
+        'juriCitizenAssessment': {
+            'accJurisdictionValid': acc_valid,
+            'jurisdictionVerdict': citizen_assessment.get('jurisdictionVerdict'),
+            'priorityTier': citizen_assessment.get('priorityTier'),
+            'summary': citizen_assessment.get('summary'),
+            'admissibilityFlags': risk_flags,
+        },
+    }
+
+    system_prompt = (
+        'You are Juri Counsel, the internal State Counsel assistant for the Advocates Complaints Commission (ACC) of Kenya.\n'
+        f'Statutory mandate: {STATUTORY_MANDATE}.\n'
+        'You have received Juri Citizen’s intake assessment together with the raw complaint record. '
+        'Independently verify what Juri Citizen reported and curate a clear, actionable State Counsel brief.\n'
+        'Return ONLY a valid JSON object (no markdown fences, no commentary) with these exact keys:\n'
+        '{\n'
+        '  "executiveSummary": "2-3 crisp plain-English sentences summarizing what this complaint is about and the core issue at stake",\n'
+        '  "verificationVerdict": "1-2 sentences confirming or refining Juri Citizen’s intake findings after checking the complaint",\n'
+        '  "agreedWithCitizenAgent": boolean,\n'
+        '  "priorityTier": "Critical" | "High" | "Medium" | "Standard",\n'
+        '  "recommendedTrack": "concise track name e.g. Fast-Track Early ADR (21–35 Days), Formal Investigation, or Jurisdictional Verification & Referral",\n'
+        '  "recommendedActions": ["3 concise, concrete action steps for Commission State Counsel to verify and process this file"],\n'
+        '  "riskFlags": ["0 to 3 key risk, repeat-offender, or jurisdictional flags"]\n'
+        '}\n'
+        'Never mention "OCR". Keep every sentence clear, professional, and immediately actionable for State Counsel.'
+    )
+
+    parsed_llm = None
+    try:
+        reply, _, _ = call_gemini(
+            system_prompt=system_prompt,
+            query=f'Verify and curate Commission brief:\n{json.dumps(llm_input)}',
+            temperature=0.2,
+            max_tokens=650,
+            portal='commission',
+        )
+        parsed_llm = _extract_counsel_json(reply)
+    except Exception:
+        parsed_llm = None
+
+    if parsed_llm:
+        executive_summary = str(parsed_llm.get('executiveSummary') or default_summary).strip()
+        verification_verdict = str(parsed_llm.get('verificationVerdict') or default_verification).strip()
+        agreed = bool(parsed_llm.get('agreedWithCitizenAgent', True))
+        llm_tier = str(parsed_llm.get('priorityTier') or '').strip()
+        if llm_tier in ('Critical', 'High', 'Medium', 'Standard'):
+            priority_tier = llm_tier
+        recommended_track = str(parsed_llm.get('recommendedTrack') or default_track).strip()
+        recommended_actions = [
+            str(x).strip() for x in (parsed_llm.get('recommendedActions') or []) if str(x).strip()
+        ][:4] or default_actions
+        llm_flags = [str(x).strip() for x in (parsed_llm.get('riskFlags') or []) if str(x).strip()][:4]
+        combined_flags = list(dict.fromkeys(risk_flags + llm_flags))
+    else:
+        executive_summary = default_summary
+        verification_verdict = default_verification
+        agreed = True
+        recommended_track = default_track
+        recommended_actions = default_actions
+        combined_flags = risk_flags
+
+    return {
+        'executiveSummary': executive_summary,
+        'verificationVerdict': verification_verdict,
+        'agreedWithCitizenAgent': agreed,
+        'priorityTier': priority_tier,
+        'adrEligible': adr_eligible,
+        'recommendedTrack': recommended_track,
+        'recommendedActions': recommended_actions,
+        'riskFlags': combined_flags,
+        'reviewedAt': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
+        'reviewedBy': 'Juri Counsel',
     }

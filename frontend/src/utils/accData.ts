@@ -1,12 +1,12 @@
-import { AdvocateRecord, CitizenProfile, ComplaintCase, SystemNotification } from '../types';
+import { AdvocateRecord, CitizenProfile } from '../types';
 
 export const CASE_STAGES: { index: number; label: string; shortLabel: string; description: string; icon: string }[] = [
   {
     index: 0,
-    label: 'Intake & OCR Triage',
-    shortLabel: '1. Intake & OCR',
-    description: 'Sworn affidavit, receipts, and evidence digitized via OCR and classified by Juri NLP.',
-    icon: 'fa-file-Waveform'
+    label: 'Intake & Initial Review',
+    shortLabel: '1. Intake & Review',
+    description: 'Complaint particulars and supporting copies received and reviewed by Juri.',
+    icon: 'fa-file-lines'
   },
   {
     index: 1,
@@ -74,7 +74,3 @@ export const INITIAL_CITIZEN_PROFILE: CitizenProfile = {
 };
 
 export const KENYA_ADVOCATES_REGISTRY: AdvocateRecord[] = [];
-
-export const INITIAL_COMPLAINTS: ComplaintCase[] = [];
-
-export const INITIAL_NOTIFICATIONS: SystemNotification[] = [];

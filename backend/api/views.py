@@ -9,6 +9,8 @@ from django.views.decorators.csrf import csrf_exempt
 
 from .agent_service import (
     a2a_bus,
+    assess_submitted_complaint,
+    curate_counsel_brief,
     format_kes,
     get_active_model,
     get_elevenlabs_voice_session,
@@ -29,7 +31,7 @@ from .database import (
     strip_mongo_id,
 )
 from .lsk_service import search_lsk_advocates_live
-from .seed_data import CASE_STAGES, INITIAL_CITIZEN_PROFILE
+from .constants import CASE_STAGES, INITIAL_CITIZEN_PROFILE
 from services.notification_dispatcher import (
     dispatch_case_updated_notifications,
     dispatch_complaint_filed_notifications,
@@ -158,7 +160,7 @@ def complaints_collection_view(request):
 
         new_case = {
             'id': case_id,
-            'title': (body.get('title') or f'{category} — {advocate_name}').strip(),
+            'title': (body.get('title') or f'{category} ({matter_type})').strip(),
             'complainantName': complainant_name,
             'complainantIdNumber': (body.get('complainantIdNumber') or '').strip(),
             'complainantPhone': (body.get('complainantPhone') or '').strip(),
@@ -175,7 +177,7 @@ def complaints_collection_view(request):
             'submittedAt': now,
             'updatedAt': now,
             'stageIndex': 0,
-            'status': 'Intake & OCR Triage',
+            'status': 'Intake & Initial Review',
             'urgency': urgency,
             'assignedCounsel': (
                 'Lydia Ochako (ACC Deputy Chief State Counsel)'
@@ -192,24 +194,54 @@ def complaints_collection_view(request):
                 'id': f'tl-{int(time.time() * 1000)}',
                 'stageIndex': 0,
                 'title': 'Complaint Submitted via Official ACC Help Form',
-                'description': f'Classified under "{category}" ({urgency} urgency • {format_kes(claimed)}). {adr_status}.',
+                'description': f'Classified under "{category}" ({urgency} priority • {format_kes(claimed)}). {adr_status}.',
                 'timestamp': now,
                 'actor': complainant_name,
                 'channelNotified': channels,
             }],
         }
 
-        db.complaints.insert_one(new_case)
-
-        # Juri Citizen scans text + attachments and dispatches Intake Intelligence Brief to Juri Counsel via A2A bus
+        # ── Step 1: Juri Citizen processes complaint + evidence, checks ACC jurisdiction,
+        #            ranks priority, curates citizen next steps, and dispatches A2A handoff to Juri Counsel.
+        # ── Step 2: Juri Counsel independently verifies Juri Citizen's findings and curates
+        #            the Commission executive summary & action plan.
+        citizen_assessment = None
+        counsel_brief = None
         try:
-            scan_complaint_and_attachments(
+            all_existing = [strip_mongo_id(c) for c in db.complaints.find({})]
+            citizen_assessment = assess_submitted_complaint(
                 new_case,
                 media_loader=lambda mid: db.media_files.find_one({'id': mid}),
                 publish_to_counsel=True,
             )
-        except Exception:
-            pass
+            counsel_brief = curate_counsel_brief(
+                new_case,
+                citizen_assessment=citizen_assessment,
+                advocates=advocates,
+                all_complaints=all_existing,
+            )
+            new_case['juriCitizenAssessment'] = citizen_assessment
+            new_case['juriCounselBrief'] = counsel_brief
+            new_case['urgency'] = counsel_brief.get('priorityTier') or citizen_assessment.get('priorityTier') or urgency
+            urgency = new_case['urgency']
+            new_case['adrEligible'] = bool(counsel_brief.get('adrEligible', adr_eligible))
+            adr_status = (
+                'Recommended for Early ADR'
+                if new_case['adrEligible']
+                else (
+                    'Jurisdictional Review Required'
+                    if not citizen_assessment.get('accJurisdictionValid', True)
+                    else 'Formal Investigation Required'
+                )
+            )
+            new_case['adrStatus'] = adr_status
+            new_case['aiSummaryBrief'] = counsel_brief.get('executiveSummary') or citizen_assessment.get('summary') or new_case['aiSummaryBrief']
+            if urgency == 'Critical':
+                new_case['assignedCounsel'] = 'Lydia Ochako (ACC Deputy Chief State Counsel)'
+        except Exception as exc:
+            print(f'[ACC-Backend] Juri Citizen/Counsel intake pipeline fallback ({exc})')
+
+        db.complaints.insert_one(new_case)
 
         # Automatically use the complaint form's saved email & phone (+ automatic In-App) for notifications
         form_email = (new_case.get('complainantEmail') or '').strip()
@@ -266,15 +298,32 @@ def complaints_collection_view(request):
         if dispatch_result.get('channelsDispatched'):
             channels = dispatch_result['channelsDispatched']
 
+        is_valid_for_acc = (citizen_assessment or {}).get('accJurisdictionValid', True)
+        citizen_verdict = (citizen_assessment or {}).get('jurisdictionVerdict') or ''
+        citizen_next_steps = (citizen_assessment or {}).get('nextStepsForComplainant') or []
+        first_step_note = f" Next step: {citizen_next_steps[0]}" if citizen_next_steps else ''
+
+        if not is_valid_for_acc:
+            notif_title = f'Jurisdiction Review Alert: {case_id}'
+            notif_message = (
+                f'Juri Citizen reviewed your complaint ({case_id}) and flagged that it may fall outside '
+                f'the ACC mandate: {citizen_verdict}.{first_step_note}'
+            )
+            notif_type = 'warning'
+        else:
+            notif_title = f'Complaint Registered & Reviewed: {case_id}'
+            notif_message = (
+                f'Your complaint "{new_case["title"]}" against {advocate_name} '
+                f'({format_kes(claimed)}) has been ranked {urgency} priority. {adr_status}.{first_step_note}'
+            )
+            notif_type = 'success'
+
         notif = {
             'id': notif_id,
-            'title': f'Complaint Filed & Digitized: {case_id}',
-            'message': (
-                f'Your ACC Help Form complaint "{new_case["title"]}" against {advocate_name} '
-                f'({format_kes(claimed)}) passed Juri Triage ({urgency} urgency). {adr_status}.'
-            ),
+            'title': notif_title,
+            'message': notif_message,
             'time': now,
-            'type': 'success',
+            'type': notif_type,
             'read': False,
             'caseId': case_id,
             'channelsDispatched': channels,
@@ -282,16 +331,19 @@ def complaints_collection_view(request):
         }
         db.notifications.insert_one(notif)
 
-        # Create isolated Commission staff notification for the assigned counsel (or root admin if unassigned)
+        # Create isolated Commission staff notification with Juri Counsel's verified summary & action prompt
         assigned_staff_id = _find_staff_id_by_name(new_case.get('assignedCounsel', '')) or 'staff-root-admin'
+        counsel_summary = (counsel_brief or {}).get('executiveSummary') or ''
+        counsel_track = (counsel_brief or {}).get('recommendedTrack') or adr_status
         _create_staff_notification(
             recipient_id=assigned_staff_id,
-            title=f'New Complaint Assigned ({case_id})',
+            title=f'Verify & Process New Complaint ({case_id} • {urgency})',
             message=(
-                f'{complainant_name} filed a {urgency} priority complaint against {advocate_name} '
-                f'({category} • {format_kes(claimed)}).'
+                f'Juri Counsel verified {case_id} ({complainant_name} vs {advocate_name} • {category}). '
+                f'Recommended track: {counsel_track}. '
+                f'{counsel_summary[:180] if counsel_summary else "Please verify particulars and begin processing."}'
             ),
-            notif_type='warning' if urgency == 'Critical' else 'info',
+            notif_type='warning' if (urgency == 'Critical' or not is_valid_for_acc) else 'info',
             case_id=case_id,
         )
 
@@ -306,6 +358,45 @@ def complaints_collection_view(request):
         return JsonResponse({'complaint': strip_mongo_id(new_case), 'notification': strip_mongo_id(notif)}, status=201)
 
     return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+
+@csrf_exempt
+def refresh_complaint_brief_view(request, case_id: str):
+    """Run Juri Citizen + Juri Counsel on an existing complaint to generate fresh structured briefs."""
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+    db = get_db()
+    existing = strip_mongo_id(db.complaints.find_one({'id': case_id}))
+    if not existing:
+        return JsonResponse({'error': f'Case {case_id} not found'}, status=404)
+
+    advocates = [strip_mongo_id(a) for a in db.advocates.find({})]
+    all_complaints = [strip_mongo_id(c) for c in db.complaints.find({})]
+
+    citizen_assessment = assess_submitted_complaint(
+        existing,
+        media_loader=lambda mid: db.media_files.find_one({'id': mid}),
+        publish_to_counsel=True,
+    )
+    counsel_brief = curate_counsel_brief(
+        existing,
+        citizen_assessment=citizen_assessment,
+        advocates=advocates,
+        all_complaints=all_complaints,
+    )
+
+    now = _now_iso()
+    updates = {
+        'updatedAt': now,
+        'juriCitizenAssessment': citizen_assessment,
+        'juriCounselBrief': counsel_brief,
+        'aiSummaryBrief': counsel_brief.get('executiveSummary') or citizen_assessment.get('summary') or existing.get('aiSummaryBrief', ''),
+        'urgency': counsel_brief.get('priorityTier') or citizen_assessment.get('priorityTier') or existing.get('urgency', 'Standard'),
+    }
+    db.complaints.update_one({'id': case_id}, {'$set': updates})
+    updated_doc = strip_mongo_id(db.complaints.find_one({'id': case_id}))
+    return JsonResponse({'complaint': updated_doc})
 
 
 @csrf_exempt
@@ -502,9 +593,174 @@ def upload_evidence_view(request):
         'url': media_url,
         'documentCategory': doc_category,
         'ocrVerified': True,
-        'ocrExtractedSummary': f'Juri OCR Verified Copy ({doc_category} • {file_type.upper()})',
+        'ocrExtractedSummary': f'Attached Copy ({doc_category})',
     }
     return JsonResponse({'attachment': attachment}, status=201)
+
+
+def _extract_signature_png_from_pil_image(img) -> bytes:
+    """Isolate ink strokes on light paper, make background transparent, tightly crop, and resize cleanly."""
+    import io
+    import numpy as np
+    from PIL import Image
+
+    rgba = img.convert('RGBA')
+    # Downscale huge scans for fast processing
+    max_dim = 1800
+    if max(rgba.size) > max_dim:
+        rgba.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+
+    arr = np.array(rgba, dtype=np.uint8)
+    r = arr[:, :, 0].astype(np.float32)
+    g = arr[:, :, 1].astype(np.float32)
+    b = arr[:, :, 2].astype(np.float32)
+    a = arr[:, :, 3]
+
+    # Luminance and color saturation (catches blue/black/purple/red ink pens)
+    lum = 0.299 * r + 0.587 * g + 0.114 * b
+    max_rgb = np.maximum(np.maximum(r, g), b)
+    min_rgb = np.minimum(np.minimum(r, g), b)
+    chroma = max_rgb - min_rgb
+
+    # Estimate paper brightness from 80th percentile of opaque pixels
+    opaque_mask = a > 30
+    if not np.any(opaque_mask):
+        raise ValueError('Uploaded image appears empty.')
+
+    bg_lum = float(np.percentile(lum[opaque_mask], 80))
+    # Adaptive threshold: ink is noticeably darker than paper OR noticeably colored (e.g., blue ballpoint ink)
+    ink_threshold = min(215.0, max(125.0, bg_lum - 32.0))
+    is_ink = opaque_mask & ((lum < ink_threshold) | ((chroma > 35.0) & (lum < bg_lum - 12.0)))
+
+    # If very few pixels detected, relax threshold slightly
+    if int(np.sum(is_ink)) < 25:
+        is_ink = opaque_mask & (lum < min(230.0, bg_lum - 18.0))
+
+    ys, xs = np.where(is_ink)
+    if len(xs) < 10:
+        raise ValueError('Could not detect a clear signature stroke in the uploaded file.')
+
+    # Tight crop around signature ink with small padding
+    h, w = arr.shape[:2]
+    pad_x = max(8, int((xs.max() - xs.min()) * 0.05))
+    pad_y = max(8, int((ys.max() - ys.min()) * 0.12))
+    x0 = max(0, int(xs.min()) - pad_x)
+    y0 = max(0, int(ys.min()) - pad_y)
+    x1 = min(w, int(xs.max()) + pad_x + 1)
+    y1 = min(h, int(ys.max()) + pad_y + 1)
+
+    cropped = arr[y0:y1, x0:x1].copy()
+    crop_ink = is_ink[y0:y1, x0:x1]
+    crop_lum = lum[y0:y1, x0:x1]
+
+    # Build crisp transparent output: paper becomes alpha=0, ink becomes dark crisp stroke
+    out = np.zeros_like(cropped)
+    # Soft alpha ramp so edges stay smooth and anti-aliased
+    strength = np.clip((ink_threshold - crop_lum) / max(30.0, ink_threshold - 40.0), 0.35, 1.0)
+    out[:, :, 0] = np.where(crop_ink, np.minimum(cropped[:, :, 0], 45), 0)
+    out[:, :, 1] = np.where(crop_ink, np.minimum(cropped[:, :, 1], 38), 0)
+    out[:, :, 2] = np.where(crop_ink, np.minimum(cropped[:, :, 2], 55), 0)
+    out[:, :, 3] = np.where(crop_ink, (strength * 255).astype(np.uint8), 0)
+
+    sig_img = Image.fromarray(out, mode='RGBA')
+    # Place cleanly centered on a 640x160 transparent canvas
+    canvas_w, canvas_h = 640, 160
+    sig_img.thumbnail((canvas_w - 32, canvas_h - 24), Image.Resampling.LANCZOS)
+    canvas = Image.new('RGBA', (canvas_w, canvas_h), (255, 255, 255, 0))
+    paste_x = (canvas_w - sig_img.width) // 2
+    paste_y = (canvas_h - sig_img.height) // 2
+    canvas.paste(sig_img, (paste_x, paste_y), sig_img)
+
+    buf = io.BytesIO()
+    canvas.save(buf, format='PNG', optimize=True)
+    return buf.getvalue()
+
+
+@csrf_exempt
+def extract_signature_view(request):
+    """Extract a clean transparent PNG signature from an uploaded image (PNG/JPG/WEBP) or PDF file."""
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+    uploaded = request.FILES.get('file')
+    if not uploaded:
+        return JsonResponse({'error': 'No signature file uploaded'}, status=400)
+
+    fname = uploaded.name or 'signature'
+    mime = (uploaded.content_type or '').lower()
+    raw_bytes = uploaded.read()
+
+    try:
+        import io
+        from PIL import Image
+
+        if mime == 'application/pdf' or fname.lower().endswith('.pdf'):
+            from pypdf import PdfReader
+
+            reader = PdfReader(io.BytesIO(raw_bytes))
+            candidate_images = []
+            # Scan pages in reverse (signatures usually appear on the last page)
+            for page in reversed(reader.pages):
+                try:
+                    for img_file in getattr(page, 'images', []):
+                        try:
+                            pil_img = Image.open(io.BytesIO(img_file.data))
+                            w, h = pil_img.size
+                            if w >= 40 and h >= 20:
+                                candidate_images.append(pil_img)
+                        except Exception:
+                            continue
+                except Exception:
+                    continue
+
+            if not candidate_images:
+                return JsonResponse(
+                    {
+                        'error': (
+                            'No embedded signature image was found in this PDF. '
+                            'Please upload a photo/scan of your signature (PNG or JPG) or draw your signature.'
+                        )
+                    },
+                    status=422,
+                )
+
+            extracted_png = None
+            last_err = None
+            for cand in candidate_images:
+                try:
+                    extracted_png = _extract_signature_png_from_pil_image(cand)
+                    break
+                except Exception as exc:
+                    last_err = exc
+                    continue
+
+            if not extracted_png:
+                return JsonResponse(
+                    {'error': str(last_err or 'Could not isolate signature strokes from the PDF.')},
+                    status=422,
+                )
+
+            data_url = 'data:image/png;base64,' + base64.b64encode(extracted_png).decode('ascii')
+            return JsonResponse({
+                'signatureDataUrl': data_url,
+                'sourceFileName': fname,
+                'method': 'pdf_signature_extraction',
+            })
+
+        # Standard image upload (PNG / JPG / WEBP / BMP / GIF)
+        pil_img = Image.open(io.BytesIO(raw_bytes))
+        extracted_png = _extract_signature_png_from_pil_image(pil_img)
+        data_url = 'data:image/png;base64,' + base64.b64encode(extracted_png).decode('ascii')
+        return JsonResponse({
+            'signatureDataUrl': data_url,
+            'sourceFileName': fname,
+            'method': 'image_ink_extraction',
+        })
+    except Exception as exc:
+        return JsonResponse(
+            {'error': f'Could not extract signature from "{fname}": {exc}'},
+            status=422,
+        )
 
 
 def serve_media_view(request, media_id: str):

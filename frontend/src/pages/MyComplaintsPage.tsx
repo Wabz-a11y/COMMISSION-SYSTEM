@@ -18,7 +18,7 @@ const ITEMS_PER_PAGE = 5;
 const getShortStageBadge = (stageIndex: number): string => {
   switch (stageIndex) {
     case 0:
-      return 'INTAKE & OCR';
+      return 'INTAKE & REVIEW';
     case 1:
       return 'ASSESSMENT';
     case 2:
@@ -303,7 +303,11 @@ export const MyComplaintsPage: React.FC<MyComplaintsPageProps> = ({
 
                       <div className="acc-submission-highlight">
                         <span style={{ color: 'var(--text-main)', fontWeight: 500 }}>
-                          {c.title} <span style={{ color: 'var(--text-muted)' }}>• {c.advocateName}</span>
+                          {c.title}
+                          {c.advocateName &&
+                            !c.title.toLowerCase().includes(c.advocateName.toLowerCase()) && (
+                              <span style={{ color: 'var(--text-muted)' }}> • {c.advocateName}</span>
+                            )}
                         </span>
                         <span style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--acc-accent)', whiteSpace: 'nowrap' }}>
                           View Case <i className="fa-solid fa-arrow-up-right-from-square" style={{ fontSize: '0.68rem', marginLeft: '3px' }}></i>
