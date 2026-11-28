@@ -385,38 +385,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           </div>
         </div>
       </div>
-      {/* Executive Reporting Callout linking to dedicated Reports & Kenya Map Page */}
-      <div
-        className="glass-card"
-        style={{
-          padding: '18px 22px',
-          marginTop: '18px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '14px',
-          borderLeft: '4px solid #94510d'
-        }}
-      >
-        <div>
-          <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 800, color: 'var(--acc-brand-heading)' }}>
-            ACCMIS Executive Reporting — Case Ageing, Workload &amp; County Map
-          </h3>
-          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '3px' }}>
-            Explore the interactive Kenya County Map, monthly trends, SLA ageing graphs, and custom period CSV/PDF exports.
-          </div>
-        </div>
-        <button
-          type="button"
-          className="action-btn-primary"
-          onClick={() => onNavigateTab('reports')}
-          style={{ padding: '9px 16px', fontSize: '0.8rem' }}
-        >
-          <i className="fa-solid fa-map-location-dot"></i>
-          <span>Open Executive Reports &amp; Kenya Map</span>
-        </button>
-      </div>
     </div>
   );
 };

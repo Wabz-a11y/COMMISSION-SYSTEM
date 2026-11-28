@@ -675,8 +675,8 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({
       </div>
 
       {/* Real Kenya Map + County Ranked Table */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 380px), 1fr))', gap: '18px', position: 'relative', zIndex: 1 }}>
-        <div className="glass-card" style={{ padding: '18px 20px', gridColumn: 'span 1' }}>
+      <div className="acc-reports-map-grid">
+        <div className="glass-card" style={{ padding: '18px 20px' }}>
           <KenyaCountyMap
             countyData={countyMapData}
             selectedCounty={countyFilter}
