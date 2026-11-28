@@ -133,13 +133,13 @@ export const KenyaCountyMap: React.FC<KenyaCountyMapProps> = ({
     if (!leafletReady || !containerRef.current || mapRef.current) return;
     const L = window.L;
     const map = L.map(containerRef.current, {
-      center: [0.15, 37.85],
+      center: [-0.25, 37.65],
       zoom: 6,
       minZoom: 5,
-      maxZoom: 12,
+      maxZoom: 13,
       zoomSnap: 1,
       zoomDelta: 1,
-      scrollWheelZoom: false
+      scrollWheelZoom: true
     });
     mapRef.current = map;
     markersLayerRef.current = L.layerGroup().addTo(map);
@@ -152,7 +152,7 @@ export const KenyaCountyMap: React.FC<KenyaCountyMapProps> = ({
     };
   }, [leafletReady]);
 
-  // High-definition Esri World Street Map tiles (no API key, HiDPI/Retina crisp labels)
+  // Esri World Street Map at full native 1x label scale (detectRetina: false keeps city/county labels large & legible)
   useEffect(() => {
     if (!leafletReady || !mapRef.current) return;
     const L = window.L;
@@ -163,10 +163,10 @@ export const KenyaCountyMap: React.FC<KenyaCountyMapProps> = ({
     tileLayerRef.current = L.tileLayer(
       'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
       {
-        attribution: 'Tiles &copy; Esri &mdash; Source: Esri, HERE, Garmin, OpenStreetMap contributors',
+        attribution: 'Tiles &copy; Esri &mdash; OpenStreetMap contributors',
         maxZoom: 18,
         maxNativeZoom: 18,
-        detectRetina: true
+        detectRetina: false
       }
     ).addTo(mapRef.current);
 
@@ -199,27 +199,40 @@ export const KenyaCountyMap: React.FC<KenyaCountyMapProps> = ({
           ? '#b91c1c'
           : '#94510d';
 
+      const safeName = datum.county.replace(/</g, '&lt;').replace(/>/g, '&gt;');
       const icon = L.divIcon({
         className: 'acc-kenya-pin-wrapper',
         html: `<div style="
-          width:${size}px;
-          height:${size}px;
-          border-radius:999px;
+          display:inline-flex;
+          align-items:center;
+          gap:6px;
           background:${bgColor};
           color:#ffffff;
-          font-family:'JetBrains Mono',monospace;
-          font-weight:800;
-          font-size:${size > 36 ? '13px' : '11px'};
-          display:flex;
-          align-items:center;
-          justify-content:center;
-          border:2.5px solid #ffffff;
-          box-shadow:0 4px 12px rgba(0,0,0,0.38);
+          padding:3px 9px 3px 4px;
+          border-radius:999px;
+          border:2px solid #ffffff;
+          box-shadow:0 4px 12px rgba(0,0,0,0.36);
           cursor:pointer;
-          transform:${isSelected ? 'scale(1.15)' : 'scale(1)'};
-        ">${datum.count}</div>`,
-        iconSize: [size, size],
-        iconAnchor: [size / 2, size / 2]
+          white-space:nowrap;
+          transform:${isSelected ? 'scale(1.08)' : 'scale(1)'};
+        ">
+          <span style="
+            min-width:${Math.max(22, size - 6)}px;
+            height:${Math.max(22, size - 6)}px;
+            border-radius:999px;
+            background:rgba(255,255,255,0.22);
+            font-family:'JetBrains Mono',monospace;
+            font-weight:800;
+            font-size:12px;
+            display:inline-flex;
+            align-items:center;
+            justify-content:center;
+            padding:0 5px;
+          ">${datum.count}</span>
+          <span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:12px;letter-spacing:0.01em;">${safeName}</span>
+        </div>`,
+        iconSize: [0, 0],
+        iconAnchor: [16, 16]
       });
 
       const marker = L.marker(coords, { icon }).addTo(layer);

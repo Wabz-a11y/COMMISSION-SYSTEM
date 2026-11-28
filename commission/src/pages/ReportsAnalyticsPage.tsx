@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AccDivision, ComplaintCase } from '../types';
 import { formatDateTime, formatKes } from '../api/client';
 import { ACC_DIVISIONS } from '../components/CommissionCaseModal';
@@ -43,6 +43,18 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({
   const [countyFilter, setCountyFilter] = useState<string>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [exportMenuOpen, setExportMenuOpen] = useState<boolean>(false);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, [exportMenuOpen]);
 
   const uniqueCounties = useMemo(() => {
     const set = new Set<string>();
@@ -427,19 +439,31 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({
   return (
     <div className="tab-view active" style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
       {/* Multi-Criteria Period & Scope Filter Bar (Fixed layout — never shifts when filters change) */}
-      <div className="glass-card" style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      <div
+        className="glass-card"
+        style={{
+          padding: '16px 20px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '12px',
+          position: 'relative',
+          zIndex: 50,
+          overflow: 'visible'
+        }}
+      >
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))',
+            gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
             gap: '12px',
             alignItems: 'end'
           }}
         >
-          <div>
+          <div style={{ minWidth: 0 }}>
             <label className="form-label">Reporting Period</label>
             <select
               className="form-select"
+              style={{ width: '100%', maxWidth: '100%', textOverflow: 'ellipsis' }}
               value={periodPreset}
               onChange={(e) => setPeriodPreset(e.target.value as PeriodPreset)}
             >
@@ -452,33 +476,11 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({
             </select>
           </div>
 
-          {periodPreset === 'custom' && (
-            <>
-              <div>
-                <label className="form-label">From Date</label>
-                <input
-                  type="date"
-                  className="form-input"
-                  value={customFrom}
-                  onChange={(e) => setCustomFrom(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className="form-label">To Date</label>
-                <input
-                  type="date"
-                  className="form-input"
-                  value={customTo}
-                  onChange={(e) => setCustomTo(e.target.value)}
-                />
-              </div>
-            </>
-          )}
-
-          <div>
+          <div style={{ minWidth: 0 }}>
             <label className="form-label">ACC Division</label>
             <select
               className="form-select"
+              style={{ width: '100%', maxWidth: '100%', textOverflow: 'ellipsis' }}
               value={divisionFilter}
               onChange={(e) => setDivisionFilter(e.target.value)}
             >
@@ -491,10 +493,11 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({
             </select>
           </div>
 
-          <div>
+          <div style={{ minWidth: 0 }}>
             <label className="form-label">County</label>
             <select
               className="form-select"
+              style={{ width: '100%', maxWidth: '100%', textOverflow: 'ellipsis' }}
               value={countyFilter}
               onChange={(e) => setCountyFilter(e.target.value)}
             >
@@ -507,10 +510,11 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({
             </select>
           </div>
 
-          <div>
+          <div style={{ minWidth: 0 }}>
             <label className="form-label">Misconduct Category</label>
             <select
               className="form-select"
+              style={{ width: '100%', maxWidth: '100%', textOverflow: 'ellipsis' }}
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
             >
@@ -524,6 +528,29 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({
           </div>
         </div>
 
+        {periodPreset === 'custom' && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 220px))', gap: '12px' }}>
+            <div style={{ minWidth: 0 }}>
+              <label className="form-label">From Date</label>
+              <input
+                type="date"
+                className="form-input"
+                value={customFrom}
+                onChange={(e) => setCustomFrom(e.target.value)}
+              />
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <label className="form-label">To Date</label>
+              <input
+                type="date"
+                className="form-input"
+                value={customTo}
+                onChange={(e) => setCustomTo(e.target.value)}
+              />
+            </div>
+          </div>
+        )}
+
         <div
           style={{
             display: 'flex',
@@ -535,7 +562,7 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({
             borderTop: '1px solid var(--subtle-border)'
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', flex: '1 1 260px', minWidth: 0, fontSize: '0.76rem', color: 'var(--text-muted)' }}>
             <span>
               Active Scope: <strong style={{ color: 'var(--text-main)' }}>{periodRange.label}</strong>
               {divisionFilter !== 'ALL' ? ` • ${divisionFilter}` : ''}
@@ -569,7 +596,7 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({
               <i className="fa-solid fa-rotate-left"></i>
               <span>Reset Filters</span>
             </button>
-            <div style={{ position: 'relative' }}>
+            <div ref={exportMenuRef} style={{ position: 'relative' }}>
               <button
                 type="button"
                 className="action-btn-primary"
@@ -586,13 +613,13 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({
                     position: 'absolute',
                     top: 'calc(100% + 6px)',
                     right: 0,
-                    minWidth: '210px',
+                    minWidth: '215px',
                     borderRadius: '10px',
                     background: 'var(--dropdown-bg, var(--bg-surface-lowest))',
                     border: '1px solid var(--acc-accent-border)',
-                    boxShadow: '0 12px 28px rgba(0, 0, 0, 0.22)',
+                    boxShadow: '0 14px 32px rgba(0, 0, 0, 0.28)',
                     padding: '6px',
-                    zIndex: 1200,
+                    zIndex: 2500,
                     display: 'flex',
                     flexDirection: 'column',
                     gap: '4px'
@@ -648,7 +675,7 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({
       </div>
 
       {/* Real Kenya Map + County Ranked Table */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 380px), 1fr))', gap: '18px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 380px), 1fr))', gap: '18px', position: 'relative', zIndex: 1 }}>
         <div className="glass-card" style={{ padding: '18px 20px', gridColumn: 'span 1' }}>
           <KenyaCountyMap
             countyData={countyMapData}
