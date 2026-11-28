@@ -225,7 +225,7 @@ export const KenyaCountyMap: React.FC<KenyaCountyMapProps> = ({
     };
   }, [leafletReady]);
 
-  // Crisp @2x HiDPI Basemap switcher (CARTO Voyager / Dark Matter / Esri Satellite + Labels / Esri Topo)
+  // Google Maps keyless tile layers (matching MAVUNO-TRUST: Streets, Satellite + Labels, Terrain)
   useEffect(() => {
     if (!leafletReady || !mapRef.current || !baseLayerGroupRef.current) return;
     const L = window.L;
@@ -237,58 +237,47 @@ export const KenyaCountyMap: React.FC<KenyaCountyMapProps> = ({
       tilePane.style.filter = 'none';
     }
 
-    if (basemapStyle === 'standard') {
-      const url =
-        theme === 'dark'
-          ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-          : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
-      L.tileLayer(url, {
-        attribution: '&copy; OpenStreetMap &copy; CARTO',
-        subdomains: 'abcd',
-        maxZoom: 19,
-        detectRetina: true
-      }).addTo(baseGroup);
-    } else if (basemapStyle === 'satellite') {
-      L.tileLayer(
-        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-        {
-          attribution: 'Imagery &copy; Esri &mdash; Labels &copy; CARTO',
-          maxZoom: 18,
-          detectRetina: true
-        }
-      ).addTo(baseGroup);
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png', {
-        subdomains: 'abcd',
-        maxZoom: 19,
-        detectRetina: true,
-        pane: 'overlayPane'
-      }).addTo(baseGroup);
-    } else {
-      L.tileLayer(
-        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
-        {
-          attribution: 'Tiles &copy; Esri &mdash; World Topographic',
-          maxZoom: 18,
-          detectRetina: true
-        }
-      ).addTo(baseGroup);
-    }
+    const googleTileConfigs: Record<
+      MapBasemapStyle,
+      { url: string; subdomains: string; maxZoom: number; attribution: string }
+    > = {
+      standard: {
+        url: 'https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
+        subdomains: '0123',
+        maxZoom: 20,
+        attribution: '&copy; Google Maps'
+      },
+      satellite: {
+        url: 'https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
+        subdomains: '0123',
+        maxZoom: 20,
+        attribution: '&copy; Google Maps'
+      },
+      terrain: {
+        url: 'https://mt{s}.google.com/vt/lyrs=p&x={x}&y={y}&z={z}',
+        subdomains: '0123',
+        maxZoom: 20,
+        attribution: '&copy; Google Maps'
+      }
+    };
+
+    const cfg = googleTileConfigs[basemapStyle];
+    L.tileLayer(cfg.url, {
+      subdomains: cfg.subdomains,
+      maxZoom: cfg.maxZoom,
+      attribution: cfg.attribution
+    }).addTo(baseGroup);
 
     // Crisp Kenya National Boundary highlight
     if (borderLayerRef.current) {
       mapRef.current.removeLayer(borderLayerRef.current);
     }
-    const borderColor =
-      basemapStyle === 'satellite'
-        ? '#f3b562'
-        : theme === 'dark' && basemapStyle === 'standard'
-          ? '#e59238'
-          : '#94510d';
+    const borderColor = basemapStyle === 'satellite' ? '#f3b562' : '#94510d';
 
     borderLayerRef.current = L.polygon(KENYA_BORDER_POLYGON, {
       color: borderColor,
       weight: 2,
-      opacity: 0.72,
+      opacity: 0.78,
       dashArray: '5 4',
       fillColor: borderColor,
       fillOpacity: basemapStyle === 'satellite' ? 0.04 : 0.045,
