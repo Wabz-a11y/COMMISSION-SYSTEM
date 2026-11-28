@@ -42,6 +42,7 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({
   const [divisionFilter, setDivisionFilter] = useState<string>('ALL');
   const [countyFilter, setCountyFilter] = useState<string>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
+  const [exportMenuOpen, setExportMenuOpen] = useState<boolean>(false);
 
   const uniqueCounties = useMemo(() => {
     const set = new Set<string>();
@@ -316,6 +317,102 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({
     a.download = `ACCMIS_Executive_Report_${safePeriod}_${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+    setExportMenuOpen(false);
+  };
+
+  const handleExportPdf = () => {
+    setExportMenuOpen(false);
+    const esc = (s: string) =>
+      String(s || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    const generatedAt = new Date().toLocaleString('en-KE');
+    const scopeParts = [
+      `Period: ${periodRange.label}`,
+      divisionFilter !== 'ALL' ? `Division: ${divisionFilter}` : 'Division: All',
+      countyFilter !== 'ALL' ? `County: ${countyFilter}` : 'County: All 47 Counties',
+      categoryFilter !== 'ALL' ? `Category: ${categoryFilter}` : 'Category: All'
+    ];
+    const rowsHtml = filteredComplaints
+      .map(
+        (c) => `
+          <tr>
+            <td style="font-family:monospace;font-weight:700;">${esc(c.id)}</td>
+            <td>${esc(c.complainantCounty || '—')}</td>
+            <td>${esc(inferDivision(c))}</td>
+            <td>${esc(c.category)}</td>
+            <td>${esc(c.advocateName)}</td>
+            <td style="text-align:right;font-family:monospace;">${esc(formatKes(c.claimedAmountKes))}</td>
+            <td style="text-align:right;font-family:monospace;">${esc(formatKes(c.recoveredAmountKes))}</td>
+            <td>${esc(formatDateTime(c.submittedAt))}</td>
+          </tr>`
+      )
+      .join('');
+
+    const countySummaryHtml = countyMapData
+      .slice(0, 12)
+      .map(
+        (cty) =>
+          `<tr><td>${esc(cty.county)}</td><td style="text-align:right;">${cty.count}</td><td style="text-align:right;">${cty.activeCount}</td><td style="text-align:right;">${cty.resolvedCount}</td><td style="text-align:right;font-family:monospace;">${esc(formatKes(cty.claimedKes))}</td></tr>`
+      )
+      .join('');
+
+    const html = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>ACCMIS Executive Report — ${esc(periodRange.label)}</title>
+  <style>
+    body { font-family: 'Segoe UI', Arial, sans-serif; color: #1f2937; margin: 28px; font-size: 12px; line-height: 1.45; }
+    .hdr { border-bottom: 3px solid #94510d; padding-bottom: 12px; margin-bottom: 16px; }
+    .hdr h1 { margin: 4px 0; font-size: 18px; color: #5c3a28; }
+    .sub { font-size: 11px; color: #6b7280; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 700; }
+    .meta { margin-top: 8px; font-size: 11px; color: #374151; }
+    .stats { display: flex; gap: 14px; margin: 14px 0 18px; }
+    .stat { flex: 1; border: 1px solid #e5e7eb; border-radius: 6px; padding: 10px 12px; background: #fafaf9; }
+    .stat .k { font-size: 10px; text-transform: uppercase; color: #6b7280; font-weight: 700; }
+    .stat .v { font-size: 15px; font-weight: 800; color: #5c3a28; margin-top: 2px; }
+    h2 { font-size: 13px; color: #94510d; text-transform: uppercase; letter-spacing: 0.05em; margin: 18px 0 8px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
+    th, td { border: 1px solid #e5e7eb; padding: 6px 8px; text-align: left; font-size: 11px; }
+    th { background: #f5f0eb; color: #5c3a28; font-weight: 700; }
+    @media print { body { margin: 16px; } }
+  </style>
+</head>
+<body>
+  <div class="hdr">
+    <div class="sub">Republic of Kenya • Office of the Attorney General • Advocates Complaints Commission (ACC)</div>
+    <h1>ACCMIS Executive Report — ${esc(periodRange.label)}</h1>
+    <div class="meta">${esc(scopeParts.join(' | '))} • Generated: ${esc(generatedAt)}</div>
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="k">Complaints in Scope</div><div class="v">${metrics.total} (${metrics.active} Active / ${metrics.resolved} Closed)</div></div>
+    <div class="stat"><div class="k">Total Claimed</div><div class="v">${esc(formatKes(metrics.claimed))}</div></div>
+    <div class="stat"><div class="k">Total Recovered</div><div class="v">${esc(formatKes(metrics.recovered))}</div></div>
+    <div class="stat"><div class="k">Resolution Rate</div><div class="v">${metrics.resolutionRate}%</div></div>
+  </div>
+  <h2>County Summary</h2>
+  <table>
+    <thead><tr><th>County</th><th style="text-align:right;">Total</th><th style="text-align:right;">Active</th><th style="text-align:right;">Closed</th><th style="text-align:right;">Claimed KES</th></tr></thead>
+    <tbody>${countySummaryHtml || '<tr><td colspan="5">No county data in selected scope.</td></tr>'}</tbody>
+  </table>
+  <h2>Complaints Register (${filteredComplaints.length})</h2>
+  <table>
+    <thead><tr><th>File Ref</th><th>County</th><th>ACC Division</th><th>Category</th><th>Advocate</th><th style="text-align:right;">Claimed</th><th style="text-align:right;">Recovered</th><th>Filed</th></tr></thead>
+    <tbody>${rowsHtml || '<tr><td colspan="8">No complaints in selected period.</td></tr>'}</tbody>
+  </table>
+</body>
+</html>`;
+
+    const win = window.open('', '_blank', 'width=960,height=800');
+    if (win) {
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+      win.focus();
+      setTimeout(() => win.print(), 250);
+    }
   };
 
   const hasActiveFilters =
@@ -329,10 +426,17 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({
 
   return (
     <div className="tab-view active" style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-      {/* Multi-Criteria Period & Scope Filter Bar */}
+      {/* Multi-Criteria Period & Scope Filter Bar (Fixed layout — never shifts when filters change) */}
       <div className="glass-card" style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'flex-end' }}>
-          <div style={{ flex: '1 1 180px' }}>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))',
+            gap: '12px',
+            alignItems: 'end'
+          }}
+        >
+          <div>
             <label className="form-label">Reporting Period</label>
             <select
               className="form-select"
@@ -350,7 +454,7 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({
 
           {periodPreset === 'custom' && (
             <>
-              <div style={{ flex: '0 1 160px' }}>
+              <div>
                 <label className="form-label">From Date</label>
                 <input
                   type="date"
@@ -359,7 +463,7 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({
                   onChange={(e) => setCustomFrom(e.target.value)}
                 />
               </div>
-              <div style={{ flex: '0 1 160px' }}>
+              <div>
                 <label className="form-label">To Date</label>
                 <input
                   type="date"
@@ -371,7 +475,7 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({
             </>
           )}
 
-          <div style={{ flex: '1 1 190px' }}>
+          <div>
             <label className="form-label">ACC Division</label>
             <select
               className="form-select"
@@ -387,7 +491,7 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({
             </select>
           </div>
 
-          <div style={{ flex: '1 1 165px' }}>
+          <div>
             <label className="form-label">County</label>
             <select
               className="form-select"
@@ -403,7 +507,7 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({
             </select>
           </div>
 
-          <div style={{ flex: '1 1 200px' }}>
+          <div>
             <label className="form-label">Misconduct Category</label>
             <select
               className="form-select"
@@ -418,100 +522,127 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({
               ))}
             </select>
           </div>
+        </div>
 
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-            {hasActiveFilters && (
-              <button
-                type="button"
-                className="action-btn-secondary"
-                onClick={() => {
-                  setPeriodPreset('all');
-                  setDivisionFilter('ALL');
-                  setCountyFilter('ALL');
-                  setCategoryFilter('ALL');
-                }}
-                style={{ height: '40px', padding: '0 14px', fontSize: '0.78rem' }}
-              >
-                <i className="fa-solid fa-rotate-left"></i>
-                <span>Reset Filters</span>
-              </button>
-            )}
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '10px',
+            paddingTop: '10px',
+            borderTop: '1px solid var(--subtle-border)'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+            <span>
+              Active Scope: <strong style={{ color: 'var(--text-main)' }}>{periodRange.label}</strong>
+              {divisionFilter !== 'ALL' ? ` • ${divisionFilter}` : ''}
+              {countyFilter !== 'ALL' ? ` • ${countyFilter} County` : ''}
+              {categoryFilter !== 'ALL' ? ` • ${categoryFilter}` : ''}
+            </span>
+            <span className="pill-tag bronze" style={{ fontSize: '0.72rem' }}>
+              Showing {filteredComplaints.length} of {complaints.length} Total Complaints
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexShrink: 0 }}>
             <button
               type="button"
-              className="action-btn-primary"
-              onClick={handleExportCsv}
-              style={{ height: '40px', padding: '0 16px', fontSize: '0.78rem', whiteSpace: 'nowrap' }}
+              className="action-btn-secondary"
+              disabled={!hasActiveFilters}
+              onClick={() => {
+                setPeriodPreset('all');
+                setDivisionFilter('ALL');
+                setCountyFilter('ALL');
+                setCategoryFilter('ALL');
+              }}
+              style={{
+                height: '38px',
+                padding: '0 14px',
+                fontSize: '0.78rem',
+                opacity: hasActiveFilters ? 1 : 0.45,
+                cursor: hasActiveFilters ? 'pointer' : 'not-allowed'
+              }}
             >
-              <i className="fa-solid fa-file-csv"></i>
-              <span>Export Selected Period</span>
+              <i className="fa-solid fa-rotate-left"></i>
+              <span>Reset Filters</span>
             </button>
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-          <span>
-            Active Scope: <strong style={{ color: 'var(--text-main)' }}>{periodRange.label}</strong>
-            {divisionFilter !== 'ALL' ? ` • ${divisionFilter}` : ''}
-            {countyFilter !== 'ALL' ? ` • ${countyFilter} County` : ''}
-            {categoryFilter !== 'ALL' ? ` • ${categoryFilter}` : ''}
-          </span>
-          <span className="pill-tag bronze" style={{ fontSize: '0.72rem' }}>
-            Showing {filteredComplaints.length} of {complaints.length} Total Complaints
-          </span>
-        </div>
-      </div>
-
-      {/* KPI Strip */}
-      <div className="metrics-grid">
-        <div className="glass-card metric-card">
-          <div className="metric-header">
-            <span className="metric-title">COMPLAINTS IN PERIOD</span>
-            <div className="metric-icon-badge cyan">
-              <i className="fa-solid fa-folder-open"></i>
+            <div style={{ position: 'relative' }}>
+              <button
+                type="button"
+                className="action-btn-primary"
+                onClick={() => setExportMenuOpen((v) => !v)}
+                style={{ height: '38px', padding: '0 16px', fontSize: '0.78rem', whiteSpace: 'nowrap' }}
+              >
+                <i className="fa-solid fa-download"></i>
+                <span>Export Selected Period</span>
+                <i className={`fa-solid fa-chevron-${exportMenuOpen ? 'up' : 'down'}`} style={{ fontSize: '0.68rem', marginLeft: '2px' }}></i>
+              </button>
+              {exportMenuOpen && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: 'calc(100% + 6px)',
+                    right: 0,
+                    minWidth: '210px',
+                    borderRadius: '10px',
+                    background: 'var(--dropdown-bg, var(--bg-surface-lowest))',
+                    border: '1px solid var(--acc-accent-border)',
+                    boxShadow: '0 12px 28px rgba(0, 0, 0, 0.22)',
+                    padding: '6px',
+                    zIndex: 1200,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '4px'
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={handleExportCsv}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '9px',
+                      width: '100%',
+                      padding: '9px 12px',
+                      borderRadius: '8px',
+                      background: 'transparent',
+                      color: 'var(--text-main)',
+                      fontSize: '0.8rem',
+                      fontWeight: 700,
+                      textAlign: 'left',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <i className="fa-solid fa-file-csv" style={{ color: 'var(--acc-green-text)', width: '16px' }}></i>
+                    <span>Export as CSV (.csv)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportPdf}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '9px',
+                      width: '100%',
+                      padding: '9px 12px',
+                      borderRadius: '8px',
+                      background: 'transparent',
+                      color: 'var(--text-main)',
+                      fontSize: '0.8rem',
+                      fontWeight: 700,
+                      textAlign: 'left',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <i className="fa-solid fa-file-pdf" style={{ color: 'var(--acc-red-text)', width: '16px' }}></i>
+                    <span>Export as PDF (.pdf)</span>
+                  </button>
+                </div>
+              )}
             </div>
-          </div>
-          <div className="metric-value">{metrics.total}</div>
-          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-            <strong>{metrics.active}</strong> Active • <strong style={{ color: 'var(--acc-green-text)' }}>{metrics.resolved}</strong> Closed
-          </div>
-        </div>
-
-        <div className="glass-card metric-card">
-          <div className="metric-header">
-            <span className="metric-title">CLOSURE / RESOLUTION RATE</span>
-            <div className="metric-icon-badge green">
-              <i className="fa-solid fa-circle-check"></i>
-            </div>
-          </div>
-          <div className="metric-value">{metrics.resolutionRate}%</div>
-          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-            IHADR settlements &amp; Tribunal orders complied
-          </div>
-        </div>
-
-        <div className="glass-card metric-card">
-          <div className="metric-header">
-            <span className="metric-title">FUNDS RECOVERED / CLAIMED</span>
-            <div className="metric-icon-badge gold">
-              <i className="fa-solid fa-coins"></i>
-            </div>
-          </div>
-          <div className="metric-value" style={{ fontSize: '1.15rem' }}>{formatKes(metrics.recovered)}</div>
-          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-            Out of {formatKes(metrics.claimed)} claimed
-          </div>
-        </div>
-
-        <div className="glass-card metric-card">
-          <div className="metric-header">
-            <span className="metric-title">AVG OPEN AGE &amp; SLA BREACHES</span>
-            <div className="metric-icon-badge danger">
-              <i className="fa-solid fa-hourglass-half"></i>
-            </div>
-          </div>
-          <div className="metric-value">{metrics.avgOpenDays} Days</div>
-          <div style={{ fontSize: '0.76rem', color: metrics.slaBreaches > 0 ? 'var(--acc-red-text)' : 'var(--acc-green-text)', fontWeight: 700 }}>
-            {metrics.slaBreaches} open file{metrics.slaBreaches === 1 ? '' : 's'} beyond 90-day SLA
           </div>
         </div>
       </div>

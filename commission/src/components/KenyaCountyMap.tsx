@@ -137,6 +137,8 @@ export const KenyaCountyMap: React.FC<KenyaCountyMapProps> = ({
       zoom: 6,
       minZoom: 5,
       maxZoom: 12,
+      zoomSnap: 1,
+      zoomDelta: 1,
       scrollWheelZoom: false
     });
     mapRef.current = map;
@@ -150,7 +152,7 @@ export const KenyaCountyMap: React.FC<KenyaCountyMapProps> = ({
     };
   }, [leafletReady]);
 
-  // Use free OpenStreetMap tiles (no API key required) + dark-mode CSS filter
+  // High-definition Esri World Street Map tiles (no API key, HiDPI/Retina crisp labels)
   useEffect(() => {
     if (!leafletReady || !mapRef.current) return;
     const L = window.L;
@@ -158,15 +160,20 @@ export const KenyaCountyMap: React.FC<KenyaCountyMapProps> = ({
       mapRef.current.removeLayer(tileLayerRef.current);
     }
 
-    tileLayerRef.current = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap contributors',
-      maxZoom: 18
-    }).addTo(mapRef.current);
+    tileLayerRef.current = L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+      {
+        attribution: 'Tiles &copy; Esri &mdash; Source: Esri, HERE, Garmin, OpenStreetMap contributors',
+        maxZoom: 18,
+        maxNativeZoom: 18,
+        detectRetina: true
+      }
+    ).addTo(mapRef.current);
 
     const tilePane = mapRef.current.getPane?.('tilePane') as HTMLElement | undefined;
     if (tilePane) {
       tilePane.style.filter =
-        theme === 'dark' ? 'invert(100%) hue-rotate(180deg) brightness(92%) contrast(90%)' : 'none';
+        theme === 'dark' ? 'invert(100%) hue-rotate(180deg) brightness(92%) contrast(95%)' : 'none';
     }
   }, [leafletReady, theme]);
 
