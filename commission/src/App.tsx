@@ -20,6 +20,7 @@ import { CommissionJuriAssistant, JuriMode } from './components/CommissionJuriAs
 import { OverviewPage } from './pages/OverviewPage';
 import { CasesDocketPage } from './pages/CasesDocketPage';
 import { AdrDeskPage } from './pages/AdrDeskPage';
+import { ReportsAnalyticsPage } from './pages/ReportsAnalyticsPage';
 import { GoodStandingPage } from './pages/GoodStandingPage';
 import { AdvocateRegistryAdminPage } from './pages/AdvocateRegistryAdminPage';
 import { AuditLogsPage } from './pages/AuditLogsPage';
@@ -363,6 +364,14 @@ export const App: React.FC = () => {
                 staff={staff}
                 onSelectCase={(c) => setSelectedCase(c)}
                 onCaseUpdated={handleCaseUpdated}
+              />
+            )}
+
+            {currentTab === 'reports' && (
+              <ReportsAnalyticsPage
+                complaints={complaints}
+                theme={theme}
+                onSelectCase={(c) => setSelectedCase(c)}
               />
             )}
 

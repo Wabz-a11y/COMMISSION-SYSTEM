@@ -31,12 +31,12 @@ interface SubmitComplaintPageProps {
 }
 
 const FORM_STEPS = [
-  { num: 1, title: 'Personal Details' },
-  { num: 2, title: 'Advocate Details' },
-  { num: 3, title: 'Prior Steps & Fees' },
-  { num: 4, title: 'Work Involved' },
-  { num: 5, title: 'Complaint & Remedy' },
-  { num: 6, title: 'Documents & Declaration' }
+  { num: 1, title: 'Personal Details', swTitle: 'Sehemu ya 1: Maelezo ya Binafsi' },
+  { num: 2, title: 'Advocate Details', swTitle: 'Sehemu ya 2: Wakili Unayemlalamikia' },
+  { num: 3, title: 'Prior Steps & Fees', swTitle: 'Hatua za Awali na Ada' },
+  { num: 4, title: 'Work Involved', swTitle: 'Sehemu ya 3–4: Aina ya Kazi Husika' },
+  { num: 5, title: 'Complaint & Remedy', swTitle: 'Sehemu ya 5–6: Malalamiko na Suluhu' },
+  { num: 6, title: 'Documents & Declaration', swTitle: 'Nyaraka na Tamko' }
 ];
 
 const LEGAL_MATTER_TYPES: LegalMatterType[] = [
@@ -1891,7 +1891,11 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
             <strong style={{ color: 'var(--acc-brand-heading)', fontSize: '0.86rem' }}>
               <i className="fa-solid fa-scale-balanced" style={{ color: 'var(--acc-accent)', marginRight: '8px' }}></i>
-              Before You File — Important Statutory Notice (Advocates Act, Cap 16, s.53(1) & s.60)
+              {tr(
+                user.notification_settings.language,
+                'Before You File — Important Statutory Notice (Advocates Act, Cap 16, s.53(1) & s.60)',
+                'Kabla ya Kuwasilisha — Ilani Muhimu ya Kisheria (Sheria ya Mawakili, Sura 16, Kifungu 53(1) na 60)'
+              )}
             </strong>
             <button
               type="button"
@@ -1905,43 +1909,52 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                 cursor: 'pointer'
               }}
             >
-              {showScopeNotice ? 'Hide Notice' : 'Show Notice'}
+              {showScopeNotice
+                ? tr(user.notification_settings.language, 'Hide Notice', 'Ficha Ilani')
+                : tr(user.notification_settings.language, 'Show Notice', 'Onyesha Ilani')}
             </button>
           </div>
           {showScopeNotice && (
             <ul style={{ margin: '8px 0 0 18px', padding: 0, color: 'var(--text-main)' }}>
               <li>
-                <strong>Services Are Free of Charge:</strong> Filing a complaint with the Advocates Complaints Commission (ACC) costs nothing. Do not pay anyone to submit this form.
+                <strong>
+                  {tr(user.notification_settings.language, 'Services Are Free of Charge:', 'Huduma ni za Bure:')}
+                </strong>{' '}
+                {tr(
+                  user.notification_settings.language,
+                  'Filing a complaint with the Advocates Complaints Commission (ACC) costs nothing. Do not pay anyone to submit this form.',
+                  'Huduma zinazotolewa na Tume ya Kupokea Malalamiko dhidi ya Mawakili (ACC) ni za bure. Usimlipe mtu yeyote ili kuwasilisha fomu hii.'
+                )}
               </li>
               <li>
-                <strong>Complaints NOT Handled by ACC:</strong> ACC investigates professional misconduct by <strong>Advocates, Law Firms, and their employees only</strong>. The Commission does <strong>not</strong> deal with complaints relating to a <strong>State Counsel</strong>, <strong>Court Staff, Judges, or Magistrates</strong> (contact the Judicial Service Commission), Police (IPOA), or ordinary civil/land/contract disputes (Courts).
+                <strong>
+                  {tr(user.notification_settings.language, 'Complaints NOT Handled by ACC:', 'Malalamiko Yasiyoshughulikiwa na Tume:')}
+                </strong>{' '}
+                {tr(
+                  user.notification_settings.language,
+                  'ACC investigates professional misconduct by Advocates, Law Firms, and their employees only. The Commission does not deal with complaints relating to a State Counsel, Court Staff, Judges, or Magistrates (contact the Judicial Service Commission), Police (IPOA), or ordinary civil/land/contract disputes (Courts).',
+                  'Tume inashughulikia utovu wa maadili ya kitaaluma wa Mawakili, Kampuni za Mawakili na wafanyakazi wao pekee. Tume haishughulikii malalamiko dhidi ya Wakili wa Serikali (State Counsel), Wafanyakazi wa Mahakama, Majaji au Mahakimu (wasiliana na JSC), Polisi (IPOA), au migogoro ya kawaida ya kiraia/ardhi/mikataba (Mahakama).'
+                )}
               </li>
               <li>
-                <strong>Download Official Printable Help Forms:</strong> Prefer to review or fill the official paper Help Form? Download:{' '}
-                <a
-                  href="https://acc.go.ke/sites/default/files/downloads/HELP-FORM-ENGLISH-1.pdf"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{ color: 'var(--acc-accent)', fontWeight: 700, textDecoration: 'underline' }}
-                >
-                  Help Form — English (PDF)
-                </a>{' '}
-                |{' '}
-                <a
-                  href="https://acc.go.ke/sites/default/files/downloads/HELP-FORM-KISWAHILI.pdf"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{ color: 'var(--acc-accent)', fontWeight: 700, textDecoration: 'underline' }}
-                >
-                  Help Form — Kiswahili (PDF)
-                </a>
-                . Where lodging on behalf of another person, attach a signed <strong>Authorization Letter</strong>.
+                <strong>
+                  {tr(user.notification_settings.language, 'No Court Compensation Orders:', 'Tume Sio Mahakama ya Kutoa Fidia:')}
+                </strong>{' '}
+                {tr(
+                  user.notification_settings.language,
+                  'ACC conducts In-House Dispute Resolution (IHDR)/ADR and prosecutes misconduct before the Advocates Disciplinary Tribunal, but it is not a court and cannot order an advocate to pay damages or compensation.',
+                  'Tume huendesha usuluhishi wa ndani (IHADR/ADR) na kuleta mashtaka mbele ya Mahakama ya Nidhamu ya Mawakili, lakini sio mahakama ya kawaida na haiwezi kumwamuru wakili kulipa fidia ya madhara.'
+                )}
               </li>
               <li>
-                <strong>No Court Compensation Orders:</strong> ACC conducts In-House Dispute Resolution (IHDR)/ADR and prosecutes misconduct before the Advocates Disciplinary Tribunal, but it is <strong>not a court</strong> and cannot order an advocate to pay damages or compensation.
-              </li>
-              <li>
-                <strong>Copies Only & Written Decision:</strong> Send <strong>copies only</strong>. All documents received, whether originals or copies, become the property of the Commission and are subject to future destruction. The Commission will review your complaint and notify you of its decision in writing.
+                <strong>
+                  {tr(user.notification_settings.language, 'Copies Only & Written Decision:', 'Tuma Nakala Tu na Uamuzi kwa Barua:')}
+                </strong>{' '}
+                {tr(
+                  user.notification_settings.language,
+                  'Send copies only (and attach a signed Authorization Letter if lodging on behalf of another person). All documents received become the property of the Commission. The Commission will assess your complaint and notify you of its decision in writing.',
+                  'Unapotoa hati kwa Tume, tuma nakala tu (na ambatanisha idhini ya maandishi iwapo unalalamika kwa niaba ya mtu mwingine). Hati zote zinazopokelewa zitabakia kuwa mali ya Tume. Tume ya Kupokea Malalamiko dhidi ya Mawakili itatathmini malalamiko yako na kukufahamisha uamuzi wetu kwa barua.'
+                )}
               </li>
             </ul>
           )}
@@ -1982,7 +1995,9 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
         <div className="acc-split-card">
           {/* Left Pane: FORM NAVIGATION */}
           <aside className="acc-split-nav" aria-label="Form Navigation">
-            <div className="acc-split-nav-title">Form Navigation</div>
+            <div className="acc-split-nav-title">
+              {tr(user.notification_settings.language, 'Form Navigation', 'Sehemu za Fomu')}
+            </div>
             <div className="acc-step-list">
               {FORM_STEPS.map((st, idx) => {
                 const isActive = st.num === currentStep;
@@ -1999,7 +2014,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         <span className="acc-step-dot-inner" />
                       </span>
                       <span>
-                        {st.title}
+                        {tr(user.notification_settings.language, st.title, st.swTitle)}
                         {stepHasErrors && (
                           <span style={{ color: 'var(--acc-red-text)', marginLeft: '6px', fontWeight: 800 }}>!</span>
                         )}
@@ -2017,9 +2032,9 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
           {/* Right Pane: Current Step Fields */}
           <form id="dejury-complaint-form" className="acc-split-body" onSubmit={handleSubmit} noValidate>
             <div className="acc-split-body-header">
-              <h3>{activeStepMeta.title}</h3>
+              <h3>{tr(user.notification_settings.language, activeStepMeta.title, activeStepMeta.swTitle)}</h3>
               <span className="acc-split-step-count">
-                Step <strong>{currentStep} / {FORM_STEPS.length}</strong>
+                {tr(user.notification_settings.language, 'Step', 'Hatua')} <strong>{currentStep} / {FORM_STEPS.length}</strong>
               </span>
             </div>
 
@@ -4483,7 +4498,18 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         style={{ width: '16px', height: '16px', accentColor: '#94510d', marginTop: '3px', flexShrink: 0 }}
                       />
                       <span>
-                        <strong>Data Protection Notice (Kenya Data Protection Act, 2019, s.30):</strong> I acknowledge that the Advocates Complaints Commission (Data Controller) collects and processes my personal data and any third-party particulars solely for investigating and resolving this complaint under the Advocates Act (Cap 16), and I consent to this processing. *
+                        <strong>
+                          {tr(
+                            user.notification_settings.language,
+                            'Data Protection Notice (Kenya Data Protection Act, 2019, s.30):',
+                            'Ilani ya Ulinzi wa Data (Sheria ya Ulinzi wa Data ya Kenya, 2019, Kifungu 30):'
+                          )}
+                        </strong>{' '}
+                        {tr(
+                          user.notification_settings.language,
+                          'I acknowledge that the Advocates Complaints Commission (Data Controller) collects and processes my personal data and any third-party particulars solely for investigating and resolving this complaint under the Advocates Act (Cap 16), and I consent to this processing. *',
+                          'Ninakubali kwamba Tume ya Kupokea Malalamiko dhidi ya Mawakili inakusanya na kuchakata data yangu binafsi kwa madhumuni ya kuchunguza na kutatua malalamiko haya chini ya Sheria ya Mawakili (Sura 16), nami natoa ridhaa yangu. *'
+                        )}
                       </span>
                     </label>
                     {renderFieldError('field-dp-consent')}
@@ -4518,7 +4544,12 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         style={{ width: '16px', height: '16px', accentColor: '#94510d', marginTop: '3px', flexShrink: 0 }}
                       />
                       <span>
-                        <strong>DECLARATION:</strong> I declare that the information I have provided above is true and accurate to the best of my knowledge. I understand that all information that I submit can be disclosed to the advocate. *
+                        <strong>{tr(user.notification_settings.language, 'DECLARATION:', 'TAMKO:')}</strong>{' '}
+                        {tr(
+                          user.notification_settings.language,
+                          'I declare that the information I have provided above is true and accurate to the best of my knowledge. I understand that all information that I submit can be disclosed to the advocate. *',
+                          'Ninathibitisha kwamba maelezo yaliyotolewa hapo juu ni sahihi na kweli na kwamba naelewa kuwa naweza kupatikana na hatia ikipatikana kuwa habari hizo siyo za kweli, na maelezo haya yanaweza kufichuliwa kwa wakili husika. *'
+                        )}
                       </span>
                     </label>
                     {renderFieldError('field-declaration')}
@@ -4526,7 +4557,13 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
 
                   {/* Interactive Drawn or Uploaded Electronic Signature Pad */}
                   <div id="field-signature-pad" tabIndex={-1}>
-                    <label className="form-label">Electronic Signature (Draw or Upload Signed Image / File) *</label>
+                    <label className="form-label">
+                      {tr(
+                        user.notification_settings.language,
+                        'Electronic Signature (Draw or Upload Signed Image / File) *',
+                        'Sahihi ya Kielektroniki (Chora au Pakia Picha/Faili yenye Sahihi) *'
+                      )}
+                    </label>
                     <SignaturePad
                       value={signatureDataUrl}
                       hasError={Boolean(fieldErrors['field-signature-pad'])}
@@ -4540,7 +4577,9 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
 
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 180px', gap: '14px' }}>
                     <div>
-                      <label className="form-label" htmlFor="field-signature-name">Signed (Full Name) *</label>
+                      <label className="form-label" htmlFor="field-signature-name">
+                        {tr(user.notification_settings.language, 'Signed (Full Name) *', 'Jina Kamili la Mwenye Sahihi *')}
+                      </label>
                       <input
                         id="field-signature-name"
                         type="text"
@@ -4556,7 +4595,9 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       {renderFieldError('field-signature-name')}
                     </div>
                     <div>
-                      <label className="form-label" htmlFor="field-signature-date">Date *</label>
+                      <label className="form-label" htmlFor="field-signature-date">
+                        {tr(user.notification_settings.language, 'Date *', 'Tarehe *')}
+                      </label>
                       <input
                         id="field-signature-date"
                         type="date"

@@ -315,6 +315,34 @@ export async function commissionUpdateCaseApi(
   });
 }
 
+export async function commissionDispatchNoticeApi(
+  token: string,
+  caseId: string,
+  payload: {
+    noticeType: string;
+    subject: string;
+    body: string;
+    smsText?: string;
+    sendEmail: boolean;
+    sendSms: boolean;
+    advocateEmail?: string;
+    advocatePhone?: string;
+    ccComplainant?: boolean;
+    complainantEmail?: string;
+    complainantPhone?: string;
+  }
+): Promise<{
+  complaint: ComplaintCase;
+  deliveryReport: Record<string, any>;
+  channelsDispatched: string[];
+  summary: string;
+}> {
+  return requestJson(`/complaints/${encodeURIComponent(caseId)}/dispatch-notice`, token, {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
 export async function commissionRefreshBriefApi(
   token: string,
   caseId: string

@@ -352,9 +352,118 @@ def dispatch_staff_welcome_notification(staff: Dict[str, Any]) -> Dict[str, Any]
     return result
 
 
+def dispatch_official_notice_sync(
+    *,
+    case_id: str,
+    subject: str,
+    body_text: str,
+    sms_summary: str,
+    advocate_email: str = "",
+    advocate_phone: str = "",
+    send_email: bool = True,
+    send_sms: bool = True,
+    cc_complainant: bool = False,
+    complainant_email: str = "",
+    complainant_phone: str = "",
+) -> Dict[str, Any]:
+    """Synchronously dispatch an official ACC notice/summons to the respondent advocate (and optional complainant CC)."""
+    report: Dict[str, Any] = {}
+    channels_used: List[str] = []
+    recipients: List[str] = []
+
+    adv_email = (advocate_email or "").strip()
+    adv_phone = (advocate_phone or "").strip()
+    comp_email = (complainant_email or "").strip()
+    comp_phone = (complainant_phone or "").strip()
+
+    if send_email:
+        if adv_email and "@" in adv_email:
+            email_res = dispatch_with_outbox(
+                channel="email",
+                kind="generic",
+                recipient=adv_email,
+                payload={
+                    "subject": subject,
+                    "message_text": body_text,
+                    "portal_label": "Advocates Complaints Commission — Official Statutory Notice",
+                    "cta_url": (os.getenv("FRONTEND_URL") or "http://localhost:5173").strip(),
+                    "cta_text": "ACC Portal",
+                },
+                case_id=case_id,
+                background=False,
+            )
+            report["advocateEmail"] = {**email_res, "recipient": adv_email}
+            recipients.append(f"Advocate Email ({adv_email})")
+            if email_res.get("success") and "Email" not in channels_used:
+                channels_used.append("Email")
+        else:
+            report["advocateEmail"] = {"success": False, "skipped": True, "error": "No valid advocate email provided"}
+
+        if cc_complainant and comp_email and "@" in comp_email and comp_email.lower() != adv_email.lower():
+            cc_email_res = dispatch_with_outbox(
+                channel="email",
+                kind="generic",
+                recipient=comp_email,
+                payload={
+                    "subject": f"[CC] {subject}",
+                    "message_text": body_text,
+                    "portal_label": "Advocates Complaints Commission — Complainant Copy",
+                    "cta_url": (os.getenv("FRONTEND_URL") or "http://localhost:5173").strip(),
+                    "cta_text": "Track Complaint",
+                },
+                case_id=case_id,
+                background=False,
+            )
+            report["complainantCcEmail"] = {**cc_email_res, "recipient": comp_email}
+            recipients.append(f"Complainant CC Email ({comp_email})")
+            if cc_email_res.get("success") and "Email" not in channels_used:
+                channels_used.append("Email")
+
+    if send_sms:
+        phone_norm = normalize_kenyan_phone(adv_phone) if adv_phone else ""
+        if len(phone_norm) >= 9:
+            sms_res = dispatch_with_outbox(
+                channel="sms",
+                kind="sms_text",
+                recipient=phone_norm,
+                payload={"message": sms_summary[:440]},
+                case_id=case_id,
+                background=False,
+            )
+            report["advocateSms"] = {**sms_res, "recipient": phone_norm}
+            recipients.append(f"Advocate SMS ({phone_norm})")
+            if sms_res.get("success") and "SMS" not in channels_used:
+                channels_used.append("SMS")
+        else:
+            report["advocateSms"] = {"success": False, "skipped": True, "error": "No valid advocate phone number provided"}
+
+        if cc_complainant and comp_phone:
+            comp_norm = normalize_kenyan_phone(comp_phone)
+            if len(comp_norm) >= 9 and comp_norm != phone_norm:
+                cc_sms_res = dispatch_with_outbox(
+                    channel="sms",
+                    kind="sms_text",
+                    recipient=comp_norm,
+                    payload={"message": f"ACC Copy ({case_id}): {sms_summary}"[:440]},
+                    case_id=case_id,
+                    background=False,
+                )
+                report["complainantCcSms"] = {**cc_sms_res, "recipient": comp_norm}
+                recipients.append(f"Complainant CC SMS ({comp_norm})")
+                if cc_sms_res.get("success") and "SMS" not in channels_used:
+                    channels_used.append("SMS")
+
+    return {
+        "channelsDispatched": channels_used,
+        "deliveryReport": report,
+        "recipients": recipients,
+    }
+
+
 __all__ = [
     "dispatch_case_updated_notifications",
     "dispatch_complaint_filed_notifications",
+    "dispatch_official_notice_sync",
     "dispatch_staff_welcome_notification",
     "dispatch_test_notifications_sync",
     "get_notification_channels_status",

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ComplaintCase } from '../types';
-import { CommissionStaff, commissionUpdateCaseApi, formatKes } from '../api/client';
+import { CommissionStaff, commissionDispatchNoticeApi, commissionUpdateCaseApi, formatKes } from '../api/client';
 import { ConfirmDialog, ConfirmDialogState } from '../components/ConfirmDialog';
 
 interface AdrDeskPageProps {
@@ -27,6 +27,13 @@ export const AdrDeskPage: React.FC<AdrDeskPageProps> = ({
   const [schedComplianceDue, setSchedComplianceDue] = useState('');
   const [schedIssues, setSchedIssues] = useState('');
   const [schedSettlementExecuted, setSchedSettlementExecuted] = useState(false);
+  const [summonEmailEnabled, setSummonEmailEnabled] = useState(true);
+  const [summonSmsEnabled, setSummonSmsEnabled] = useState(true);
+  const [summonAdvEmail, setSummonAdvEmail] = useState('');
+  const [summonAdvPhone, setSummonAdvPhone] = useState('');
+  const [summonCcComplainant, setSummonCcComplainant] = useState(true);
+  const [summonCompEmail, setSummonCompEmail] = useState('');
+  const [summonCompPhone, setSummonCompPhone] = useState('');
   const [savingSchedule, setSavingSchedule] = useState(false);
 
   const openScheduleModal = (c: ComplaintCase) => {
@@ -38,6 +45,13 @@ export const AdrDeskPage: React.FC<AdrDeskPageProps> = ({
     setSchedComplianceDue(c.ihadrSession?.complianceDueDate || '');
     setSchedIssues(c.ihadrSession?.issuesForDetermination || '');
     setSchedSettlementExecuted(Boolean(c.ihadrSession?.settlementExecuted));
+    setSummonEmailEnabled(true);
+    setSummonSmsEnabled(true);
+    setSummonAdvEmail(c.helpFormDetails?.advocateEmail || '');
+    setSummonAdvPhone(c.helpFormDetails?.advocateMobilePhone || c.helpFormDetails?.advocateOfficePhone || '');
+    setSummonCcComplainant(true);
+    setSummonCompEmail(c.complainantEmail || '');
+    setSummonCompPhone(c.complainantPhone || '');
   };
 
   const handleSaveIhadrSchedule = async (e: React.FormEvent) => {
@@ -67,7 +81,49 @@ export const AdrDeskPage: React.FC<AdrDeskPageProps> = ({
         notifyReason: `Your IHADR Division session for ${schedulingCase.id} is scheduled for ${schedDate} (${schedMode}: ${schedVenue.trim()}).`,
         actor: `${staff.name} (${staff.role})`
       });
-      onCaseUpdated(res.complaint, `IHADR session scheduled for ${schedulingCase.id} and parties notified.`);
+
+      let latestCase = res.complaint;
+      let toastMsg = `IHADR session scheduled for ${schedulingCase.id}.`;
+
+      const hasEmailTarget = summonEmailEnabled && Boolean(summonAdvEmail.trim() || (summonCcComplainant && summonCompEmail.trim()));
+      const hasSmsTarget = summonSmsEnabled && Boolean(summonAdvPhone.trim() || (summonCcComplainant && summonCompPhone.trim()));
+      if (hasEmailTarget || hasSmsTarget) {
+        try {
+          const subject = `IHADR Division Summons & Invitation — ${schedulingCase.id}`;
+          const letterBody =
+            `REPUBLIC OF KENYA\nADVOCATES COMPLAINTS COMMISSION — IHADR DIVISION\n\n` +
+            `FILE REF: ${schedulingCase.id}\n` +
+            `PARTIES: ${schedulingCase.complainantName} (Complainant) vs. ${schedulingCase.advocateName} (${schedulingCase.advocateLskNumber})\n\n` +
+            `RE: SUMMONS / INVITATION TO IN-HOUSE ALTERNATIVE DISPUTE RESOLUTION (IHADR) SESSION\n\n` +
+            `Pursuant to Section 53 of the Advocates Act (Cap 16), you are hereby invited to attend an IHADR reconciliation session:\n` +
+            `- Date & Time: ${schedDate}\n` +
+            `- Mode / Venue: ${schedMode} — ${schedVenue.trim()}\n` +
+            `- Assigned Mediator: ${schedMediator.trim() || staff.name}\n` +
+            `${schedIssues.trim() ? `- Issues for Determination: ${schedIssues.trim()}\n` : ''}\n` +
+            `Please attend with all relevant supporting documents.\n\n` +
+            `${staff.name}\n${staff.role}, Advocates Complaints Commission`;
+          const smsText = `ACC IHADR Summons (${schedulingCase.id}): Attend reconciliation session on ${schedDate} (${schedMode}: ${schedVenue.trim()}). Mediator: ${schedMediator.trim() || staff.name}.`;
+          const disp = await commissionDispatchNoticeApi(token, schedulingCase.id, {
+            noticeType: 'IHADR Summons',
+            subject,
+            body: letterBody,
+            smsText,
+            sendEmail: hasEmailTarget,
+            sendSms: hasSmsTarget,
+            advocateEmail: summonAdvEmail.trim(),
+            advocatePhone: summonAdvPhone.trim(),
+            ccComplainant: summonCcComplainant,
+            complainantEmail: summonCompEmail.trim(),
+            complainantPhone: summonCompPhone.trim()
+          });
+          latestCase = disp.complaint;
+          toastMsg = `IHADR scheduled & summons dispatched (${disp.summary})`;
+        } catch (dispErr: any) {
+          toastMsg = `IHADR scheduled for ${schedulingCase.id}, but advocate summons dispatch failed: ${dispErr?.message || 'check contacts'}`;
+        }
+      }
+
+      onCaseUpdated(latestCase, toastMsg);
       setSchedulingCase(null);
     } catch (err: any) {
       alert(err?.message || 'Failed to schedule IHADR session.');
@@ -382,6 +438,102 @@ export const AdrDeskPage: React.FC<AdrDeskPageProps> = ({
                 />
                 <span>Settlement Agreement entered into and executed by both parties</span>
               </label>
+
+              {/* Dispatch IHADR Summons to Advocate (Email / SMS) */}
+              <div
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: '10px',
+                  background: 'var(--subtle-surface)',
+                  border: '1px solid var(--acc-accent-border)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px'
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                  <span style={{ fontSize: '0.73rem', fontWeight: 800, color: 'var(--acc-accent)', textTransform: 'uppercase' }}>
+                    <i className="fa-solid fa-paper-plane" style={{ marginRight: '5px' }}></i>
+                    Dispatch IHADR Summons to Advocate
+                  </span>
+                  <div style={{ display: 'flex', gap: '12px', fontSize: '0.75rem', fontWeight: 700 }}>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={summonEmailEnabled}
+                        onChange={(e) => setSummonEmailEnabled(e.target.checked)}
+                      />
+                      <span>Email</span>
+                    </label>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={summonSmsEnabled}
+                        onChange={(e) => setSummonSmsEnabled(e.target.checked)}
+                      />
+                      <span>SMS</span>
+                    </label>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={summonCcComplainant}
+                        onChange={(e) => setSummonCcComplainant(e.target.checked)}
+                      />
+                      <span>CC Complainant</span>
+                    </label>
+                  </div>
+                </div>
+                {(summonEmailEnabled || summonSmsEnabled) && (
+                  <div className="form-grid-2">
+                    <div>
+                      <label className="form-label" style={{ fontSize: '0.72rem' }}>Advocate Email (Editable)</label>
+                      <input
+                        type="email"
+                        className="form-input"
+                        placeholder="Enter advocate email..."
+                        value={summonAdvEmail}
+                        onChange={(e) => setSummonAdvEmail(e.target.value)}
+                        disabled={!summonEmailEnabled}
+                      />
+                    </div>
+                    <div>
+                      <label className="form-label" style={{ fontSize: '0.72rem' }}>Advocate Phone / SMS (Editable)</label>
+                      <input
+                        type="tel"
+                        className="form-input"
+                        placeholder="Enter advocate phone..."
+                        value={summonAdvPhone}
+                        onChange={(e) => setSummonAdvPhone(e.target.value)}
+                        disabled={!summonSmsEnabled}
+                      />
+                    </div>
+                  </div>
+                )}
+                {summonCcComplainant && (summonEmailEnabled || summonSmsEnabled) && (
+                  <div className="form-grid-2">
+                    <div>
+                      <label className="form-label" style={{ fontSize: '0.72rem' }}>Complainant CC Email (Editable)</label>
+                      <input
+                        type="email"
+                        className="form-input"
+                        value={summonCompEmail}
+                        onChange={(e) => setSummonCompEmail(e.target.value)}
+                        disabled={!summonEmailEnabled}
+                      />
+                    </div>
+                    <div>
+                      <label className="form-label" style={{ fontSize: '0.72rem' }}>Complainant CC Phone (Editable)</label>
+                      <input
+                        type="tel"
+                        className="form-input"
+                        value={summonCompPhone}
+                        onChange={(e) => setSummonCompPhone(e.target.value)}
+                        disabled={!summonSmsEnabled}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '6px' }}>
                 <button type="button" className="action-btn-secondary" onClick={() => setSchedulingCase(null)}>
                   Cancel

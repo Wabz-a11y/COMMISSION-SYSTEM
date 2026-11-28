@@ -32,15 +32,15 @@ export const getLocalizedShortStageBadge = (
 ): string => {
   switch (stageIndex) {
     case 0:
-      return tr(lang, 'INTAKE & REVIEW', 'UPOKEAJI NA UKAGUZI');
+      return tr(lang, 'REGISTRY', 'USAJILI');
     case 1:
-      return tr(lang, 'ASSESSMENT', 'TATHMINI');
+      return tr(lang, 'REVIEW & INV.', 'UKAGUZI NA UCHUNGUZI');
     case 2:
-      return tr(lang, 'ADR ROUTING', 'USULUHISHI (ADR)');
+      return tr(lang, 'IHADR / ADR', 'USULUHISHI (IHADR)');
     case 3:
-      return tr(lang, 'INVESTIGATION', 'UCHUNGUZI');
+      return tr(lang, 'PROSECUTION', 'MASHTAKA');
     case 4:
-      return tr(lang, 'RESOLVED', 'IMETATULIWA');
+      return tr(lang, 'CLOSED', 'IMEFUNGWA');
     default:
       return tr(lang, 'IN PROGRESS', 'INAENDELEA');
   }

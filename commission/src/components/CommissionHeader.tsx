@@ -5,7 +5,7 @@ import { CommissionStaff, StaffNotification, formatDateTime, staffHasPermission 
 import { AccLogo } from './AccLogo';
 import { ConfirmDialog, ConfirmDialogState } from './ConfirmDialog';
 
-export type CommissionTab = 'overview' | 'cases' | 'adr' | 'certificates' | 'advocates' | 'audit' | 'team';
+export type CommissionTab = 'overview' | 'cases' | 'adr' | 'reports' | 'certificates' | 'advocates' | 'audit' | 'team';
 
 interface CommissionHeaderProps {
   currentTab: CommissionTab;
@@ -573,6 +573,17 @@ export const CommissionHeader: React.FC<CommissionHeaderProps> = ({
               >
                 {adrCount}
               </span>
+            </button>
+          )}
+
+          {staffHasPermission(staff, 'overview') && (
+            <button
+              type="button"
+              className={`acc-top-nav-btn ${currentTab === 'reports' ? 'active' : ''}`}
+              onClick={() => handleSelect('reports')}
+            >
+              <i className="fa-solid fa-chart-line"></i>
+              <span>Executive Reports</span>
             </button>
           )}
 

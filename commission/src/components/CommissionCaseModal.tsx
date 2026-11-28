@@ -10,6 +10,7 @@ import {
 } from '../types';
 import {
   CommissionStaff,
+  commissionDispatchNoticeApi,
   commissionRefreshBriefApi,
   commissionUpdateCaseApi,
   commissionUploadExhibitApi,
@@ -99,8 +100,21 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
   const [sanctionDetail, setSanctionDetail] = useState('');
   const [letterTemplateOpen, setLetterTemplateOpen] = useState(false);
   const [selectedTemplate, setSelectedTemplate] = useState<
-    'acknowledgement' | 'preliminary_inquiry' | 'ihadr_invite' | 'affidavit_of_charge' | 'determination'
-  >('acknowledgement');
+    'acknowledgement' | 'preliminary_inquiry' | 'ihadr_invite' | 'affidavit_of_charge' | 'determination' | 'custom'
+  >('preliminary_inquiry');
+  const [editableLetterSubject, setEditableLetterSubject] = useState('');
+  const [editableLetterBody, setEditableLetterBody] = useState('');
+  const [editableSmsText, setEditableSmsText] = useState('');
+  const [letterHasCustomEdits, setLetterHasCustomEdits] = useState(false);
+  const [dispatchEmailEnabled, setDispatchEmailEnabled] = useState(true);
+  const [dispatchSmsEnabled, setDispatchSmsEnabled] = useState(true);
+  const [dispatchAdvocateEmail, setDispatchAdvocateEmail] = useState('');
+  const [dispatchAdvocatePhone, setDispatchAdvocatePhone] = useState('');
+  const [dispatchCcComplainant, setDispatchCcComplainant] = useState(false);
+  const [dispatchComplainantEmail, setDispatchComplainantEmail] = useState('');
+  const [dispatchComplainantPhone, setDispatchComplainantPhone] = useState('');
+  const [dispatchingNotice, setDispatchingNotice] = useState(false);
+  const [dispatchStatusBanner, setDispatchStatusBanner] = useState<{ ok: boolean; text: string } | null>(null);
   const [timelineTitle, setTimelineTitle] = useState('');
   const [timelineNote, setTimelineNote] = useState('');
   const [saving, setSaving] = useState(false);
@@ -161,6 +175,13 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
       setTimelineNote('');
       setActiveSubTab('action');
       setPreviewExhibit(null);
+      setDispatchAdvocateEmail(complaint.helpFormDetails?.advocateEmail || '');
+      setDispatchAdvocatePhone(
+        complaint.helpFormDetails?.advocateMobilePhone || complaint.helpFormDetails?.advocateOfficePhone || ''
+      );
+      setDispatchComplainantEmail(complaint.complainantEmail || '');
+      setDispatchComplainantPhone(complaint.complainantPhone || '');
+      setDispatchStatusBanner(null);
     }
   }, [complaint]);
 
@@ -1500,16 +1521,25 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
 
             <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
               {[
-                { id: 'acknowledgement', label: 'Acknowledgement' },
-                { id: 'preliminary_inquiry', label: '21-Day Show Cause' },
-                { id: 'ihadr_invite', label: 'IHADR Invitation' },
-                { id: 'affidavit_of_charge', label: 'Affidavit of Charge' },
-                { id: 'determination', label: 'Determination Letter' }
+                { id: 'preliminary_inquiry', label: '21-Day Show Cause', ccDefault: false },
+                { id: 'ihadr_invite', label: 'IHADR Summons', ccDefault: true },
+                { id: 'determination', label: 'Determination Letter', ccDefault: true },
+                { id: 'affidavit_of_charge', label: 'Affidavit of Charge', ccDefault: false },
+                { id: 'acknowledgement', label: 'Acknowledgement', ccDefault: true },
+                { id: 'custom', label: 'Custom Message', ccDefault: false }
               ].map((tpl) => (
                 <button
                   key={tpl.id}
                   type="button"
-                  onClick={() => setSelectedTemplate(tpl.id as any)}
+                  onClick={() => {
+                    setSelectedTemplate(tpl.id as any);
+                    setDispatchCcComplainant(tpl.ccDefault);
+                    setLetterHasCustomEdits(false);
+                    setEditableLetterSubject('');
+                    setEditableLetterBody('');
+                    setEditableSmsText('');
+                    setDispatchStatusBanner(null);
+                  }}
                   className={selectedTemplate === tpl.id ? 'action-btn-primary' : 'action-btn-secondary'}
                   style={{ padding: '6px 12px', fontSize: '0.75rem' }}
                 >
@@ -1519,56 +1549,314 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
             </div>
 
             {(() => {
-              const doc = buildOfficialLetterText();
+              const templateLabels: Record<typeof selectedTemplate, string> = {
+                acknowledgement: 'Acknowledgement Notice',
+                preliminary_inquiry: '21-Day Show Cause Notice',
+                ihadr_invite: 'IHADR Summons & Invitation',
+                affidavit_of_charge: 'Affidavit of Charge',
+                determination: 'Determination Letter',
+                custom: 'Custom Commission Notice'
+              };
+              const baseDoc =
+                selectedTemplate === 'custom'
+                  ? {
+                      subject: `Official Notice from ACC — ${complaint.id}`,
+                      body:
+                        `REPUBLIC OF KENYA\nADVOCATES COMPLAINTS COMMISSION (ACC)\nFILE REF: ${complaint.id}\n\n` +
+                        `TO: ${complaint.advocateName} (${complaint.advocateLskNumber})\n${complaint.lawFirmName}\n\n` +
+                        `Dear Counsel,\n\n[Write your custom directive or message here]\n\n` +
+                        `Yours faithfully,\n${staff.name}\n${staff.role}, Advocates Complaints Commission`
+                    }
+                  : buildOfficialLetterText();
+
+              const defaultSms =
+                selectedTemplate === 'preliminary_inquiry'
+                  ? `ACC 21-Day Show Cause (${complaint.id}): Formal complaint by ${complaint.complainantName} (${complaint.category}). Submit written response within 21 days to acc@ag.go.ke quoting ${complaint.id}.`
+                  : selectedTemplate === 'ihadr_invite'
+                    ? `ACC IHADR Summons (${complaint.id}): You are invited to an IHADR reconciliation session on ${complaint.ihadrSession?.scheduledDate || 'scheduled date'} (${complaint.ihadrSession?.mode || 'In-Person'}: ${complaint.ihadrSession?.venueOrLink || '20th Flr Coop Bank Hse'}).`
+                    : `ACC Official ${templateLabels[selectedTemplate]} (${complaint.id}): ${baseDoc.subject}. Check your email or contact ACC quoting ${complaint.id}.`;
+
+              const activeSubject = letterHasCustomEdits ? editableLetterSubject : baseDoc.subject;
+              const activeBody = letterHasCustomEdits ? editableLetterBody : baseDoc.body;
+              const activeSms = letterHasCustomEdits ? editableSmsText : defaultSms;
+
+              const ensureEditableInit = (overrides: { subject?: string; body?: string; sms?: string }) => {
+                setEditableLetterSubject(overrides.subject !== undefined ? overrides.subject : activeSubject);
+                setEditableLetterBody(overrides.body !== undefined ? overrides.body : activeBody);
+                setEditableSmsText(overrides.sms !== undefined ? overrides.sms : activeSms);
+                setLetterHasCustomEdits(true);
+              };
+
+              const advHadPrefill = Boolean(
+                complaint.helpFormDetails?.advocateEmail ||
+                  complaint.helpFormDetails?.advocateMobilePhone ||
+                  complaint.helpFormDetails?.advocateOfficePhone
+              );
+
+              const handleSendNotice = async () => {
+                if (!dispatchEmailEnabled && !dispatchSmsEnabled) {
+                  setDispatchStatusBanner({ ok: false, text: 'Select at least one channel (Email or SMS).' });
+                  return;
+                }
+                if (dispatchEmailEnabled && !dispatchAdvocateEmail.trim() && !(dispatchCcComplainant && dispatchComplainantEmail.trim())) {
+                  setDispatchStatusBanner({ ok: false, text: 'Enter an Advocate Email (or uncheck Email) before sending.' });
+                  return;
+                }
+                if (dispatchSmsEnabled && !dispatchAdvocatePhone.trim() && !(dispatchCcComplainant && dispatchComplainantPhone.trim())) {
+                  setDispatchStatusBanner({ ok: false, text: 'Enter an Advocate Phone Number (or uncheck SMS) before sending.' });
+                  return;
+                }
+                if (!activeSubject.trim() || !activeBody.trim()) {
+                  setDispatchStatusBanner({ ok: false, text: 'Subject and Letter Body cannot be empty.' });
+                  return;
+                }
+                setDispatchingNotice(true);
+                setDispatchStatusBanner(null);
+                try {
+                  const res = await commissionDispatchNoticeApi(token, complaint.id, {
+                    noticeType: templateLabels[selectedTemplate],
+                    subject: activeSubject.trim(),
+                    body: activeBody.trim(),
+                    smsText: activeSms.trim(),
+                    sendEmail: dispatchEmailEnabled,
+                    sendSms: dispatchSmsEnabled,
+                    advocateEmail: dispatchAdvocateEmail.trim(),
+                    advocatePhone: dispatchAdvocatePhone.trim(),
+                    ccComplainant: dispatchCcComplainant,
+                    complainantEmail: dispatchComplainantEmail.trim(),
+                    complainantPhone: dispatchComplainantPhone.trim()
+                  });
+                  setDispatchStatusBanner({ ok: true, text: `Dispatched: ${res.summary}` });
+                  onCaseUpdated(res.complaint, `${templateLabels[selectedTemplate]} dispatched (${res.summary})`);
+                } catch (err: any) {
+                  setDispatchStatusBanner({ ok: false, text: err?.message || 'Failed to dispatch official notice.' });
+                } finally {
+                  setDispatchingNotice(false);
+                }
+              };
+
               return (
                 <>
-                  <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--acc-accent)' }}>
-                    Subject: {doc.subject}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                      <label className="form-label" style={{ margin: 0, fontSize: '0.75rem' }}>
+                        Letter Subject (Editable)
+                      </label>
+                      {letterHasCustomEdits && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLetterHasCustomEdits(false);
+                            setEditableLetterSubject('');
+                            setEditableLetterBody('');
+                            setEditableSmsText('');
+                          }}
+                          style={{
+                            background: 'transparent',
+                            border: 'none',
+                            color: 'var(--acc-accent)',
+                            fontSize: '0.73rem',
+                            fontWeight: 700,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <i className="fa-solid fa-rotate-left" style={{ marginRight: '4px' }}></i>
+                          Reset to Default Template
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      className="form-input"
+                      value={activeSubject}
+                      onChange={(e) => ensureEditableInit({ subject: e.target.value })}
+                    />
+
+                    <label className="form-label" style={{ margin: '2px 0 0', fontSize: '0.75rem' }}>
+                      Letter / Email Body (Editable before sending or printing)
+                    </label>
+                    <textarea
+                      className="form-textarea"
+                      rows={8}
+                      value={activeBody}
+                      onChange={(e) => ensureEditableInit({ body: e.target.value })}
+                      style={{ fontSize: '0.82rem', lineHeight: 1.55 }}
+                    />
+
+                    {dispatchSmsEnabled && (
+                      <>
+                        <label className="form-label" style={{ margin: '2px 0 0', fontSize: '0.75rem' }}>
+                          SMS Message Preview (Editable • {activeSms.length}/440 chars)
+                        </label>
+                        <textarea
+                          className="form-textarea"
+                          rows={2}
+                          maxLength={440}
+                          value={activeSms}
+                          onChange={(e) => ensureEditableInit({ sms: e.target.value })}
+                          style={{ fontSize: '0.78rem', lineHeight: 1.45 }}
+                        />
+                      </>
+                    )}
                   </div>
-                  <pre
+
+                  {/* One-Click Dispatch to Advocate (Email + SMS) */}
+                  <div
                     style={{
-                      flex: 1,
-                      overflowY: 'auto',
-                      whiteSpace: 'pre-wrap',
-                      fontFamily: 'inherit',
-                      fontSize: '0.84rem',
-                      lineHeight: 1.6,
-                      padding: '16px',
+                      padding: '12px 14px',
                       borderRadius: '10px',
                       background: 'var(--subtle-surface)',
-                      border: '1px solid var(--subtle-border)',
-                      margin: 0
+                      border: '1px solid var(--acc-accent-border)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '10px'
                     }}
                   >
-                    {doc.body}
-                  </pre>
-                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-                    <button
-                      type="button"
-                      className="action-btn-secondary"
-                      onClick={() => {
-                        navigator.clipboard?.writeText(doc.body);
-                      }}
-                    >
-                      <i className="fa-regular fa-copy"></i>
-                      <span>Copy Letter</span>
-                    </button>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                      <div style={{ fontSize: '0.76rem', fontWeight: 800, color: 'var(--acc-accent)', textTransform: 'uppercase' }}>
+                        <i className="fa-solid fa-paper-plane" style={{ marginRight: '6px' }}></i>
+                        Dispatch to Respondent Advocate ({advHadPrefill ? 'Pre-filled from Help Form — Editable' : 'Enter Contacts Manually'})
+                      </div>
+                      <div style={{ display: 'flex', gap: '14px', alignItems: 'center', fontSize: '0.78rem', fontWeight: 700 }}>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', cursor: 'pointer' }}>
+                          <input
+                            type="checkbox"
+                            checked={dispatchEmailEnabled}
+                            onChange={(e) => setDispatchEmailEnabled(e.target.checked)}
+                          />
+                          <span>Email</span>
+                        </label>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', cursor: 'pointer' }}>
+                          <input
+                            type="checkbox"
+                            checked={dispatchSmsEnabled}
+                            onChange={(e) => setDispatchSmsEnabled(e.target.checked)}
+                          />
+                          <span>SMS</span>
+                        </label>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', cursor: 'pointer' }}>
+                          <input
+                            type="checkbox"
+                            checked={dispatchCcComplainant}
+                            onChange={(e) => setDispatchCcComplainant(e.target.checked)}
+                          />
+                          <span>CC Complainant</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="form-grid-2">
+                      <div>
+                        <label className="form-label" style={{ fontSize: '0.73rem' }}>Advocate Email (Editable)</label>
+                        <input
+                          type="email"
+                          className="form-input"
+                          placeholder="e.g., advocate@lawfirm.co.ke"
+                          value={dispatchAdvocateEmail}
+                          onChange={(e) => setDispatchAdvocateEmail(e.target.value)}
+                          disabled={!dispatchEmailEnabled}
+                        />
+                      </div>
+                      <div>
+                        <label className="form-label" style={{ fontSize: '0.73rem' }}>Advocate Phone / SMS (Editable)</label>
+                        <input
+                          type="tel"
+                          className="form-input"
+                          placeholder="e.g., 0712345678 or +2547..."
+                          value={dispatchAdvocatePhone}
+                          onChange={(e) => setDispatchAdvocatePhone(e.target.value)}
+                          disabled={!dispatchSmsEnabled}
+                        />
+                      </div>
+                    </div>
+
+                    {dispatchCcComplainant && (
+                      <div className="form-grid-2">
+                        <div>
+                          <label className="form-label" style={{ fontSize: '0.73rem' }}>Complainant CC Email (Editable)</label>
+                          <input
+                            type="email"
+                            className="form-input"
+                            placeholder="Complainant email..."
+                            value={dispatchComplainantEmail}
+                            onChange={(e) => setDispatchComplainantEmail(e.target.value)}
+                            disabled={!dispatchEmailEnabled}
+                          />
+                        </div>
+                        <div>
+                          <label className="form-label" style={{ fontSize: '0.73rem' }}>Complainant CC Phone / SMS (Editable)</label>
+                          <input
+                            type="tel"
+                            className="form-input"
+                            placeholder="Complainant phone..."
+                            value={dispatchComplainantPhone}
+                            onChange={(e) => setDispatchComplainantPhone(e.target.value)}
+                            disabled={!dispatchSmsEnabled}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {dispatchStatusBanner && (
+                      <div
+                        style={{
+                          padding: '8px 12px',
+                          borderRadius: '8px',
+                          fontSize: '0.76rem',
+                          fontWeight: 700,
+                          background: dispatchStatusBanner.ok ? 'var(--acc-green-soft)' : 'var(--acc-red-soft)',
+                          border: `1px solid ${dispatchStatusBanner.ok ? 'var(--acc-green-border)' : 'var(--acc-red-border)'}`,
+                          color: dispatchStatusBanner.ok ? 'var(--acc-green-text)' : 'var(--acc-red-text)'
+                        }}
+                      >
+                        {dispatchStatusBanner.text}
+                      </div>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button
+                        type="button"
+                        className="action-btn-secondary"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(activeBody);
+                        }}
+                      >
+                        <i className="fa-regular fa-copy"></i>
+                        <span>Copy Letter</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="action-btn-secondary"
+                        onClick={() => {
+                          const w = window.open('', '_blank', 'width=820,height=900');
+                          if (w) {
+                            w.document.write(
+                              `<html><head><title>${activeSubject}</title></head><body style="font-family:Georgia,serif;padding:40px;line-height:1.65;white-space:pre-wrap;">${activeBody.replace(/</g, '&lt;')}</body></html>`
+                            );
+                            w.document.close();
+                            w.print();
+                          }
+                        }}
+                      >
+                        <i className="fa-solid fa-print"></i>
+                        <span>Print / Save PDF</span>
+                      </button>
+                    </div>
+
                     <button
                       type="button"
                       className="action-btn-primary"
-                      onClick={() => {
-                        const w = window.open('', '_blank', 'width=820,height=900');
-                        if (w) {
-                          w.document.write(
-                            `<html><head><title>${doc.subject}</title></head><body style="font-family:Georgia,serif;padding:40px;line-height:1.65;white-space:pre-wrap;">${doc.body.replace(/</g, '&lt;')}</body></html>`
-                          );
-                          w.document.close();
-                          w.print();
-                        }
-                      }}
+                      disabled={dispatchingNotice || (!dispatchEmailEnabled && !dispatchSmsEnabled)}
+                      onClick={handleSendNotice}
                     >
-                      <i className="fa-solid fa-print"></i>
-                      <span>Print / Save PDF</span>
+                      <i className={`fa-solid ${dispatchingNotice ? 'fa-spinner fa-spin' : 'fa-paper-plane'}`}></i>
+                      <span>
+                        {dispatchingNotice
+                          ? 'Dispatching...'
+                          : `Send to Advocate (${[dispatchEmailEnabled && 'Email', dispatchSmsEnabled && 'SMS'].filter(Boolean).join(' + ') || 'Select Channel'})`}
+                      </span>
                     </button>
                   </div>
                 </>

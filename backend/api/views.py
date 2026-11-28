@@ -36,6 +36,7 @@ from .constants import CASE_STAGES, INITIAL_CITIZEN_PROFILE
 from services.notification_dispatcher import (
     dispatch_case_updated_notifications,
     dispatch_complaint_filed_notifications,
+    dispatch_official_notice_sync,
     dispatch_staff_welcome_notification,
     dispatch_test_notifications_sync,
     get_notification_channels_status,
@@ -703,6 +704,147 @@ def complaint_detail_view(request, case_id: str):
         return JsonResponse({'complaint': updated_doc, 'notification': strip_mongo_id(notif)})
 
     return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+
+@csrf_exempt
+def dispatch_complaint_notice_view(request, case_id: str):
+    """POST /api/complaints/<case_id>/dispatch-notice — Send official ACC notice/summons to advocate (Email/SMS) + optional complainant CC."""
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+    staff = _get_authenticated_staff(request)
+    if not staff:
+        return JsonResponse({'error': 'Commission authentication required'}, status=401)
+
+    db = get_db()
+    existing = db.complaints.find_one({'id': case_id})
+    if not existing:
+        return JsonResponse({'error': 'Complaint not found'}, status=404)
+
+    body = _parse_json(request)
+    notice_type = (body.get('noticeType') or 'Official Notice').strip()
+    subject = (body.get('subject') or f'ACC Official Notice — {case_id}').strip()
+    letter_body = (body.get('body') or '').strip()
+    sms_text = (body.get('smsText') or '').strip()
+    send_email = bool(body.get('sendEmail', True))
+    send_sms = bool(body.get('sendSms', True))
+    cc_complainant = bool(body.get('ccComplainant', False))
+
+    hf = existing.get('helpFormDetails') or {}
+    advocate_email = (body.get('advocateEmail') if body.get('advocateEmail') is not None else hf.get('advocateEmail') or '').strip()
+    advocate_phone = (
+        body.get('advocatePhone')
+        if body.get('advocatePhone') is not None
+        else (hf.get('advocateMobilePhone') or hf.get('advocateOfficePhone') or '')
+    ).strip()
+    complainant_email = (body.get('complainantEmail') if body.get('complainantEmail') is not None else existing.get('complainantEmail') or '').strip()
+    complainant_phone = (body.get('complainantPhone') if body.get('complainantPhone') is not None else existing.get('complainantPhone') or '').strip()
+
+    if not send_email and not send_sms:
+        return JsonResponse({'error': 'Select at least one dispatch channel (Email or SMS).'}, status=400)
+    if send_email and not advocate_email and not (cc_complainant and complainant_email):
+        return JsonResponse({'error': 'Enter a valid email address before dispatching via Email.'}, status=400)
+    if send_sms and not advocate_phone and not (cc_complainant and complainant_phone):
+        return JsonResponse({'error': 'Enter a valid phone number before dispatching via SMS.'}, status=400)
+
+    if not sms_text:
+        sms_text = (
+            f"ACC Official Notice ({case_id}): {subject}. "
+            f"Check your email or contact ACC (20th Flr Coop Bank Hse, Nairobi / acc@ag.go.ke) quoting {case_id}."
+        )
+
+    dispatch_res = dispatch_official_notice_sync(
+        case_id=case_id,
+        subject=subject,
+        body_text=letter_body or subject,
+        sms_summary=sms_text,
+        advocate_email=advocate_email,
+        advocate_phone=advocate_phone,
+        send_email=send_email,
+        send_sms=send_sms,
+        cc_complainant=cc_complainant,
+        complainant_email=complainant_email,
+        complainant_phone=complainant_phone,
+    )
+
+    delivery_report = dispatch_res.get('deliveryReport', {})
+    channels_used = dispatch_res.get('channelsDispatched', [])
+    status_parts = []
+    for key, label in [
+        ('advocateEmail', 'Advocate Email'),
+        ('advocateSms', 'Advocate SMS'),
+        ('complainantCcEmail', 'Complainant CC Email'),
+        ('complainantCcSms', 'Complainant CC SMS'),
+    ]:
+        entry = delivery_report.get(key)
+        if not entry or entry.get('skipped'):
+            continue
+        state = 'Delivered' if entry.get('success') else f"Queued/Retry ({entry.get('error') or 'pending'})"
+        status_parts.append(f"{label} [{entry.get('recipient', '')}]: {state}")
+
+    status_summary = '; '.join(status_parts) if status_parts else 'Dispatch attempted'
+    actor = f"{staff['name']} ({staff['role']})"
+    now = _now_iso()
+
+    timeline_event = {
+        'id': f'tl-{int(time.time() * 1000)}',
+        'stageIndex': int(existing.get('stageIndex', 0)),
+        'title': f'Official {notice_type} Dispatched to Respondent Advocate',
+        'description': f'Subject: "{subject}". Delivery status — {status_summary}.',
+        'timestamp': now,
+        'actor': actor,
+        'channelNotified': channels_used or (['Email'] if send_email else []) + (['SMS'] if send_sms else []),
+    }
+
+    update_fields: Dict[str, Any] = {
+        'updatedAt': now,
+        'commissionActed': True,
+    }
+    # Persist updated/manually entered advocate contacts back onto helpFormDetails
+    if advocate_email or advocate_phone:
+        next_hf = dict(hf) if isinstance(hf, dict) else {}
+        if advocate_email:
+            next_hf['advocateEmail'] = advocate_email
+        if advocate_phone:
+            next_hf['advocateMobilePhone'] = advocate_phone
+        update_fields['helpFormDetails'] = next_hf
+
+    db.complaints.update_one(
+        {'id': case_id},
+        {
+            '$set': update_fields,
+            '$push': {'timeline': timeline_event},
+        },
+    )
+
+    if cc_complainant:
+        db.notifications.insert_one({
+            'id': f'notif-{int(time.time() * 1000)}',
+            'title': f'Copy of Official {notice_type} — {case_id}',
+            'message': f'The Commission dispatched "{subject}" to {existing.get("advocateName", "the respondent advocate")} ({status_summary}).',
+            'time': now,
+            'type': 'info',
+            'read': False,
+            'caseId': case_id,
+            'channelsDispatched': ['In-App'] + channels_used,
+            'deliveryReport': delivery_report,
+        })
+
+    _record_audit(
+        actor=actor,
+        portal='commission',
+        action='ADVOCATE_NOTICE_DISPATCHED',
+        case_id=case_id,
+        summary=f'Dispatched {notice_type} for {case_id}: {status_summary}',
+    )
+
+    updated_doc = strip_mongo_id(db.complaints.find_one({'id': case_id}))
+    return JsonResponse({
+        'complaint': updated_doc,
+        'deliveryReport': delivery_report,
+        'channelsDispatched': channels_used,
+        'summary': status_summary,
+    })
 
 
 # ==============================================================================
