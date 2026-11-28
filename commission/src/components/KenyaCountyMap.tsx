@@ -78,45 +78,6 @@ export const KENYA_COUNTY_COORDS: Record<string, [number, number]> = {
   'taita taveta': [-3.3161, 38.485]
 };
 
-// Simplified accurate Kenya national border polygon (lat, lng)
-const KENYA_BORDER_POLYGON: [number, number][] = [
-  [4.62, 35.93],
-  [4.45, 36.3],
-  [4.35, 37.25],
-  [3.92, 38.1],
-  [3.52, 39.05],
-  [3.96, 40.75],
-  [4.2, 41.88],
-  [3.93, 41.89],
-  [2.82, 41.0],
-  [0.98, 41.0],
-  [-1.66, 41.56],
-  [-2.27, 40.95],
-  [-2.62, 40.25],
-  [-3.22, 40.13],
-  [-3.65, 39.88],
-  [-4.06, 39.68],
-  [-4.68, 39.21],
-  [-4.45, 38.75],
-  [-3.68, 37.68],
-  [-3.08, 37.6],
-  [-2.85, 37.3],
-  [-2.5, 36.8],
-  [-2.05, 36.02],
-  [-1.6, 35.15],
-  [-1.0, 34.08],
-  [-0.25, 34.05],
-  [0.12, 33.92],
-  [0.48, 34.08],
-  [1.12, 34.55],
-  [1.82, 35.02],
-  [2.6, 34.9],
-  [3.55, 34.62],
-  [4.22, 34.02],
-  [4.62, 35.0],
-  [4.62, 35.93]
-];
-
 const KENYA_BOUNDS: [[number, number], [number, number]] = [
   [-4.85, 33.75],
   [4.85, 42.05]
@@ -163,7 +124,6 @@ export const KenyaCountyMap: React.FC<KenyaCountyMapProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<any>(null);
   const baseLayerGroupRef = useRef<any>(null);
-  const borderLayerRef = useRef<any>(null);
   const markersLayerRef = useRef<any>(null);
   const [basemapStyle, setBasemapStyle] = useState<MapBasemapStyle>('standard');
   const [leafletReady, setLeafletReady] = useState<boolean>(() => Boolean(typeof window !== 'undefined' && window.L));
@@ -220,7 +180,6 @@ export const KenyaCountyMap: React.FC<KenyaCountyMapProps> = ({
       map.remove();
       mapRef.current = null;
       baseLayerGroupRef.current = null;
-      borderLayerRef.current = null;
       markersLayerRef.current = null;
     };
   }, [leafletReady]);
@@ -267,22 +226,6 @@ export const KenyaCountyMap: React.FC<KenyaCountyMapProps> = ({
       maxZoom: cfg.maxZoom,
       attribution: cfg.attribution
     }).addTo(baseGroup);
-
-    // Crisp Kenya National Boundary highlight
-    if (borderLayerRef.current) {
-      mapRef.current.removeLayer(borderLayerRef.current);
-    }
-    const borderColor = basemapStyle === 'satellite' ? '#f3b562' : '#94510d';
-
-    borderLayerRef.current = L.polygon(KENYA_BORDER_POLYGON, {
-      color: borderColor,
-      weight: 2,
-      opacity: 0.78,
-      dashArray: '5 4',
-      fillColor: borderColor,
-      fillOpacity: basemapStyle === 'satellite' ? 0.04 : 0.045,
-      interactive: false
-    }).addTo(mapRef.current);
   }, [leafletReady, theme, basemapStyle]);
 
   // Plot proportional heat-footprint circles & precision-anchored county markers
