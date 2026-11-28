@@ -150,23 +150,24 @@ export const KenyaCountyMap: React.FC<KenyaCountyMapProps> = ({
     };
   }, [leafletReady]);
 
-  // Switch tile basemap cleanly between light and dark theme
+  // Use free OpenStreetMap tiles (no API key required) + dark-mode CSS filter
   useEffect(() => {
     if (!leafletReady || !mapRef.current) return;
     const L = window.L;
     if (tileLayerRef.current) {
       mapRef.current.removeLayer(tileLayerRef.current);
     }
-    const tileUrl =
-      theme === 'dark'
-        ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-        : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
 
-    tileLayerRef.current = L.tileLayer(tileUrl, {
-      attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
-      subdomains: 'abcd',
+    tileLayerRef.current = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors',
       maxZoom: 18
     }).addTo(mapRef.current);
+
+    const tilePane = mapRef.current.getPane?.('tilePane') as HTMLElement | undefined;
+    if (tilePane) {
+      tilePane.style.filter =
+        theme === 'dark' ? 'invert(100%) hue-rotate(180deg) brightness(92%) contrast(90%)' : 'none';
+    }
   }, [leafletReady, theme]);
 
   // Plot numbered county pins whenever countyData or selectedCounty changes

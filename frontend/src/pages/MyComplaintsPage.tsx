@@ -145,7 +145,7 @@ export const MyComplaintsPage: React.FC<MyComplaintsPageProps> = ({
                   color: 'var(--acc-accent)'
                 }}
               >
-                Saved Drafts ({filteredDrafts.length})
+                {tr(language, 'Saved Drafts', 'Rasimu Zilizohifadhiwa')} ({filteredDrafts.length})
               </div>
               <div className="acc-submissions-box">
                 {filteredDrafts.map((draft) => (
@@ -165,28 +165,32 @@ export const MyComplaintsPage: React.FC<MyComplaintsPageProps> = ({
                   >
                     <div className="acc-submission-top">
                       <div>
-                        <div className="acc-submission-id">{draft.titlePreview || 'Untitled Complaint Draft'}</div>
+                        <div className="acc-submission-id">
+                          {draft.titlePreview || tr(language, 'Untitled Complaint Draft', 'Rasimu ya Malalamiko Isiyo na Kichwa')}
+                        </div>
                         <div className="acc-stage-split-badge">
-                          <span className="acc-stage-split-left">DRAFT</span>
+                          <span className="acc-stage-split-left">{tr(language, 'DRAFT', 'RASIMU')}</span>
                           <span className="acc-stage-split-right in-progress">
-                            STEP {draft.currentStep} OF 6
+                            {tr(language, `STEP ${draft.currentStep} OF 6`, `HATUA ${draft.currentStep} KATI YA 6`)}
                           </span>
                         </div>
                       </div>
 
                       <div style={{ textAlign: 'right' }}>
                         <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-main)' }}>
-                          {draft.advocatePreview || 'Advocate details pending'}
+                          {draft.advocatePreview === 'Advocate details pending' || !draft.advocatePreview
+                            ? tr(language, 'Advocate details pending', 'Maelezo ya wakili hayajajazwa')
+                            : draft.advocatePreview}
                         </div>
                         <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                          Last saved {formatDateTime(draft.updatedAt)}
+                          {tr(language, 'Last saved', 'Ilihifadhiwa mwisho')} {formatDateTime(draft.updatedAt)}
                         </div>
                       </div>
                     </div>
 
                     <div className="acc-submission-highlight" style={{ alignItems: 'center' }}>
                       <span style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>
-                        Click to continue where you left off.
+                        {tr(language, 'Click to continue where you left off.', 'Bofya ili kuendelea ulipoishia.')}
                       </span>
                       <div style={{ display: 'flex', gap: '8px' }} onClick={(e) => e.stopPropagation()}>
                         <button
@@ -196,16 +200,20 @@ export const MyComplaintsPage: React.FC<MyComplaintsPageProps> = ({
                           style={{ padding: '7px 14px', fontSize: '0.76rem' }}
                         >
                           <i className="fa-solid fa-pen-to-square"></i>
-                          <span>Continue Draft</span>
+                          <span>{tr(language, 'Continue Draft', 'Endelea na Rasimu')}</span>
                         </button>
                         <button
                           type="button"
                           className="action-btn-secondary"
                           onClick={() =>
                             setConfirmDialog({
-                              title: 'Delete Saved Draft?',
-                              message: `Are you sure you want to permanently delete "${draft.titlePreview || 'Untitled Complaint Draft'}"? All unsaved entries in this draft will be lost.`,
-                              confirmLabel: 'Delete Draft',
+                              title: tr(language, 'Delete Saved Draft?', 'Futa Rasimu Iliyohifadhiwa?'),
+                              message: tr(
+                                language,
+                                `Are you sure you want to permanently delete "${draft.titlePreview || 'Untitled Complaint Draft'}"? All unsaved entries in this draft will be lost.`,
+                                `Je, una uhakika unataka kufuta kabisa "${draft.titlePreview || 'Rasimu ya Malalamiko'}"? Maelezo yote katika rasimu hii yatapotea.`
+                              ),
+                              confirmLabel: tr(language, 'Delete Draft', 'Futa Rasimu'),
                               variant: 'danger',
                               onConfirm: () => onDeleteDraft(draft.id)
                             })
@@ -216,7 +224,7 @@ export const MyComplaintsPage: React.FC<MyComplaintsPageProps> = ({
                             color: 'var(--acc-red-text)',
                             borderColor: 'var(--acc-red-border)'
                           }}
-                          title="Delete Draft"
+                          title={tr(language, 'Delete Draft', 'Futa Rasimu')}
                         >
                           <i className="fa-solid fa-trash-can"></i>
                         </button>
@@ -242,7 +250,7 @@ export const MyComplaintsPage: React.FC<MyComplaintsPageProps> = ({
                     marginTop: '6px'
                   }}
                 >
-                  Submitted Complaints ({filteredComplaints.length})
+                  {tr(language, 'Submitted Complaints', 'Malalamiko Yaliyowasilishwa')} ({filteredComplaints.length})
                 </div>
               )}
 
@@ -251,8 +259,8 @@ export const MyComplaintsPage: React.FC<MyComplaintsPageProps> = ({
                   !showDraftsSection && (
                     <div style={{ padding: '28px 0', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.88rem' }}>
                       {search.trim()
-                        ? `No complaints matching "${search}".`
-                        : 'No complaints recorded yet. Click "New Complaint" to begin.'}
+                        ? tr(language, `No complaints matching "${search}".`, `Hakuna malalamiko yanayolingana na "${search}".`)
+                        : tr(language, 'No complaints recorded yet. Click "New Complaint" to begin.', 'Bado hakuna malalamiko yaliyosajiliwa. Bofya "Malalamiko Mapya" kuanza.')}
                     </div>
                   )
                 ) : (
@@ -286,7 +294,7 @@ export const MyComplaintsPage: React.FC<MyComplaintsPageProps> = ({
                             {c.category}
                           </div>
                           <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                            Submitted {formatDateTime(c.submittedAt)}
+                            {tr(language, 'Submitted', 'Iliwasilishwa')} {formatDateTime(c.submittedAt)}
                           </div>
                         </div>
                       </div>
@@ -315,7 +323,7 @@ export const MyComplaintsPage: React.FC<MyComplaintsPageProps> = ({
                               className={`acc-mini-step ${isDone ? 'done' : isCurrent ? 'current' : ''}`}
                             >
                               <div className="acc-mini-step-bar" />
-                              <span className="acc-mini-step-label">{st.shortLabel}</span>
+                              <span className="acc-mini-step-label">{getLocalizedShortStageBadge(language, st.index)}</span>
                             </div>
                           );
                         })}
@@ -344,7 +352,11 @@ export const MyComplaintsPage: React.FC<MyComplaintsPageProps> = ({
 
           {filterMode === 'drafts' && filteredDrafts.length === 0 && (
             <div style={{ padding: '28px 0', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.88rem' }}>
-              You have no saved complaint drafts. Any unfinished complaint form is saved here automatically.
+              {tr(
+                language,
+                'You have no saved complaint drafts. Any unfinished complaint form is saved here automatically.',
+                'Huna rasimu zozote za malalamiko zilizohifadhiwa. Fomu yoyote ambayo haijakamilika huhifadhiwa hapa kiotomatiki.'
+              )}
             </div>
           )}
         </div>

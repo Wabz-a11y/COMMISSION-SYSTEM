@@ -329,53 +329,6 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({
 
   return (
     <div className="tab-view active" style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-      {/* Executive Banner + Period Export */}
-      <div
-        className="glass-card"
-        style={{
-          padding: '20px 24px',
-          borderLeft: '5px solid #94510d',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '14px'
-        }}
-      >
-        <div>
-          <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--acc-accent)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
-            Office of the Attorney General • ACCMIS Analytics &amp; GIS Intelligence
-          </div>
-          <h2 style={{ margin: '3px 0 4px', fontSize: '1.24rem', fontWeight: 800, color: 'var(--acc-brand-heading)' }}>
-            ACCMIS Executive Reporting — Case Ageing, Workload &amp; County Analytics
-          </h2>
-          <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-            Filter by reporting period, division, county, or misconduct category and export period-specific reports for OAG briefings.
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className="action-btn-secondary"
-            onClick={() => window.print()}
-            style={{ padding: '9px 14px', fontSize: '0.8rem' }}
-          >
-            <i className="fa-solid fa-print" style={{ color: 'var(--acc-accent)' }}></i>
-            <span>Print / Save PDF</span>
-          </button>
-          <button
-            type="button"
-            className="action-btn-primary"
-            onClick={handleExportCsv}
-            style={{ padding: '9px 16px', fontSize: '0.8rem' }}
-          >
-            <i className="fa-solid fa-file-csv"></i>
-            <span>Export Selected Period CSV ({filteredComplaints.length})</span>
-          </button>
-        </div>
-      </div>
-
       {/* Multi-Criteria Period & Scope Filter Bar */}
       <div className="glass-card" style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'flex-end' }}>
@@ -466,22 +419,33 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({
             </select>
           </div>
 
-          {hasActiveFilters && (
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                className="action-btn-secondary"
+                onClick={() => {
+                  setPeriodPreset('all');
+                  setDivisionFilter('ALL');
+                  setCountyFilter('ALL');
+                  setCategoryFilter('ALL');
+                }}
+                style={{ height: '40px', padding: '0 14px', fontSize: '0.78rem' }}
+              >
+                <i className="fa-solid fa-rotate-left"></i>
+                <span>Reset Filters</span>
+              </button>
+            )}
             <button
               type="button"
-              className="action-btn-secondary"
-              onClick={() => {
-                setPeriodPreset('all');
-                setDivisionFilter('ALL');
-                setCountyFilter('ALL');
-                setCategoryFilter('ALL');
-              }}
-              style={{ height: '40px', padding: '0 14px', fontSize: '0.78rem' }}
+              className="action-btn-primary"
+              onClick={handleExportCsv}
+              style={{ height: '40px', padding: '0 16px', fontSize: '0.78rem', whiteSpace: 'nowrap' }}
             >
-              <i className="fa-solid fa-rotate-left"></i>
-              <span>Reset Filters</span>
+              <i className="fa-solid fa-file-csv"></i>
+              <span>Export Selected Period</span>
             </button>
-          )}
+          </div>
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', fontSize: '0.76rem', color: 'var(--text-muted)' }}>

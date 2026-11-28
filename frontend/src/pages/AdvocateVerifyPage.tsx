@@ -282,7 +282,11 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
             style={{ height: '46px', padding: '0 22px', whiteSpace: 'nowrap' }}
           >
             <i className={`fa-solid ${loading ? 'fa-spinner fa-spin' : 'fa-magnifying-glass'}`}></i>
-            <span>{loading ? 'Searching...' : 'Search Advocate'}</span>
+            <span>
+              {loading
+                ? tr(language, 'Searching...', 'Inatafuta...')
+                : tr(language, 'Search Advocate', 'Tafuta Wakili')}
+            </span>
           </button>
         </div>
 
@@ -290,11 +294,11 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
         {hasSearched && !loading && results.length > 0 && (
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', paddingTop: '4px' }}>
             {[
-              { key: 'ALL', label: `All (${results.length})` },
-              { key: 'Active', label: 'Active' },
-              { key: 'Inactive', label: 'Inactive' },
-              { key: 'Suspended', label: 'Suspended' },
-              { key: 'Struck Off', label: 'Struck Off' }
+              { key: 'ALL', label: `${tr(language, 'All', 'Wote')} (${results.length})` },
+              { key: 'Active', label: tr(language, 'Active', 'Hai / Kazini') },
+              { key: 'Inactive', label: tr(language, 'Inactive', 'Hafanyi Kazi') },
+              { key: 'Suspended', label: tr(language, 'Suspended', 'Amesimamishwa') },
+              { key: 'Struck Off', label: tr(language, 'Struck Off', 'Amefutwa Orodhani') }
             ].map((f) => (
               <button
                 key={f.key}
@@ -334,7 +338,11 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
         <div className="glass-card" style={{ padding: '40px 24px', textAlign: 'center', color: 'var(--text-muted)' }}>
           <i className="fa-solid fa-spinner fa-spin" style={{ fontSize: '1.6rem', color: 'var(--acc-accent)', marginBottom: '10px' }}></i>
           <div style={{ fontWeight: 700, color: 'var(--acc-brand-heading)' }}>
-            Searching Law Society of Kenya for "{query}"...
+            {tr(
+              language,
+              `Searching Law Society of Kenya for "${query}"...`,
+              `Inatafuta katika Chama cha Mawakili Kenya (LSK) kwa "${query}"...`
+            )}
           </div>
         </div>
       )}
@@ -343,12 +351,15 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
       {hasSearched && !loading && !error && filteredResults.length === 0 && (
         <div className="glass-card" style={{ padding: '32px 24px', textAlign: 'center', color: 'var(--text-muted)' }}>
           <p style={{ marginBottom: '12px' }}>
-            No advocates matched <strong>"{submittedQuery}"</strong>
-            {statusFilter !== 'ALL' ? ` with status "${statusFilter}"` : ''} on the LSK directory.
+            {tr(
+              language,
+              `No advocates matched "${submittedQuery}"${statusFilter !== 'ALL' ? ` with status "${statusFilter}"` : ''} on the LSK directory.`,
+              `Hakuna mawakili waliolingana na "${submittedQuery}"${statusFilter !== 'ALL' ? ` wenye hali "${statusFilter}"` : ''} katika orodha ya LSK.`
+            )}
           </p>
           {statusFilter !== 'ALL' && (
             <button type="button" className="action-btn-secondary" onClick={() => setStatusFilter('ALL')}>
-              Show All Statuses
+              {tr(language, 'Show All Statuses', 'Onyesha Hali Zote')}
             </button>
           )}
         </div>
@@ -451,11 +462,15 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
                     }}
                   >
                     <div>
-                      <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.68rem' }}>Physical Address</span>
+                      <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.68rem' }}>
+                        {tr(language, 'Physical Address', 'Eneo la Ofisi')}
+                      </span>
                       <strong>{adv.physicalAddress}</strong>
                     </div>
                     <div>
-                      <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.68rem' }}>Postal Address</span>
+                      <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.68rem' }}>
+                        {tr(language, 'Postal Address', 'Anwani ya Posta')}
+                      </span>
                       <strong>{adv.postalAddress}</strong>
                     </div>
                   </div>
@@ -488,13 +503,17 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
                     }}
                   >
                     <div>
-                      <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', display: 'block' }}>Active ACC Complaints</span>
+                      <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', display: 'block' }}>
+                        {tr(language, 'Active ACC Complaints', 'Malalamiko Yanayoendelea (ACC)')}
+                      </span>
                       <strong style={{ fontFamily: 'JetBrains Mono', color: adv.accActiveComplaints > 0 ? 'var(--acc-red-text)' : 'var(--text-main)' }}>
                         {adv.accActiveComplaints}
                       </strong>
                     </div>
                     <div>
-                      <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', display: 'block' }}>Resolved ACC Files</span>
+                      <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', display: 'block' }}>
+                        {tr(language, 'Resolved ACC Files', 'Faili Zilizotatuliwa (ACC)')}
+                      </span>
                       <strong style={{ fontFamily: 'JetBrains Mono', color: 'var(--acc-green-text)' }}>
                         {adv.accResolvedComplaints}
                       </strong>
@@ -510,7 +529,7 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
                     style={{ flex: '1 1 auto', justifyContent: 'center', fontSize: '0.8rem' }}
                   >
                     <i className="fa-solid fa-clock-rotate-left"></i>
-                    <span>PC & CPD History</span>
+                    <span>{tr(language, 'PC & CPD History', 'Historia ya Leseni & CPD')}</span>
                   </button>
                   <button
                     type="button"
@@ -519,7 +538,7 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
                     style={{ flex: '1 1 auto', justifyContent: 'center', fontSize: '0.8rem' }}
                   >
                     <i className="fa-solid fa-file-circle-plus"></i>
-                    <span>File Complaint</span>
+                    <span>{tr(language, 'File Complaint', 'Wasilisha Malalamiko')}</span>
                   </button>
                 </div>
               </div>
@@ -583,7 +602,12 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
           lineHeight: 1.5
         }}
       >
-        <strong>Advocates Act (Cap 16), Section 24:</strong> The practising year runs from <strong>1st January to 31st December</strong>.
+        <strong>{tr(language, 'Advocates Act (Cap 16), Section 24:', 'Sheria ya Mawakili (Sura 16), Kifungu 24:')}</strong>{' '}
+        {tr(
+          language,
+          'The practising year runs from 1st January to 31st December.',
+          'Mwaka wa kazi ya uwakili unaanzia tarehe 1 Januari hadi tarehe 31 Desemba.'
+        )}
       </div>
 
       {/* Practising Certificate & CPD History Modal */}
@@ -713,14 +737,22 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
                 type="text"
                 className="form-input"
                 style={{ flex: '1 1 260px' }}
-                placeholder="Enter verification code (e.g., ACC-CGS-2026-XXXXXX) or CGS-2026-..."
+                placeholder={tr(
+                  language,
+                  'Enter verification code (e.g., ACC-CGS-2026-XXXXXX) or CGS-2026-...',
+                  'Weka nambari ya uhakiki (mf. ACC-CGS-2026-XXXXXX) au CGS-2026-...'
+                )}
                 value={verifyCode}
                 onChange={(e) => setVerifyCode(e.target.value)}
                 required
               />
               <button type="submit" className="action-btn-primary" disabled={verifyingCode}>
                 <i className={`fa-solid ${verifyingCode ? 'fa-spinner fa-spin' : 'fa-shield-halved'}`}></i>
-                <span>{verifyingCode ? 'Verifying...' : tr(language, 'Verify Certificate', 'Hakiki Cheti')}</span>
+                <span>
+                  {verifyingCode
+                    ? tr(language, 'Verifying...', 'Inahakiki...')
+                    : tr(language, 'Verify Certificate', 'Hakiki Cheti')}
+                </span>
               </button>
             </div>
             {verifyResult && (
@@ -737,7 +769,7 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
                 <strong>{verifyResult.message}</strong>
                 {verifyResult.certificate?.advocateName && (
                   <div style={{ marginTop: '4px', color: 'var(--text-main)' }}>
-                    Advocate: <strong>{verifyResult.certificate.advocateName}</strong> ({verifyResult.certificate.lskNumber}) • Code:{' '}
+                    {tr(language, 'Advocate:', 'Wakili:')} <strong>{verifyResult.certificate.advocateName}</strong> ({verifyResult.certificate.lskNumber}) • {tr(language, 'Code:', 'Nambari:')}{' '}
                     <span style={{ fontFamily: 'JetBrains Mono' }}>{verifyResult.certificate.verificationCode}</span>
                   </div>
                 )}
@@ -748,18 +780,18 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
           <form onSubmit={handleRequestCert} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '10px' }}>
               <div>
-                <label className="form-label">Advocate Full Name *</label>
+                <label className="form-label">{tr(language, 'Advocate Full Name *', 'Jina Kamili la Wakili *')}</label>
                 <input
                   type="text"
                   className="form-input"
                   required
-                  placeholder="e.g., Adv. Jane Wanjiku"
+                  placeholder={tr(language, 'e.g., Adv. Jane Wanjiku', 'mf. Wakili Jane Wanjiku')}
                   value={reqName}
                   onChange={(e) => setReqName(e.target.value)}
                 />
               </div>
               <div>
-                <label className="form-label">LSK / P.105 Admission No. *</label>
+                <label className="form-label">{tr(language, 'LSK / P.105 Admission No. *', 'Nambari ya Usajili (LSK / P.105) *')}</label>
                 <input
                   type="text"
                   className="form-input"
@@ -770,7 +802,7 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
                 />
               </div>
               <div>
-                <label className="form-label">Law Firm</label>
+                <label className="form-label">{tr(language, 'Law Firm', 'Kampuni ya Mawakili')}</label>
                 <input
                   type="text"
                   className="form-input"
@@ -779,7 +811,7 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
                 />
               </div>
               <div>
-                <label className="form-label">Email Address</label>
+                <label className="form-label">{tr(language, 'Email Address', 'Anwani ya Barua Pepe')}</label>
                 <input
                   type="email"
                   className="form-input"
@@ -789,7 +821,7 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
               </div>
             </div>
             <div>
-              <label className="form-label">Purpose of Certificate</label>
+              <label className="form-label">{tr(language, 'Purpose of Certificate', 'Madhumuni ya Cheti')}</label>
               <input
                 type="text"
                 className="form-input"
@@ -811,7 +843,10 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
                   fontSize: '0.82rem'
                 }}
               >
-                <strong>Request Submitted ({reqCreated.id})!</strong> Verification Code:{' '}
+                <strong>
+                  {tr(language, `Request Submitted (${reqCreated.id})!`, `Ombi Limewasilishwa (${reqCreated.id})!`)}
+                </strong>{' '}
+                {tr(language, 'Verification Code:', 'Nambari ya Uhakiki:')}{' '}
                 <span style={{ fontFamily: 'JetBrains Mono', fontWeight: 800 }}>{reqCreated.verificationCode}</span>
                 <div style={{ marginTop: '4px', color: 'var(--text-main)' }}>{reqCreated.autoScreeningNote}</div>
               </div>
@@ -819,7 +854,11 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button type="submit" className="action-btn-primary" disabled={reqSubmitting}>
                 <i className="fa-solid fa-paper-plane"></i>
-                <span>{reqSubmitting ? 'Submitting...' : tr(language, 'Submit Good Standing Request', 'Wasilisha Ombi')}</span>
+                <span>
+                  {reqSubmitting
+                    ? tr(language, 'Submitting...', 'Inawasilisha...')
+                    : tr(language, 'Submit Good Standing Request', 'Wasilisha Ombi')}
+                </span>
               </button>
             </div>
           </form>

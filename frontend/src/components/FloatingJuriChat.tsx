@@ -8,7 +8,8 @@ import {
   ComplaintCase,
   NavTab
 } from '../types';
-import { formatRelativeTime, getTimeBasedGreeting } from '../utils/triageEngine';
+import { formatRelativeTime } from '../utils/triageEngine';
+import { getLocalizedGreeting, PortalLanguage, tr } from '../utils/i18n';
 import { askJuriAgentApi, fetchJuriVoiceSessionApi } from '../api/client';
 
 export type JuriAssistantMode = 'chat' | 'voice';
@@ -192,8 +193,9 @@ const NUM_VOICE_BARS = 15;
  */
 const EmbeddedVoicePane: React.FC<{
   visible: boolean;
+  language: PortalLanguage;
   onSwitchToChatWithPrompt: (prompt: string) => void;
-}> = ({ visible, onSwitchToChatWithPrompt }) => {
+}> = ({ visible, language, onSwitchToChatWithPrompt }) => {
   const [micError, setMicError] = useState<string | null>(null);
   const barRefs = useRef<(HTMLDivElement | null)[]>([]);
   const orbRef = useRef<HTMLDivElement | null>(null);
@@ -315,11 +317,11 @@ const EmbeddedVoicePane: React.FC<{
   const statusLabel =
     conversation.status === 'connected'
       ? conversation.isSpeaking
-        ? 'Juri Voice is speaking...'
-        : 'Listening to you...'
+        ? tr(language, 'Juri Voice is speaking...', 'Sauti ya Juri inazungumza...')
+        : tr(language, 'Listening to you...', 'Inakusikiliza...')
       : conversation.status === 'connecting'
-        ? 'Connecting voice channel...'
-        : 'Ready to Start Voice Session';
+        ? tr(language, 'Connecting voice channel...', 'Inaunganisha sauti...')
+        : tr(language, 'Ready to Start Voice Session', 'Tayari Kuanza Mazungumzo ya Sauti');
 
   const startSession = useCallback(async () => {
     setMicError(null);
@@ -459,7 +461,9 @@ const EmbeddedVoicePane: React.FC<{
               }`}
           ></i>
           <span>
-            {conversation.status === 'connecting' ? 'Connecting...' : 'Start Voice Session'}
+            {conversation.status === 'connecting'
+              ? tr(language, 'Connecting...', 'Inaunganisha...')
+              : tr(language, 'Start Voice Session', 'Anza Mazungumzo ya Sauti')}
           </span>
         </button>
       ) : (
@@ -481,18 +485,22 @@ const EmbeddedVoicePane: React.FC<{
           }}
         >
           <i className="fa-solid fa-microphone-slash"></i>
-          <span>Disconnect Voice</span>
+          <span>{tr(language, 'Disconnect Voice', 'Katisha Sauti')}</span>
         </button>
       )}
 
       <div style={{ textAlign: 'center', maxWidth: '340px' }}>
         <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '10px' }}>
-          Speak naturally with Juri Voice, or switch to Chat anytime at the top without closing this window.
+          {tr(
+            language,
+            'Speak naturally with Juri Voice, or switch to Chat anytime at the top without closing this window.',
+            'Zungumza kawaida na Sauti ya Juri, au badili kwenda Mazungumzo wakati wowote hapo juu bila kufunga dirisha hili.'
+          )}
         </p>
         <div className="quick-chips" style={{ justifyContent: 'center' }}>
           {[
-            'How do I file a complaint?',
-            'List all my submitted complaints'
+            tr(language, 'How do I file a complaint?', 'Ninawezaje kuwasilisha malalamiko?'),
+            tr(language, 'List all my submitted complaints', 'Orodhesha malalamiko yangu yote yaliyowasilishwa')
           ].map((q) => (
             <button
               key={q}
@@ -500,7 +508,7 @@ const EmbeddedVoicePane: React.FC<{
               className="chip-btn"
               onClick={() => onSwitchToChatWithPrompt(q)}
             >
-              Ask in Chat: {q}
+              {tr(language, 'Ask in Chat:', 'Uliza kwenye Mazungumzo:')} {q}
             </button>
           ))}
         </div>
@@ -509,9 +517,11 @@ const EmbeddedVoicePane: React.FC<{
   );
 };
 
-const getThinkingStages = (prompt: string): string[] => {
+const getThinkingStages = (prompt: string, language?: PortalLanguage): string[] => {
   const q = (prompt || '').toLowerCase();
-  const isSw = /\b(habari|jambo|mambo|sasa|malalamiko|wakili|mawakili|kesi|hali|maendeleo|ninawezaje|kuwasilisha|tafadhali|asante)\b/.test(q);
+  const isSw =
+    language === 'Kiswahili' ||
+    /\b(habari|jambo|mambo|sasa|malalamiko|wakili|mawakili|kesi|hali|maendeleo|ninawezaje|kuwasilisha|tafadhali|asante)\b/.test(q);
   const needsTools =
     /acc-\d{4}-\d{3,6}/i.test(q) ||
     /\b(progress|status|stage|lsk|advocate|verify|list|docket|submitted|complaints|registry|brief|summary|hali|maendeleo|wakili|orodha|sajili|hakiki)\b/.test(q);
@@ -668,7 +678,7 @@ export const FloatingJuriChat: React.FC<FloatingJuriChatProps> = ({
       })
     );
 
-    setThinkingStages(getThinkingStages(cleanText));
+    setThinkingStages(getThinkingStages(cleanText, user.notification_settings.language));
     setThinkingIdx(0);
     setIsProcessing(true);
 
@@ -798,7 +808,7 @@ export const FloatingJuriChat: React.FC<FloatingJuriChatProps> = ({
                     whiteSpace: 'nowrap'
                   }}
                 >
-                  Juri Chat • ACC Assistant
+                  {tr(user.notification_settings.language, 'Juri Chat • ACC Assistant', 'Mazungumzo na Juri • Msaidizi wa ACC')}
                 </div>
               </div>
             </div>
@@ -833,7 +843,7 @@ export const FloatingJuriChat: React.FC<FloatingJuriChatProps> = ({
                 }}
               >
                 <i className="fa-solid fa-comments" style={{ fontSize: '0.72rem' }}></i>
-                <span>Chat</span>
+                <span>{tr(user.notification_settings.language, 'Chat', 'Mazungumzo')}</span>
               </button>
 
               <button
@@ -854,7 +864,7 @@ export const FloatingJuriChat: React.FC<FloatingJuriChatProps> = ({
                 }}
               >
                 <i className="fa-solid fa-microphone-lines" style={{ fontSize: '0.72rem' }}></i>
-                <span>Juri Voice</span>
+                <span>{tr(user.notification_settings.language, 'Juri Voice', 'Sauti ya Juri')}</span>
               </button>
             </div>
 
@@ -904,7 +914,7 @@ export const FloatingJuriChat: React.FC<FloatingJuriChatProps> = ({
                   style={{ width: '100%', justifyContent: 'center', padding: '8px 12px', fontSize: '0.78rem' }}
                 >
                   <i className="fa-solid fa-plus"></i>
-                  <span>New Consultation</span>
+                  <span>{tr(user.notification_settings.language, 'New Consultation', 'Mazungumzo Mapya')}</span>
                 </button>
 
                 <div
@@ -920,7 +930,7 @@ export const FloatingJuriChat: React.FC<FloatingJuriChatProps> = ({
                   }}
                 >
                   <i className="fa-solid fa-clock-rotate-left" style={{ color: 'var(--acc-accent)' }}></i>
-                  <span>Chat History ({historySessions.length})</span>
+                  <span>{tr(user.notification_settings.language, 'Chat History', 'Historia ya Mazungumzo')} ({historySessions.length})</span>
                 </div>
 
                 <div
@@ -934,7 +944,11 @@ export const FloatingJuriChat: React.FC<FloatingJuriChatProps> = ({
                 >
                   {historySessions.length === 0 ? (
                     <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontStyle: 'italic', lineHeight: 1.45 }}>
-                      Send a message to save your consultation history here.
+                      {tr(
+                        user.notification_settings.language,
+                        'Send a message to save your consultation history here.',
+                        'Tuma ujumbe ili kuhifadhi historia ya mazungumzo yako hapa.'
+                      )}
                     </div>
                   ) : (
                     historySessions.map((s) => {
@@ -1008,6 +1022,7 @@ export const FloatingJuriChat: React.FC<FloatingJuriChatProps> = ({
                 <ConversationProvider {...providerProps}>
                   <EmbeddedVoicePane
                     visible={mode === 'voice'}
+                    language={user.notification_settings.language}
                     onSwitchToChatWithPrompt={(prompt) => handlePromptSubmit(prompt)}
                   />
                 </ConversationProvider>
@@ -1030,20 +1045,52 @@ export const FloatingJuriChat: React.FC<FloatingJuriChatProps> = ({
                         </div>
                         <div className="msg-bubble">
                           <p style={{ marginBottom: '0.5rem', color: 'var(--text-main)' }}>
-                            {getTimeBasedGreeting()}! I am <strong>Juri</strong>, your intelligent registry assistant for the{' '}
-                            <strong>Advocates Complaints Commission (ACC)</strong>. How can I help you today?
+                            {getLocalizedGreeting(user.notification_settings.language)}!{' '}
+                            {tr(
+                              user.notification_settings.language,
+                              'I am Juri, your intelligent registry assistant for the Advocates Complaints Commission (ACC). How can I help you today?',
+                              'Mimi ni Juri, msaidizi wako wa Tume ya Kupokea Malalamiko dhidi ya Mawakili (ACC). Naweza kukusaidiaje leo?'
+                            )}
                           </p>
                           <div className="quick-chips">
                             {(complaints.length > 0
                               ? [
-                                  `Check progress of ${complaints[0].id}`,
-                                  ...(advocates.length > 0 ? [`Verify ${advocates[0].name} LSK status`] : []),
-                                  'List all my submitted complaints'
+                                  tr(
+                                    user.notification_settings.language,
+                                    `Check progress of ${complaints[0].id}`,
+                                    `Angalia maendeleo ya ${complaints[0].id}`
+                                  ),
+                                  ...(advocates.length > 0
+                                    ? [
+                                        tr(
+                                          user.notification_settings.language,
+                                          `Verify ${advocates[0].name} LSK status`,
+                                          `Hakiki hali ya LSK ya ${advocates[0].name}`
+                                        )
+                                      ]
+                                    : []),
+                                  tr(
+                                    user.notification_settings.language,
+                                    'List all my submitted complaints',
+                                    'Orodhesha malalamiko yangu yote yaliyowasilishwa'
+                                  )
                                 ]
                               : [
-                                  'How do I file a complaint against an advocate?',
-                                  'What evidence documents should I attach?',
-                                  'Check LSK advocate registry'
+                                  tr(
+                                    user.notification_settings.language,
+                                    'How do I file a complaint against an advocate?',
+                                    'Ninawezaje kuwasilisha malalamiko dhidi ya wakili?'
+                                  ),
+                                  tr(
+                                    user.notification_settings.language,
+                                    'What evidence documents should I attach?',
+                                    'Ni nyaraka gani za ushahidi ninazopaswa kuambatanisha?'
+                                  ),
+                                  tr(
+                                    user.notification_settings.language,
+                                    'Check LSK advocate registry',
+                                    'Angalia sajili ya mawakili ya LSK'
+                                  )
                                 ]
                             ).map((sug) => (
                               <button
@@ -1155,7 +1202,11 @@ export const FloatingJuriChat: React.FC<FloatingJuriChatProps> = ({
                   >
                     <textarea
                       rows={2}
-                      placeholder="Ask Juri about your complaints, LSK status, or ACC filing..."
+                      placeholder={tr(
+                        user.notification_settings.language,
+                        'Ask Juri about your complaints, LSK status, or ACC filing...',
+                        'Muulize Juri kuhusu malalamiko yako, hali ya LSK, au jinsi ya kuwasilisha...'
+                      )}
                       value={inputVal}
                       disabled={isProcessing}
                       onChange={(e) => setInputVal(e.target.value)}
@@ -1230,7 +1281,7 @@ export const FloatingJuriChat: React.FC<FloatingJuriChatProps> = ({
             }`}
           style={{ fontSize: '1.08rem' }}
         ></i>
-        <span>Juri Chat</span>
+        <span>{tr(user.notification_settings.language, 'Juri Chat', 'Mazungumzo na Juri')}</span>
       </button>
     </>
   );

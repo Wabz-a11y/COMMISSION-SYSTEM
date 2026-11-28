@@ -232,6 +232,8 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
   onOpenAdvocateVerify,
   onClearPreselectedAdvocate
 }) => {
+  const lang = user.notification_settings.language;
+  const t = (en: string, sw: string) => tr(lang, en, sw);
   const d = activeDraft?.data || {};
   const [draftId] = useState<string>(() => activeDraft?.id || `draft-${Date.now()}`);
   const [currentStep, setCurrentStep] = useState<number>(() => activeDraft?.currentStep || 1);
@@ -2150,7 +2152,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                 <>
                   <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr 1fr 1fr', gap: '12px' }}>
                     <div>
-                      <label className="form-label" htmlFor="field-title">Title *</label>
+                      <label className="form-label" htmlFor="field-title">{t('Title *', 'Cheo *')}</label>
                       <select
                         id="field-title"
                         className="form-select"
@@ -2161,16 +2163,16 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                           clearFieldError('field-title-other');
                         }}
                       >
-                        <option value="Mr">Mr</option>
-                        <option value="Mrs">Mrs</option>
-                        <option value="Miss">Miss</option>
-                        <option value="Ms">Ms</option>
-                        <option value="Dr">Dr</option>
-                        <option value="Other">Other</option>
+                        <option value="Mr">{t('Mr', 'Bw')}</option>
+                        <option value="Mrs">{t('Mrs', 'Bi')}</option>
+                        <option value="Miss">{t('Miss', 'Binti')}</option>
+                        <option value="Ms">{t('Ms', 'Bi.')}</option>
+                        <option value="Dr">{t('Dr', 'Dkt')}</option>
+                        <option value="Other">{t('Other', 'Nyingine')}</option>
                       </select>
                     </div>
                     <div>
-                      <label className="form-label" htmlFor="field-surname">Surname *</label>
+                      <label className="form-label" htmlFor="field-surname">{t('Surname *', 'Jina la Ukoo *')}</label>
                       <input
                         id="field-surname"
                         type="text"
@@ -2186,7 +2188,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       {renderFieldError('field-surname')}
                     </div>
                     <div>
-                      <label className="form-label" htmlFor="field-first-name">First Name *</label>
+                      <label className="form-label" htmlFor="field-first-name">{t('First Name *', 'Jina la Kwanza *')}</label>
                       <input
                         id="field-first-name"
                         type="text"
@@ -2202,12 +2204,12 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       {renderFieldError('field-first-name')}
                     </div>
                     <div>
-                      <label className="form-label" htmlFor="field-other-names">Other Name(s)</label>
+                      <label className="form-label" htmlFor="field-other-names">{t('Other Name(s)', 'Majina Mengine')}</label>
                       <input
                         id="field-other-names"
                         type="text"
                         className="form-input"
-                        placeholder="Middle / other name"
+                        placeholder={t('Middle / other name', 'Jina la kati / jingine')}
                         value={otherNames}
                         onChange={(e) => setOtherNames(e.target.value)}
                       />
@@ -2216,14 +2218,14 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
 
                   {titlePrefix === 'Other' && (
                     <div>
-                      <label className="form-label" htmlFor="field-title-other">Specify Other Title *</label>
+                      <label className="form-label" htmlFor="field-title-other">{t('Specify Other Title *', 'Taja Cheo Kingine *')}</label>
                       <input
                         id="field-title-other"
                         type="text"
                         className="form-input"
                         required
                         aria-invalid={Boolean(fieldErrors['field-title-other'])}
-                        placeholder="e.g. Prof., Rev., Hon."
+                        placeholder={t('e.g. Prof., Rev., Hon.', 'mf. Prof., Mch., Mhe.')}
                         value={titleOtherText}
                         onChange={(e) => {
                           setTitleOtherText(e.target.value);
@@ -2237,7 +2239,10 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
                     <div>
                       <label className="form-label" htmlFor="field-id-number">
-                        Personal ID Number (National ID / Passport / Driving Licence) *
+                        {t(
+                          'Personal ID Number (National ID / Passport / Driving Licence) *',
+                          'Nambari ya Kitambulisho, Pasipoti au Leseni ya Kuendesha Gari *'
+                        )}
                       </label>
                       <input
                         id="field-id-number"
@@ -2245,7 +2250,10 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         className="form-input"
                         required
                         aria-invalid={Boolean(fieldErrors['field-id-number'])}
-                        placeholder="Enter National ID, Passport, or Driving Licence No."
+                        placeholder={t(
+                          'Enter National ID, Passport, or Driving Licence No.',
+                          'Weka Nambari ya Kitambulisho, Pasipoti, au Leseni'
+                        )}
                         value={idNumber}
                         onChange={(e) => {
                           setIdNumber(e.target.value);
@@ -2255,7 +2263,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       {renderFieldError('field-id-number')}
                     </div>
                     <div>
-                      <label className="form-label" htmlFor="field-email">Email Address *</label>
+                      <label className="form-label" htmlFor="field-email">{t('Email Address *', 'Anwani ya Barua Pepe *')}</label>
                       <input
                         id="field-email"
                         type="email"
@@ -2276,7 +2284,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   {/* Q4: Separate Telephone Numbers */}
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '14px' }}>
                     <div>
-                      <label className="form-label" htmlFor="field-mobile-phone">Mobile Telephone *</label>
+                      <label className="form-label" htmlFor="field-mobile-phone">{t('Mobile Telephone *', 'Simu ya Mkono *')}</label>
                       <input
                         id="field-mobile-phone"
                         type="tel"
@@ -2293,23 +2301,23 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       {renderFieldError('field-mobile-phone')}
                     </div>
                     <div>
-                      <label className="form-label" htmlFor="field-office-phone">Office Telephone</label>
+                      <label className="form-label" htmlFor="field-office-phone">{t('Office Telephone', 'Simu ya Ofisi')}</label>
                       <input
                         id="field-office-phone"
                         type="tel"
                         className="form-input"
-                        placeholder="Optional"
+                        placeholder={t('Optional', 'Si lazima')}
                         value={officePhone}
                         onChange={(e) => setOfficePhone(e.target.value)}
                       />
                     </div>
                     <div>
-                      <label className="form-label" htmlFor="field-home-phone">Home Telephone</label>
+                      <label className="form-label" htmlFor="field-home-phone">{t('Home Telephone', 'Simu ya Nyumbani')}</label>
                       <input
                         id="field-home-phone"
                         type="tel"
                         className="form-input"
-                        placeholder="Optional"
+                        placeholder={t('Optional', 'Si lazima')}
                         value={homePhone}
                         onChange={(e) => setHomePhone(e.target.value)}
                       />
@@ -2318,12 +2326,12 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
 
                   {/* Q2: Postal Address (separate from physical) */}
                   <div>
-                    <label className="form-label" htmlFor="field-postal-address">Your Postal Address (Q2)</label>
+                    <label className="form-label" htmlFor="field-postal-address">{t('Your Postal Address (Q2)', 'Anwani Yako ya Posta (S2)')}</label>
                     <input
                       id="field-postal-address"
                       type="text"
                       className="form-input"
-                      placeholder="e.g. P.O. Box 12345 - 00100, Nairobi"
+                      placeholder={t('e.g. P.O. Box 12345 - 00100, Nairobi', 'mf. S.L.P. 12345 - 00100, Nairobi')}
                       value={postalAddress}
                       onChange={(e) => setPostalAddress(e.target.value)}
                     />
@@ -2342,11 +2350,11 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                     }}
                   >
                     <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--acc-brand-heading)' }}>
-                      Physical Address Details (Q3)
+                      {t('Physical Address Details (Q3)', 'Maelezo ya Makazi (S3)')}
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
                       <div>
-                        <label className="form-label" htmlFor="field-physical-address">Physical Address / Estate / Street</label>
+                        <label className="form-label" htmlFor="field-physical-address">{t('Physical Address / Estate / Street', 'Makazi / Mtaa')}</label>
                         <input
                           id="field-physical-address"
                           type="text"
@@ -2356,7 +2364,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="form-label" htmlFor="field-town">Town</label>
+                        <label className="form-label" htmlFor="field-town">{t('Town', 'Mji')}</label>
                         <input
                           id="field-town"
                           type="text"
@@ -2366,14 +2374,14 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="form-label" htmlFor="field-county">County *</label>
+                        <label className="form-label" htmlFor="field-county">{t('County *', 'Kaunti *')}</label>
                         <input
                           id="field-county"
                           type="text"
                           className="form-input"
                           required
                           aria-invalid={Boolean(fieldErrors['field-county'])}
-                          placeholder="e.g. Nairobi"
+                          placeholder={t('e.g. Nairobi', 'mf. Nairobi')}
                           value={county}
                           onChange={(e) => {
                             setCounty(e.target.value);
@@ -2385,7 +2393,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '12px' }}>
                       <div>
-                        <label className="form-label" htmlFor="field-subcounty">Sub-County</label>
+                        <label className="form-label" htmlFor="field-subcounty">{t('Sub-County', 'Kaunti Ndogo')}</label>
                         <input
                           id="field-subcounty"
                           type="text"
@@ -2395,7 +2403,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="form-label" htmlFor="field-division">Division</label>
+                        <label className="form-label" htmlFor="field-division">{t('Division', 'Divisheni')}</label>
                         <input
                           id="field-division"
                           type="text"
@@ -2405,7 +2413,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="form-label" htmlFor="field-location">Location</label>
+                        <label className="form-label" htmlFor="field-location">{t('Location', 'Lokesheni')}</label>
                         <input
                           id="field-location"
                           type="text"
@@ -2415,7 +2423,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="form-label" htmlFor="field-sublocation">Sub-Location</label>
+                        <label className="form-label" htmlFor="field-sublocation">{t('Sub-Location', 'Lokesheni Ndogo')}</label>
                         <input
                           id="field-sublocation"
                           type="text"
@@ -2430,7 +2438,10 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   {/* Q6 & Q7: Filing on behalf of another person */}
                   <div>
                     <label className="form-label" htmlFor="field-on-behalf">
-                      Q6. Are you making this complaint on behalf of another person such as a client or relative? *
+                      {t(
+                        'Q6. Are you making this complaint on behalf of another person such as a client or relative? *',
+                        'S6. Je, unafanya malalamiko haya kwa niaba ya mtu mwingine kama vile mteja wa wakili au jamaa? *'
+                      )}
                     </label>
                     <select
                       id="field-on-behalf"
@@ -2438,8 +2449,8 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       value={onBehalfOfAnother ? 'Yes' : 'No'}
                       onChange={(e) => setOnBehalfOfAnother(e.target.value === 'Yes')}
                     >
-                      <option value="No">No — Filing on my own behalf</option>
-                      <option value="Yes">Yes — Filing on behalf of a client or relative</option>
+                      <option value="No">{t('No — Filing on my own behalf', 'La — Ninawasilisha kwa niaba yangu mwenyewe')}</option>
+                      <option value="Yes">{t('Yes — Filing on behalf of a client or relative', 'Ndiyo — Ninawasilisha kwa niaba ya mteja au jamaa')}</option>
                     </select>
                   </div>
 
@@ -2458,7 +2469,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                         <div>
                           <label className="form-label" htmlFor="field-represented-person">
-                            Q7(a). Complainant’s Full Name & Postal Address *
+                            {t('Q7(a). Complainant’s Full Name & Postal Address *', 'S7(a). Jina Kamili na Anwani ya Posta ya Mtu Unayemwakilisha *')}
                           </label>
                           <input
                             id="field-represented-person"
@@ -2476,7 +2487,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         </div>
                         <div>
                           <label className="form-label" htmlFor="field-reason-on-behalf">
-                            Q7(b). Reason for Complaining on Behalf of Someone Else *
+                            {t('Q7(b). Reason for Complaining on Behalf of Someone Else *', 'S7(b). Sababu ya Kulalamika kwa Niaba ya Mtu Mwingine *')}
                           </label>
                           <input
                             id="field-reason-on-behalf"
@@ -2497,7 +2508,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '12px', alignItems: 'end' }}>
                         <div>
                           <label className="form-label" htmlFor="field-authorised-on-behalf">
-                            Q7(c). Are you authorised to make this complaint on behalf of this person? *
+                            {t('Q7(c). Are you authorised to make this complaint on behalf of this person? *', 'S7(c). Je, una ruhusa ya kufanya malalamiko kwa niaba ya mtu huyu? *')}
                           </label>
                           <select
                             id="field-authorised-on-behalf"
@@ -2505,8 +2516,8 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                             value={authorisedOnBehalf}
                             onChange={(e) => setAuthorisedOnBehalf(e.target.value as 'Yes' | 'No')}
                           >
-                            <option value="Yes">Yes — I have written authorization (attach copy)</option>
-                            <option value="No">No — I do not yet have written authorization</option>
+                            <option value="Yes">{t('Yes — I have written authorization (attach copy)', 'Ndiyo — Nina idhini ya maandishi (ambatanisha nakala)')}</option>
+                            <option value="No">{t('No — I do not yet have written authorization', 'La — Bado sina idhini ya maandishi')}</option>
                           </select>
                         </div>
                         {authorisedOnBehalf === 'Yes' && (
@@ -2519,9 +2530,9 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                           >
                             <i className="fa-solid fa-paperclip" style={{ marginRight: '6px' }}></i>
                             {uploadingCategory === 'Written Authorization' ? (
-                              <>Uploading{renderAnimatedEllipses()}</>
+                              <>{t('Uploading', 'Inapakia')}{renderAnimatedEllipses()}</>
                             ) : (
-                              <>Attach Authorization ({countAttachments('Written Authorization')})</>
+                              <>{t('Attach Authorization', 'Ambatanisha Idhini')} ({countAttachments('Written Authorization')})</>
                             )}
                           </button>
                         )}
@@ -2540,7 +2551,11 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                           }}
                         >
                           <i className="fa-solid fa-triangle-exclamation" style={{ marginRight: '6px' }}></i>
-                          <strong>Written Authorization Required:</strong> Please seek written authorization from the person you are representing. Without written authorization, the Commission may not be able to process the complaint.
+                          <strong>{t('Written Authorization Required:', 'Idhini ya Maandishi Inahitajika:')}</strong>{' '}
+                          {t(
+                            'Please seek written authorization from the person you are representing. Without written authorization, the Commission may not be able to process the complaint.',
+                            'Tafadhali tafuta idhini ya maandishi kutoka kwa mtu unayemwakilisha. Bila idhini ya maandishi, Tume inaweza isishughulikie malalamiko haya.'
+                          )}
                         </div>
                       )}
                     </div>
@@ -2556,7 +2571,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                     <div>
                       <label className="form-label" htmlFor="field-respondent-type">
-                        Who Is the Subject of Your Complaint? (s.53(1)) *
+                        {t('Who Is the Subject of Your Complaint? (s.53(1)) *', 'Unamlalamikia Nani? (Kifungu 53(1)) *')}
                       </label>
                       <select
                         id="field-respondent-type"
@@ -2567,15 +2582,15 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                           clearFieldError('field-respondent-type-other');
                         }}
                       >
-                        <option value="Advocate">An Individual Advocate</option>
-                        <option value="Law Firm">A Law Firm</option>
-                        <option value="Employee of Law Firm">An Employee of a Law Firm</option>
-                        <option value="Other">Other</option>
+                        <option value="Advocate">{t('An Individual Advocate', 'Wakili Binafsi')}</option>
+                        <option value="Law Firm">{t('A Law Firm', 'Kampuni ya Mawakili')}</option>
+                        <option value="Employee of Law Firm">{t('An Employee of a Law Firm', 'Mfanyakazi wa Kampuni ya Mawakili')}</option>
+                        <option value="Other">{t('Other', 'Mwingine')}</option>
                       </select>
                     </div>
                     <div>
                       <label className="form-label" htmlFor="field-adv-lsk">
-                        LSK Admission / Practising No. (Optional)
+                        {t('LSK Admission / Practising No. (Optional)', 'Nambari ya LSK ya Wakili (Si lazima)')}
                       </label>
                       <input
                         id="field-adv-lsk"
@@ -2586,7 +2601,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         onChange={(e) => setAdvocateLskNumber(e.target.value)}
                       />
                       <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-                        Unsure of the advocate’s status? Check the{' '}
+                        {t('Unsure of the advocate’s status? Check the', 'Huna uhakika na hali ya wakili? Angalia')}{' '}
                         <button
                           type="button"
                           onClick={() => onOpenAdvocateVerify?.()}
@@ -2601,7 +2616,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                             fontSize: 'inherit'
                           }}
                         >
-                          LSK Practising Certificate &amp; Verification Search ↗
+                          {t('LSK Practising Certificate & Verification Search ↗', 'Uthibitisho wa Cheti cha LSK ↗')}
                         </button>
                       </div>
                     </div>
@@ -2610,7 +2625,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   {respondentType === 'Other' && (
                     <div>
                       <label className="form-label" htmlFor="field-respondent-type-other">
-                        Please Specify Subject of Complaint *
+                        {t('Please Specify Subject of Complaint *', 'Tafadhali Taja Mtu Unayemlalamikia *')}
                       </label>
                       <input
                         id="field-respondent-type-other"
@@ -2618,7 +2633,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         className="form-input"
                         required
                         aria-invalid={Boolean(fieldErrors['field-respondent-type-other'])}
-                        placeholder="e.g. Pupil, Legal Clerk, Paralegal, Managing Partner"
+                        placeholder={t('e.g. Pupil, Legal Clerk, Paralegal, Managing Partner', 'mf. Karani wa Sheria, Mwanafunzi wa Sheria')}
                         value={respondentTypeOtherText}
                         onChange={(e) => {
                           setRespondentTypeOtherText(e.target.value);
@@ -2631,7 +2646,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
 
                   {advocates.length > 0 && (
                     <div>
-                      <label className="form-label">Quick-Fill from ACC Local Registry (Optional)</label>
+                      <label className="form-label">{t('Quick-Fill from ACC Local Registry (Optional)', 'Jaza Haraka kutoka Sajili ya ACC (Si lazima)')}</label>
                       <select
                         className="form-select"
                         value=""
@@ -2639,7 +2654,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                           if (e.target.value) handleSelectAdvocateRegistry(e.target.value);
                         }}
                       >
-                        <option value="">Choose an advocate or type manually below...</option>
+                        <option value="">{t('Choose an advocate or type manually below...', 'Chagua wakili au andika hapa chini...')}</option>
                         {advocates.map((a) => (
                           <option key={a.id} value={a.lskNumber}>
                             {a.name} ({a.lskNumber}) — {a.lawFirm}
@@ -2654,10 +2669,10 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                     <div>
                       <label className="form-label" htmlFor="field-adv-surname">
                         {respondentType === 'Employee of Law Firm'
-                          ? 'Employee’s Surname *'
+                          ? t('Employee’s Surname *', 'Jina la Ukoo la Mfanyakazi *')
                           : respondentType === 'Other'
-                            ? 'Respondent’s Surname *'
-                            : 'Advocate’s Surname *'}
+                            ? t('Respondent’s Surname *', 'Jina la Ukoo la Mlalamikiwa *')
+                            : t('Advocate’s Surname *', 'Jina la Ukoo la Wakili *')}
                       </label>
                       <input
                         id="field-adv-surname"
@@ -2675,10 +2690,10 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                     <div>
                       <label className="form-label" htmlFor="field-adv-first">
                         {respondentType === 'Employee of Law Firm'
-                          ? 'Employee’s First Name'
+                          ? t('Employee’s First Name', 'Jina la Kwanza la Mfanyakazi')
                           : respondentType === 'Other'
-                            ? 'Respondent’s First Name'
-                            : 'Advocate’s First Name'}
+                            ? t('Respondent’s First Name', 'Jina la Kwanza la Mlalamikiwa')
+                            : t('Advocate’s First Name', 'Jina la Kwanza la Wakili')}
                       </label>
                       <input
                         id="field-adv-first"
@@ -2689,7 +2704,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="form-label" htmlFor="field-adv-other">Other Name</label>
+                      <label className="form-label" htmlFor="field-adv-other">{t('Other Name', 'Jina Jingine')}</label>
                       <input
                         id="field-adv-other"
                         type="text"
@@ -2704,7 +2719,10 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                     <div>
                       <label className="form-label" htmlFor="field-law-firm">
-                        Q8(a). Name of the Advocate’s Law Firm {respondentType === 'Law Firm' ? '*' : '(If Applicable)'}
+                        {t(
+                          `Q8(a). Name of the Advocate’s Law Firm ${respondentType === 'Law Firm' ? '*' : '(If Applicable)'}`,
+                          `S8(a). Jina la Kampuni ya Wakili ${respondentType === 'Law Firm' ? '*' : '(Kama inatumika)'}`
+                        )}
                       </label>
                       <input
                         id="field-law-firm"
@@ -2721,7 +2739,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                     </div>
                     <div>
                       <label className="form-label" htmlFor="field-firm-size">
-                        Q8(b). Number of Advocates in the Law Firm
+                        {t('Q8(b). Number of Advocates in the Law Firm', 'S8(b). Idadi ya Mawakili katika Kampuni')}
                       </label>
                       <select
                         id="field-firm-size"
@@ -2729,10 +2747,10 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         value={advocateFirmSize}
                         onChange={(e) => setAdvocateFirmSize(e.target.value as any)}
                       >
-                        <option value="Sole Practitioner">Sole Practitioner</option>
-                        <option value="2-10">2 – 10 Advocates</option>
-                        <option value="Above 11">Above 11 Advocates</option>
-                        <option value="Unknown">Unknown</option>
+                        <option value="Sole Practitioner">{t('Sole Practitioner', 'Wakili Mmoja')}</option>
+                        <option value="2-10">{t('2 – 10 Advocates', 'Mawakili 2 – 10')}</option>
+                        <option value="Above 11">{t('Above 11 Advocates', 'Zaidi ya Mawakili 11')}</option>
+                        <option value="Unknown">{t('Unknown', 'Haijulikani')}</option>
                       </select>
                     </div>
                   </div>
@@ -2740,18 +2758,18 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   {/* Q8(c)–(e): Postal & Physical Address Breakdown */}
                   <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: '12px' }}>
                     <div>
-                      <label className="form-label" htmlFor="field-adv-postal">Q8(c). Advocate’s Postal Address</label>
+                      <label className="form-label" htmlFor="field-adv-postal">{t('Q8(c). Advocate’s Postal Address', 'S8(c). Anwani ya Posta ya Wakili')}</label>
                       <input
                         id="field-adv-postal"
                         type="text"
                         className="form-input"
-                        placeholder="P.O. Box..."
+                        placeholder={t('P.O. Box...', 'S.L.P...')}
                         value={advocatePostalAddress}
                         onChange={(e) => setAdvocatePostalAddress(e.target.value)}
                       />
                     </div>
                     <div>
-                      <label className="form-label" htmlFor="field-adv-postcode">Postcode</label>
+                      <label className="form-label" htmlFor="field-adv-postcode">{t('Postcode', 'Msimbo wa Posta')}</label>
                       <input
                         id="field-adv-postcode"
                         type="text"
@@ -2762,7 +2780,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="form-label" htmlFor="field-adv-town">Q8(d). Town</label>
+                      <label className="form-label" htmlFor="field-adv-town">{t('Q8(d). Town', 'S8(d). Mji')}</label>
                       <input
                         id="field-adv-town"
                         type="text"
@@ -2775,7 +2793,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
 
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
                     <div>
-                      <label className="form-label" htmlFor="field-adv-building">Q8(e). Physical Address — Building</label>
+                      <label className="form-label" htmlFor="field-adv-building">{t('Q8(e). Physical Address — Building', 'S8(e). Eneo la Ofisi — Jengo')}</label>
                       <input
                         id="field-adv-building"
                         type="text"
@@ -2785,7 +2803,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="form-label" htmlFor="field-adv-street">Street</label>
+                      <label className="form-label" htmlFor="field-adv-street">{t('Street', 'Barabara / Mtaa')}</label>
                       <input
                         id="field-adv-street"
                         type="text"
@@ -2795,7 +2813,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="form-label" htmlFor="field-adv-phys-town">Town</label>
+                      <label className="form-label" htmlFor="field-adv-phys-town">{t('Town', 'Mji')}</label>
                       <input
                         id="field-adv-phys-town"
                         type="text"
@@ -2809,7 +2827,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   {/* Q8(f)–(g): Separate Office, Mobile & Email */}
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
                     <div>
-                      <label className="form-label" htmlFor="field-adv-office-phone">Q8(f). Office Telephone</label>
+                      <label className="form-label" htmlFor="field-adv-office-phone">{t('Q8(f). Office Telephone', 'S8(f). Simu ya Ofisi')}</label>
                       <input
                         id="field-adv-office-phone"
                         type="tel"
@@ -2819,7 +2837,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="form-label" htmlFor="field-adv-mobile-phone">Mobile Telephone</label>
+                      <label className="form-label" htmlFor="field-adv-mobile-phone">{t('Mobile Telephone', 'Simu ya Mkono')}</label>
                       <input
                         id="field-adv-mobile-phone"
                         type="tel"
@@ -2829,7 +2847,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="form-label" htmlFor="field-adv-email">Q8(g). Advocate’s Email Address</label>
+                      <label className="form-label" htmlFor="field-adv-email">{t('Q8(g). Advocate’s Email Address', 'S8(g). Anwani ya Barua Pepe ya Wakili')}</label>
                       <input
                         id="field-adv-email"
                         type="email"
@@ -2843,7 +2861,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   {/* Q9: Relationship */}
                   <div>
                     <label className="form-label" htmlFor="field-relationship">
-                      Q9. Describe Your Relationship to the Advocate *
+                      {t('Q9. Describe Your Relationship to the Advocate *', 'S9. Eleza Uhusiano Wako na Wakili Unayemlalamikia *')}
                     </label>
                     <select
                       id="field-relationship"
@@ -2854,18 +2872,18 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         clearFieldError('field-relationship-other');
                       }}
                     >
-                      <option value="I am a client">I am a client</option>
-                      <option value="I am a former client">I am a former client</option>
-                      <option value="I am an opposing party">I am an opposing party</option>
-                      <option value="I am an opposing advocate">I am an opposing advocate</option>
-                      <option value="Other">Other</option>
+                      <option value="I am a client">{t('I am a client', 'Mimi ni mteja wake')}</option>
+                      <option value="I am a former client">{t('I am a former client', 'Nilikuwa mteja wake zamani')}</option>
+                      <option value="I am an opposing party">{t('I am an opposing party', 'Mimi ni upande pinzani')}</option>
+                      <option value="I am an opposing advocate">{t('I am an opposing advocate', 'Mimi ni wakili wa upande pinzani')}</option>
+                      <option value="Other">{t('Other', 'Nyingine')}</option>
                     </select>
                   </div>
 
                   {relationshipToAdvocate === 'Other' && (
                     <div>
                       <label className="form-label" htmlFor="field-relationship-other">
-                        Please Specify Your Relationship *
+                        {t('Please Specify Your Relationship *', 'Tafadhali Eleza Uhusiano Wako *')}
                       </label>
                       <input
                         id="field-relationship-other"
@@ -2873,7 +2891,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         className="form-input"
                         required
                         aria-invalid={Boolean(fieldErrors['field-relationship-other'])}
-                        placeholder="e.g. Beneficiary of estate, witness, guarantor"
+                        placeholder={t('e.g. Beneficiary of estate, witness, guarantor', 'mf. Mrithi wa mali, shahidi, mdhamini')}
                         value={relationshipOtherText}
                         onChange={(e) => {
                           setRelationshipOtherText(e.target.value);
@@ -2888,7 +2906,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   {(relationshipToAdvocate === 'I am a client' || relationshipToAdvocate === 'I am a former client') && (
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                       <div>
-                        <label className="form-label" htmlFor="field-first-contact">Q10. Date of First Contact with Advocate</label>
+                        <label className="form-label" htmlFor="field-first-contact">{t('Q10. Date of First Contact with Advocate', 'S10. Tarehe ya Kwanza Kuwasiliana na Wakili')}</label>
                         <input
                           id="field-first-contact"
                           type="date"
@@ -2900,7 +2918,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="form-label" htmlFor="field-last-contact">Date of Last Contact with Advocate</label>
+                        <label className="form-label" htmlFor="field-last-contact">{t('Date of Last Contact with Advocate', 'Tarehe ya Mwisho Kuwasiliana na Wakili')}</label>
                         <input
                           id="field-last-contact"
                           type="date"
@@ -2926,7 +2944,10 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                     <div>
                       <label className="form-label" htmlFor="field-raised-writing">
-                        Q11(a). Have you raised your complaint in writing with the advocate or a senior partner? *
+                        {t(
+                          'Q11(a). Have you raised your complaint in writing with the advocate or a senior partner? *',
+                          'S11(a). Je, umemweleza wakili wako malalamiko yako kwa maandishi au mawakili wengine katika kampuni yake? *'
+                        )}
                       </label>
                       <select
                         id="field-raised-writing"
@@ -2934,13 +2955,13 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         value={raisedInWriting}
                         onChange={(e) => setRaisedInWriting(e.target.value as 'Yes' | 'No')}
                       >
-                        <option value="Yes">Yes</option>
-                        <option value="No">No</option>
+                        <option value="Yes">{t('Yes', 'Ndiyo')}</option>
+                        <option value="No">{t('No', 'La')}</option>
                       </select>
                     </div>
                     <div>
                       <label className="form-label" htmlFor="field-adv-file-ref">
-                        Q11(a)(iv). Advocate’s File Reference Number (If Known)
+                        {t('Q11(a)(iv). Advocate’s File Reference Number (If Known)', 'S11(a)(iv). Namba ya Kumbukumbu ya Faili ya Wakili (Kama Unajua)')}
                       </label>
                       <input
                         id="field-adv-file-ref"
@@ -2956,7 +2977,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '12px', alignItems: 'end' }}>
                       <div>
                         <label className="form-label" htmlFor="field-raised-with-whom">
-                          Q11(a)(i). If so, who did you raise it with? *
+                          {t('Q11(a)(i). If so, who did you raise it with? *', 'S11(a)(i). Kama umemwambia mtu, andika jina lake *')}
                         </label>
                         <input
                           id="field-raised-with-whom"
@@ -2974,7 +2995,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       </div>
                       <div>
                         <label className="form-label" htmlFor="field-correspondence-status">
-                          Q11(a)(ii). Relevant Correspondence Copies
+                          {t('Q11(a)(ii). Relevant Correspondence Copies', 'S11(a)(ii). Nakala za Nyaraka za Mawasiliano')}
                         </label>
                         <select
                           id="field-correspondence-status"
@@ -2982,8 +3003,8 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                           value={correspondenceStatus}
                           onChange={(e) => setCorrespondenceStatus(e.target.value as 'Enclosed' | 'Not Enclosed')}
                         >
-                          <option value="Enclosed">Enclosed</option>
-                          <option value="Not Enclosed">Not Enclosed</option>
+                          <option value="Enclosed">{t('Enclosed', 'Zimeambatishwa')}</option>
+                          <option value="Not Enclosed">{t('Not Enclosed', 'Hazijaambatishwa')}</option>
                         </select>
                       </div>
                       <button
@@ -2995,9 +3016,9 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       >
                         <i className="fa-solid fa-paperclip" style={{ marginRight: '6px' }}></i>
                         {uploadingCategory === 'Correspondence Copy' ? (
-                          <>Uploading{renderAnimatedEllipses()}</>
+                          <>{t('Uploading', 'Inapakia')}{renderAnimatedEllipses()}</>
                         ) : (
-                          <>Attach ({countAttachments('Correspondence Copy')})</>
+                          <>{t('Attach', 'Ambatanisha')} ({countAttachments('Correspondence Copy')})</>
                         )}
                       </button>
                       <div style={{ gridColumn: '1 / -1' }}>
@@ -3007,7 +3028,10 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   ) : (
                     <div>
                       <label className="form-label" htmlFor="field-reason-not-raised">
-                        Q11(a)(iii). If no, please briefly advise why you have not raised the matter in writing *
+                        {t(
+                          'Q11(a)(iii). If no, please briefly advise why you have not raised the matter in writing *',
+                          'S11(a)(iii). Kama hujalalamika kwa maandishi, eleza sababu zako kwa ufupi *'
+                        )}
                       </label>
                       <textarea
                         id="field-reason-not-raised"
@@ -3029,7 +3053,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                     <div>
                       <label className="form-label" htmlFor="field-date-first-raised">
-                        Q11(b). When did you first raise your complaint with your advocate(s)?
+                        {t('Q11(b). When did you first raise your complaint with your advocate(s)?', 'S11(b). Ni lini ulipomlalamikia wakili wako kwa mara ya kwanza?')}
                       </label>
                       <input
                         id="field-date-first-raised"
@@ -3043,7 +3067,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                     </div>
                     <div>
                       <label className="form-label" htmlFor="field-ceased-acting">
-                        Q11(c). Have the advocates told you they will no longer act for you?
+                        {t('Q11(c). Have the advocates told you they will no longer act for you?', 'S11(c). Je, wakili amekwambia kuwa hatakuwakilisha tena?')}
                       </label>
                       <select
                         id="field-ceased-acting"
@@ -3051,8 +3075,8 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         value={advocateCeasedActing}
                         onChange={(e) => setAdvocateCeasedActing(e.target.value as 'Yes' | 'No')}
                       >
-                        <option value="No">No</option>
-                        <option value="Yes">Yes</option>
+                        <option value="No">{t('No', 'La')}</option>
+                        <option value="Yes">{t('Yes', 'Ndiyo')}</option>
                       </select>
                     </div>
                   </div>
@@ -3060,13 +3084,16 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   {/* Q11(d) */}
                   <div>
                     <label className="form-label" htmlFor="field-last-contact-occurrence">
-                      Q11(d). When was the last time you were in contact with the advocate and what occurred at that time?
+                      {t(
+                        'Q11(d). When was the last time you were in contact with the advocate and what occurred at that time?',
+                        'S11(d). Ni lini mara ya mwisho uliwasiliana na wakili na nini kilitokea wakati huo?'
+                      )}
                     </label>
                     <textarea
                       id="field-last-contact-occurrence"
                       className="form-textarea"
                       rows={2}
-                      placeholder="State the date and summarize what was discussed or occurred..."
+                      placeholder={t('State the date and summarize what was discussed or occurred...', 'Taja tarehe na muhtasari wa yaliyojadiliwa au kutokea...')}
                       value={lastContactDetailsAndOccurrence}
                       onChange={(e) => setLastContactDetailsAndOccurrence(e.target.value)}
                     />
@@ -3076,7 +3103,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                     <div>
                       <label className="form-label" htmlFor="field-fee-note">
-                        Q11(e). If finalised, have you received a fee note / invoice / bill of costs?
+                        {t('Q11(e). If finalised, have you received a fee note / invoice / bill of costs?', 'S11(e). Kama imekamilishwa, umepokea taarifa ya ada (fee note)?')}
                       </label>
                       <div style={{ display: 'flex', gap: '8px' }}>
                         <select
@@ -3085,8 +3112,8 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                           value={receivedFeeNote}
                           onChange={(e) => setReceivedFeeNote(e.target.value as 'Yes' | 'No')}
                         >
-                          <option value="No">No</option>
-                          <option value="Yes">Yes (Attach copy if available)</option>
+                          <option value="No">{t('No', 'La')}</option>
+                          <option value="Yes">{t('Yes (Attach copy if available)', 'Ndiyo (Ambatanisha nakala)')}</option>
                         </select>
                         {receivedFeeNote === 'Yes' && (
                           <button
@@ -3099,9 +3126,9 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                           >
                             <i className="fa-solid fa-paperclip" style={{ marginRight: '4px' }}></i>
                             {uploadingCategory === 'Supporting Exhibit' ? (
-                              <>Uploading{renderAnimatedEllipses()}</>
+                              <>{t('Uploading', 'Inapakia')}{renderAnimatedEllipses()}</>
                             ) : (
-                              <>Attach ({countAttachments('Supporting Exhibit')})</>
+                              <>{t('Attach', 'Ambatanisha')} ({countAttachments('Supporting Exhibit')})</>
                             )}
                           </button>
                         )}
@@ -3110,7 +3137,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                     </div>
                     <div>
                       <label className="form-label" htmlFor="field-written-fee">
-                        Q11(f). Written fee agreement duly executed between you and your advocate(s)? *
+                        {t('Q11(f). Written fee agreement duly executed between you and your advocate(s)? *', 'S11(f). Makubaliano juu ya ada kati yako na wakili wako yameandikwa? *')}
                       </label>
                       <div style={{ display: 'flex', gap: '8px' }}>
                         <select
@@ -3119,8 +3146,8 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                           value={hadWrittenFeeAgreement}
                           onChange={(e) => setHadWrittenFeeAgreement(e.target.value as 'Yes' | 'No')}
                         >
-                          <option value="Yes">Yes (Attach copy of agreement)</option>
-                          <option value="No">No</option>
+                          <option value="Yes">{t('Yes (Attach copy of agreement)', 'Ndiyo (Ambatanisha nakala ya makubaliano)')}</option>
+                          <option value="No">{t('No', 'La')}</option>
                         </select>
                         {hadWrittenFeeAgreement === 'Yes' && (
                           <button
@@ -3133,9 +3160,9 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                           >
                             <i className="fa-solid fa-paperclip" style={{ marginRight: '4px' }}></i>
                             {uploadingCategory === 'Fee Agreement' ? (
-                              <>Uploading{renderAnimatedEllipses()}</>
+                              <>{t('Uploading', 'Inapakia')}{renderAnimatedEllipses()}</>
                             ) : (
-                              <>Attach ({countAttachments('Fee Agreement')})</>
+                              <>{t('Attach', 'Ambatanisha')} ({countAttachments('Fee Agreement')})</>
                             )}
                           </button>
                         )}
@@ -3148,7 +3175,10 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   {hadWrittenFeeAgreement === 'No' && (
                     <div>
                       <label className="form-label" htmlFor="field-fee-understanding">
-                        Q11(g). Since there was no written fee agreement, please explain your understanding regarding payment of fees, expenses, costs, etc. *
+                        {t(
+                          'Q11(g). Since there was no written fee agreement, please explain your understanding regarding payment of fees, expenses, costs, etc. *',
+                          'S11(g). Kama hakuna maandishi kuthibitisha mkataba wenu, tafadhali eleza ulivyoelewa kuhusu malipo ya ada na gharama *'
+                        )}
                       </label>
                       <textarea
                         id="field-fee-understanding"
@@ -3170,7 +3200,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   <div style={{ display: 'grid', gridTemplateColumns: paidAnyFee === 'Yes' ? '1fr 1fr 1fr auto' : '1fr', gap: '12px', alignItems: 'end' }}>
                     <div>
                       <label className="form-label" htmlFor="field-paid-fee">
-                        Q11(h). Have you paid any fee to your advocate(s)? *
+                        {t('Q11(h). Have you paid any fee to your advocate(s)? *', 'S11(h). Je, umemlipa wakili wako ada yoyote? *')}
                       </label>
                       <select
                         id="field-paid-fee"
@@ -3178,15 +3208,15 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         value={paidAnyFee}
                         onChange={(e) => setPaidAnyFee(e.target.value as 'Yes' | 'No')}
                       >
-                        <option value="No">No</option>
-                        <option value="Yes">Yes</option>
+                        <option value="No">{t('No', 'La')}</option>
+                        <option value="Yes">{t('Yes', 'Ndiyo')}</option>
                       </select>
                     </div>
                     {paidAnyFee === 'Yes' && (
                       <>
                         <div>
                           <label className="form-label" htmlFor="field-amount-paid">
-                            Q11(h)(i). How much have you paid (KES)?
+                            {t('Q11(h)(i). How much have you paid (KES)?', 'S11(h)(i). Ni kiasi gani umemlipa (KES)?')}
                           </label>
                           <input
                             id="field-amount-paid"
@@ -3199,7 +3229,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         </div>
                         <div>
                           <label className="form-label" htmlFor="field-receipts-issued">
-                            Q11(h)(ii). Were you issued with receipts?
+                            {t('Q11(h)(ii). Were you issued with receipts?', 'S11(h)(ii). Ulipatiwa risiti?')}
                           </label>
                           <select
                             id="field-receipts-issued"
@@ -3207,8 +3237,8 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                             value={issuedWithReceipts}
                             onChange={(e) => setIssuedWithReceipts(e.target.value as 'Yes' | 'No')}
                           >
-                            <option value="No">No</option>
-                            <option value="Yes">Yes (Attach copy)</option>
+                            <option value="No">{t('No', 'La')}</option>
+                            <option value="Yes">{t('Yes (Attach copy)', 'Ndiyo (Ambatanisha nakala ya risiti)')}</option>
                           </select>
                         </div>
                         {issuedWithReceipts === 'Yes' && (
@@ -3221,9 +3251,9 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                           >
                             <i className="fa-solid fa-paperclip" style={{ marginRight: '5px' }}></i>
                             {uploadingCategory === 'Bank / M-Pesa Receipt' ? (
-                              <>Uploading{renderAnimatedEllipses()}</>
+                              <>{t('Uploading', 'Inapakia')}{renderAnimatedEllipses()}</>
                             ) : (
-                              <>Attach ({countAttachments('Bank / M-Pesa Receipt')})</>
+                              <>{t('Attach', 'Ambatanisha')} ({countAttachments('Bank / M-Pesa Receipt')})</>
                             )}
                           </button>
                         )}
@@ -3250,7 +3280,10 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                     <div style={{ display: 'grid', gridTemplateColumns: suedForUnpaidFees === 'Yes' ? '1fr 1fr' : '1fr', gap: '14px' }}>
                       <div>
                         <label className="form-label" htmlFor="field-sued-fees">
-                          Q11(i). Has the advocate taken you to court for unpaid legal fees? *
+                          {t(
+                            'Q11(i). Has the advocate taken you to court for unpaid legal fees? *',
+                            'S11(i). Je, wakili amekuchukua mahakamani kwa ajili ya ada kutolipwa? *'
+                          )}
                         </label>
                         <select
                           id="field-sued-fees"
@@ -3261,15 +3294,15 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                             clearFieldError('field-sued-date');
                           }}
                         >
-                          <option value="No">No</option>
-                          <option value="Yes">Yes</option>
-                          <option value="I do not know">I do not know</option>
+                          <option value="No">{t('No', 'La')}</option>
+                          <option value="Yes">{t('Yes', 'Ndiyo')}</option>
+                          <option value="I do not know">{t('I do not know', 'Sijui')}</option>
                         </select>
                       </div>
                       {suedForUnpaidFees === 'Yes' && (
                         <div>
                           <label className="form-label" htmlFor="field-sued-date">
-                            When did the advocate commence the legal proceedings? *
+                            {t('When did the advocate commence the legal proceedings? *', 'Ni lini wakili alianza kesi mahakamani? *')}
                           </label>
                           <input
                             id="field-sued-date"
@@ -3297,7 +3330,10 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       }}
                     >
                       <i className="fa-solid fa-circle-info" style={{ marginRight: '6px' }}></i>
-                      Please note: Generally, the Advocates Complaints Commission (ACC) cannot handle a complaint if the advocate has commenced legal proceedings to recover the unpaid costs.
+                      {t(
+                        'Please note: Generally, the Advocates Complaints Commission (ACC) cannot handle a complaint if the advocate has commenced legal proceedings to recover the unpaid costs.',
+                        'Tafadhali kumbuka kuwa Tume haiwezi kushughulikia malalamiko kama wakili amechukua hatua za kisheria mahakamani ili kulipwa gharama zake.'
+                      )}
                     </div>
                   </div>
 
@@ -3319,7 +3355,10 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   >
                     <div>
                       <label className="form-label" htmlFor="field-before-court">
-                        Is this complaint or dispute already before a Court or the Advocates Disciplinary Tribunal? *
+                        {t(
+                          'Is this complaint or dispute already before a Court or the Advocates Disciplinary Tribunal? *',
+                          'Je, malalamiko au mgogoro huu tayari uko mbele ya Mahakama au Mahakama ya Nidhamu ya Mawakili? *'
+                        )}
                       </label>
                       <select
                         id="field-before-court"
@@ -3327,16 +3366,16 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         value={alreadyBeforeCourtOrTribunal}
                         onChange={(e) => setAlreadyBeforeCourtOrTribunal(e.target.value as any)}
                       >
-                        <option value="No">No</option>
-                        <option value="Yes">Yes</option>
-                        <option value="I do not know">I do not know</option>
+                        <option value="No">{t('No', 'La')}</option>
+                        <option value="Yes">{t('Yes', 'Ndiyo')}</option>
+                        <option value="I do not know">{t('I do not know', 'Sijui')}</option>
                       </select>
                     </div>
                     {alreadyBeforeCourtOrTribunal === 'Yes' && (
                       <>
                         <div>
                           <label className="form-label" htmlFor="field-before-court-details">
-                            Court / Tribunal Name & Case Reference Number
+                            {t('Court / Tribunal Name & Case Reference Number', 'Jina la Mahakama na Namba ya Kesi')}
                           </label>
                           <input
                             id="field-before-court-details"
@@ -3349,7 +3388,10 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         </div>
                         <div style={{ fontSize: '0.8rem', color: 'var(--acc-red-text)', fontWeight: 700 }}>
                           <i className="fa-solid fa-triangle-exclamation" style={{ marginRight: '6px' }}></i>
-                          Note: The ACC generally cannot intervene in matters already pending before a court of law or the Advocates Disciplinary Tribunal.
+                          {t(
+                            'Note: The ACC generally cannot intervene in matters already pending before a court of law or the Advocates Disciplinary Tribunal.',
+                            'Kumbuka: Kwa kawaida Tume haiwezi kuingilia masuala ambayo tayari yako mbele ya mahakama au Mahakama ya Nidhamu.'
+                          )}
                         </div>
                       </>
                     )}
@@ -3358,7 +3400,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   {/* Q12–Q14: New Advocate */}
                   <div>
                     <label className="form-label" htmlFor="field-new-adv">
-                      Q12. Have you instructed a new advocate to act for you in the same matter?
+                      {t('Q12. Have you instructed a new advocate to act for you in the same matter?', 'S12. Je, umemwajiri wakili mpya kukuwakilisha katika kesi yako?')}
                     </label>
                     <select
                       id="field-new-adv"
@@ -3366,8 +3408,8 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       value={instructedNewAdvocate}
                       onChange={(e) => setInstructedNewAdvocate(e.target.value as 'Yes' | 'No')}
                     >
-                      <option value="No">No</option>
-                      <option value="Yes">Yes</option>
+                      <option value="No">{t('No', 'La')}</option>
+                      <option value="Yes">{t('Yes', 'Ndiyo')}</option>
                     </select>
                   </div>
 
@@ -3545,7 +3587,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                 <>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
                     <div>
-                      <label className="form-label" htmlFor="field-matter-type">Nature of Legal Matter *</label>
+                      <label className="form-label" htmlFor="field-matter-type">{t('Nature of Legal Matter *', 'Aina ya Kazi ya Kisheria *')}</label>
                       <select
                         id="field-matter-type"
                         className="form-select"
@@ -3563,7 +3605,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       </select>
                     </div>
                     <div>
-                      <label className="form-label" htmlFor="field-claimed-amount">Claimed / Disputed Amount (KES)</label>
+                      <label className="form-label" htmlFor="field-claimed-amount">{t('Claimed / Disputed Amount (KES)', 'Kiasi Kinachodaiwa (KES)')}</label>
                       <input
                         id="field-claimed-amount"
                         type="number"
@@ -3575,7 +3617,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="form-label" htmlFor="field-conduct-date">Approximate Date Conduct Occurred</label>
+                      <label className="form-label" htmlFor="field-conduct-date">{t('Approximate Date Conduct Occurred', 'Tarehe Tukio Lilipotokea')}</label>
                       <input
                         id="field-conduct-date"
                         type="date"
@@ -3591,7 +3633,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   {legalMatterType === 'Other' && (
                     <div>
                       <label className="form-label" htmlFor="field-matter-other">
-                        Please Specify the Nature of the Legal Matter *
+                        {t('Please Specify the Nature of the Legal Matter *', 'Tafadhali Taja Aina ya Kazi ya Kisheria *')}
                       </label>
                       <input
                         id="field-matter-other"
@@ -3599,7 +3641,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         className="form-input"
                         required
                         aria-invalid={Boolean(fieldErrors['field-matter-other'])}
-                        placeholder="e.g. Intellectual Property, Immigration, Tax Appeal"
+                        placeholder={t('e.g. Intellectual Property, Immigration, Tax Appeal', 'mf. Uhamiaji, Rufaa ya Kodi')}
                         value={legalMatterOtherText}
                         onChange={(e) => {
                           setLegalMatterOtherText(e.target.value);
@@ -3613,7 +3655,10 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   {/* Q15(a) & Q15(b) */}
                   <div>
                     <label className="form-label" htmlFor="field-work-instructed">
-                      Q15(a). Briefly state what kind of legal work you instructed your advocate(s) to do *
+                      {t(
+                        'Q15(a). Briefly state what kind of legal work you instructed your advocate(s) to do *',
+                        'S15(a). Eleza kwa kifupi ni aina gani ya kazi ya kisheria uliyompa wakili wako kuifanya *'
+                      )}
                     </label>
                     <textarea
                       id="field-work-instructed"
@@ -3632,7 +3677,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
 
                   <div>
                     <label className="form-label" htmlFor="field-work-status">
-                      Q15(b). What is the status of the legal work done so far? *
+                      {t('Q15(b). What is the status of the legal work done so far? *', 'S15(b). Ni nini hali ya kazi hadi sasa? *')}
                     </label>
                     <textarea
                       id="field-work-status"
@@ -3652,7 +3697,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   {/* Q15(c): Court Suit Particulars */}
                   <div>
                     <label className="form-label" htmlFor="field-suit-filed">
-                      Q15(c). Has a court suit been filed in relation to this work?
+                      {t('Q15(c). Has a court suit been filed in relation to this work?', 'S15(c). Je, kesi imepelekwa mahakamani kuhusiana na kazi hii?')}
                     </label>
                     <select
                       id="field-suit-filed"
@@ -3660,8 +3705,8 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       value={suitFiled}
                       onChange={(e) => setSuitFiled(e.target.value as 'Yes' | 'No')}
                     >
-                      <option value="No">No</option>
-                      <option value="Yes">Yes</option>
+                      <option value="No">{t('No', 'La')}</option>
+                      <option value="Yes">{t('Yes', 'Ndiyo')}</option>
                     </select>
                   </div>
 
@@ -3761,7 +3806,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         onChange={(e) => setInvolvesDeceasedEstate(e.target.checked)}
                         style={{ accentColor: '#94510d' }}
                       />
-                      <span>Matter involves a deceased person’s estate / succession (Q16–Q20)</span>
+                      <span>{t('Matter involves a deceased person’s estate / succession (Q16–Q20)', 'Kesi inahusu mirathi / mali ya marehemu (S16–S20)')}</span>
                     </label>
                     <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', cursor: 'pointer' }}>
                       <input
@@ -3770,7 +3815,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         onChange={(e) => setInvolvesRoadAccident(e.target.checked)}
                         style={{ accentColor: '#94510d' }}
                       />
-                      <span>Matter relates to a road accident / insurance claim (Q21)</span>
+                      <span>{t('Matter relates to a road accident / insurance claim (Q21)', 'Kesi inahusu ajali ya barabarani / fidia ya bima (S21)')}</span>
                     </label>
                   </div>
 
@@ -3979,7 +4024,10 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                 <>
                   <div>
                     <label className="form-label" htmlFor="field-dissatisfaction">
-                      Q22. What are you dissatisfied with and why, and/or what do you think the advocate did wrong or failed to do? *
+                      {t(
+                        'Q22. What are you dissatisfied with and why, and/or what do you think the advocate did wrong or failed to do? *',
+                        'S22. Eleza kwa ufupi nini huridhiki nacho na kwa nini, na kwa nini unafikiri wakili alifanya makosa au nini alishindwa kufanya *'
+                      )}
                     </label>
                     <textarea
                       id="field-dissatisfaction"
@@ -3987,7 +4035,10 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       rows={5}
                       required
                       aria-invalid={Boolean(fieldErrors['field-dissatisfaction'])}
-                      placeholder="Provide a clear, chronological account of what happened..."
+                      placeholder={t(
+                        'Provide a clear, chronological account of what happened...',
+                        'Toa maelezo ya wazi kwa mpangilio wa matukio yaliyotokea...'
+                      )}
                       value={dissatisfactionDetails}
                       onChange={(e) => {
                         setDissatisfactionDetails(e.target.value);
@@ -3999,7 +4050,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
 
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                     <div>
-                      <label className="form-label" htmlFor="field-misconduct-type">Misconduct Type *</label>
+                      <label className="form-label" htmlFor="field-misconduct-type">{t('Misconduct Type *', 'Aina ya Utovu wa Maadili *')}</label>
                       <select
                         id="field-misconduct-type"
                         className="form-select"
@@ -4017,12 +4068,12 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       </select>
                     </div>
                     <div>
-                      <label className="form-label" htmlFor="field-complaint-title">Short Subject / Reference Title (Optional)</label>
+                      <label className="form-label" htmlFor="field-complaint-title">{t('Short Subject / Reference Title (Optional)', 'Kichwa Kifupi cha Malalamiko (Si lazima)')}</label>
                       <input
                         id="field-complaint-title"
                         type="text"
                         className="form-input"
-                        placeholder="Optional short heading for your complaint"
+                        placeholder={t('Optional short heading for your complaint', 'Kichwa kifupi cha malalamiko yako')}
                         value={complaintTitle}
                         onChange={(e) => setComplaintTitle(e.target.value)}
                       />
@@ -4032,7 +4083,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   {category === 'Other' && (
                     <div>
                       <label className="form-label" htmlFor="field-misconduct-other">
-                        Please Specify Other Misconduct Type *
+                        {t('Please Specify Other Misconduct Type *', 'Tafadhali Taja Aina Nyingine ya Utovu wa Maadili *')}
                       </label>
                       <input
                         id="field-misconduct-other"
@@ -4040,7 +4091,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         className="form-input"
                         required
                         aria-invalid={Boolean(fieldErrors['field-misconduct-other'])}
-                        placeholder="e.g. Forgery of signature, breach of confidentiality, misrepresentation"
+                        placeholder={t('e.g. Forgery of signature, breach of confidentiality, misrepresentation', 'mf. Kughushi sahihi, kuvunja usiri')}
                         value={misconductOtherText}
                         onChange={(e) => {
                           setMisconductOtherText(e.target.value);
@@ -4053,14 +4104,29 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
 
                   <div id="remedies-group" tabIndex={-1}>
                     <label className="form-label">
-                      Q23. Please say what you would like done to put things right *
+                      {t(
+                        'Q23. Please say what you would like done to put things right *',
+                        'S23. Tafadhali sema nini ungependa kufanyika ili kurekebisha au kuweka mambo sawa *'
+                      )}
                     </label>
                     <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginBottom: '8px' }}>
-                      Note: ACC facilitates In-House Dispute Resolution (IHDR)/ADR and prosecutes misconduct before the Advocates Disciplinary Tribunal, but cannot issue court compensation orders.
+                      {t(
+                        'Note: ACC facilitates In-House Dispute Resolution (IHDR)/ADR and prosecutes misconduct before the Advocates Disciplinary Tribunal, but cannot issue court compensation orders.',
+                        'Kumbuka: Tume huendesha usuluhishi (IHADR/ADR) na mashtaka mbele ya Mahakama ya Nidhamu ya Mawakili, lakini haiwezi kutoa amri za mahakama za fidia.'
+                      )}
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '8px' }}>
                       {REMEDY_OPTIONS.map((rem) => {
                         const checked = remediesSought.includes(rem);
+                        const swRemMap: Record<string, string> = {
+                          'Have my documents/file returned to me': 'Nyaraka/faili yangu irudishwe kwangu',
+                          'Improve my communication with the advocate': 'Kuboresha mawasiliano yangu na wakili',
+                          'Improve the service provided with the advocate': 'Kuboresha huduma inayotolewa na wakili',
+                          'Receive an apology': 'Kupokea radhi (msamaha)',
+                          'Resolve my dispute about fees': 'Kutatua mgogoro wangu kuhusu ada',
+                          'Resolve my dispute with the advocate': 'Kutatua mgogoro wangu na wakili',
+                          Other: 'Nyingine'
+                        };
                         return (
                           <label
                             key={rem}
@@ -4082,7 +4148,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                               onChange={() => toggleRemedy(rem)}
                               style={{ accentColor: '#94510d' }}
                             />
-                            <span>{rem}</span>
+                            <span>{t(rem, swRemMap[rem] || rem)}</span>
                           </label>
                         );
                       })}
@@ -4093,7 +4159,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   {remediesSought.includes('Have my documents/file returned to me') && (
                     <div>
                       <label className="form-label" htmlFor="field-docs-returned">
-                        If so, please specify the documents you want returned *
+                        {t('If so, please specify the documents you want returned *', 'Kama ndiyo, tafadhali taja nyaraka unazotaka zirudishwe *')}
                       </label>
                       <textarea
                         id="field-docs-returned"
@@ -4101,7 +4167,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         rows={2}
                         required
                         aria-invalid={Boolean(fieldErrors['field-docs-returned'])}
-                        placeholder="List the specific title deeds, agreements, certificates, or files..."
+                        placeholder={t('List the specific title deeds, agreements, certificates, or files...', 'Orodhesha hati za ardhi, mikataba, vyeti, au faili husika...')}
                         value={documentsToBeReturned}
                         onChange={(e) => {
                           setDocumentsToBeReturned(e.target.value);
@@ -4115,7 +4181,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   {remediesSought.includes('Other') && (
                     <div>
                       <label className="form-label" htmlFor="field-other-remedy">
-                        Please Specify Other Remedy *
+                        {t('Please Specify Other Remedy *', 'Tafadhali Taja Suluhu Nyingine *')}
                       </label>
                       <input
                         id="field-other-remedy"
@@ -4123,7 +4189,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         className="form-input"
                         required
                         aria-invalid={Boolean(fieldErrors['field-other-remedy'])}
-                        placeholder="Describe any other remedy or outcome you would like..."
+                        placeholder={t('Describe any other remedy or outcome you would like...', 'Eleza suluhu nyingine unayotaka...')}
                         value={otherRemedySpecification}
                         onChange={(e) => {
                           setOtherRemedySpecification(e.target.value);
@@ -4152,7 +4218,11 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       lineHeight: 1.5
                     }}
                   >
-                    <strong>NOTE (Copies Only & Document Retention):</strong> Please attach copies of all relevant documents to support your complaint and a list of these documents. <strong>Send copies only.</strong> All documents received, whether originals or copies, become the property of the Commission and are subject to future destruction.
+                    <strong>{t('NOTE (Copies Only & Document Retention):', 'KUMBUKA (Tuma Nakala Tu):')}</strong>{' '}
+                    {t(
+                      'Please attach copies of all relevant documents to support your complaint and a list of these documents. Send copies only. All documents received, whether originals or copies, become the property of the Commission and are subject to future destruction.',
+                      'Tafadhali ambatanisha nakala za nyaraka zote muhimu za kuunga mkono malalamiko yako. Unapotoa hati kwa Tume, tuma nakala tu. Hati zote zinazopokelewa zitabakia kuwa mali ya Tume.'
+                    )}
                   </div>
 
                   {/* Media Type Selector: Document / Image / Video Clip */}
@@ -4169,7 +4239,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   >
                     <div>
                       <label className="form-label" style={{ marginBottom: '8px', display: 'block' }}>
-                        1. Choose What You Want to Upload
+                        {t('1. Choose What You Want to Upload', '1. Chagua Aina ya Faili Unayotaka Kupakia')}
                       </label>
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '10px' }}>
                         {UPLOAD_MEDIA_OPTIONS.map((opt) => {
@@ -4231,7 +4301,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '12px', alignItems: 'end' }}>
                       <div>
                         <label className="form-label" htmlFor="field-doc-category">
-                          2. Exhibit Category (Multiple Files Allowed)
+                          {t('2. Exhibit Category (Multiple Files Allowed)', '2. Aina ya Hati / Ushahidi (Unaweza Kupakia Faili Nyingi)')}
                         </label>
                         <select
                           id="field-doc-category"
@@ -4457,13 +4527,16 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                   {/* Closing NOTE: List of Attached Documents */}
                   <div>
                     <label className="form-label" htmlFor="field-attached-list">
-                      List of Attached Supporting Documents (Per ACC Help Form Closing Note)
+                      {t('List of Attached Supporting Documents (Per ACC Help Form Closing Note)', 'Orodha ya Nyaraka Zilizowekwa (Hati za Ushahidi)')}
                     </label>
                     <textarea
                       id="field-attached-list"
                       className="form-textarea"
                       rows={3}
-                      placeholder="Auto-populated when you attach files above; you may also list any additional documents..."
+                      placeholder={t(
+                        'Auto-populated when you attach files above; you may also list any additional documents...',
+                        'Hujazwa kiotomatiki unapopakia faili hapo juu; unaweza pia kuorodhesha nyaraka nyingine...'
+                      )}
                       value={attachedDocumentsList}
                       onChange={(e) => setAttachedDocumentsList(e.target.value)}
                     />
