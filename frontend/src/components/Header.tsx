@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import ReactDOM from 'react-dom';
 import { ComplaintCase, DeliveryChannelSettings, NavTab, SystemNotification } from '../types';
 import { formatDateTime, formatRelativeTime } from '../utils/triageEngine';
+import { tr } from '../utils/i18n';
 import { AccLogo } from './AccLogo';
 import { ConfirmDialog, ConfirmDialogState } from './ConfirmDialog';
 
@@ -95,7 +96,9 @@ export const Header: React.FC<HeaderProps> = ({
               <div style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--text-main)', lineHeight: 1.2 }}>
                 Mon to Fri 8:00-5:00
               </div>
-              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Working hours</div>
+              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                {tr(language, 'Working hours', 'Saa za kazi')}
+              </div>
             </div>
           </div>
 
@@ -107,7 +110,9 @@ export const Header: React.FC<HeaderProps> = ({
               <div style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--text-main)', lineHeight: 1.2 }}>
                 Coop Bank Hse, 20th Floor
               </div>
-              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Location</div>
+              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                {tr(language, 'Location', 'Mahali')}
+              </div>
             </div>
           </div>
         </div>
@@ -323,9 +328,13 @@ export const Header: React.FC<HeaderProps> = ({
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <h4 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 700, color: 'var(--acc-brand-heading)' }}>
-                      Notifications
+                      {tr(language, 'Notifications', 'Arifa')}
                     </h4>
-                    {unreadCount > 0 && <span className="pill-tag cyan">{unreadCount} UNREAD</span>}
+                    {unreadCount > 0 && (
+                      <span className="pill-tag cyan">
+                        {unreadCount} {tr(language, 'UNREAD', 'HAJASOMWA')}
+                      </span>
+                    )}
                   </div>
                   <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
                     {unreadCount > 0 && (
@@ -340,7 +349,7 @@ export const Header: React.FC<HeaderProps> = ({
                           fontWeight: 700
                         }}
                       >
-                        Mark read
+                        {tr(language, 'Mark read', 'Soma zote')}
                       </button>
                     )}
                     {notifications.length > 0 && (
@@ -348,9 +357,13 @@ export const Header: React.FC<HeaderProps> = ({
                         type="button"
                         onClick={() =>
                           setConfirmDialog({
-                            title: 'Clear All Notifications?',
-                            message: `Are you sure you want to permanently clear all ${notifications.length} notification(s) from your inbox?`,
-                            confirmLabel: 'Clear All',
+                            title: tr(language, 'Clear All Notifications?', 'Futa Arifa Zote?'),
+                            message: tr(
+                              language,
+                              `Are you sure you want to permanently clear all ${notifications.length} notification(s) from your inbox?`,
+                              `Una uhakika unataka kufuta kabisa arifa zote ${notifications.length}?`
+                            ),
+                            confirmLabel: tr(language, 'Clear All', 'Futa Zote'),
                             variant: 'danger',
                             onConfirm: () => {
                               onClearNotifications();
@@ -366,7 +379,7 @@ export const Header: React.FC<HeaderProps> = ({
                           fontWeight: 700
                         }}
                       >
-                        Clear all
+                        {tr(language, 'Clear all', 'Futa zote')}
                       </button>
                     )}
                     <button
@@ -407,7 +420,7 @@ export const Header: React.FC<HeaderProps> = ({
                       cursor: 'pointer'
                     }}
                   >
-                    All ({notifications.length})
+                    {tr(language, 'All', 'Zote')} ({notifications.length})
                   </button>
                   <button
                     type="button"
@@ -423,7 +436,7 @@ export const Header: React.FC<HeaderProps> = ({
                       cursor: 'pointer'
                     }}
                   >
-                    Unread ({unreadCount})
+                    {tr(language, 'Unread', 'Hajasomwa')} ({unreadCount})
                   </button>
                 </div>
 
@@ -602,7 +615,7 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={() => handleNavSelect('dashboard')}
           >
             <i className="fa-solid fa-gauge-high"></i>
-            <span>Dashboard & Progress</span>
+            <span>{tr(language, 'Dashboard & Progress', 'Dashibodi na Maendeleo')}</span>
           </button>
 
           <button
@@ -611,7 +624,7 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={() => handleNavSelect('submit')}
           >
             <i className="fa-solid fa-file-circle-plus"></i>
-            <span>Submit Complaint</span>
+            <span>{tr(language, 'Submit Complaint', 'Wasilisha Malalamiko')}</span>
           </button>
 
           <button
@@ -620,7 +633,7 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={() => handleNavSelect('cases')}
           >
             <i className="fa-solid fa-folder-open"></i>
-            <span>My Complaints</span>
+            <span>{tr(language, 'My Complaints', 'Malalamiko Yangu')}</span>
             <span
               style={{
                 fontSize: '0.68rem',
@@ -642,7 +655,7 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={() => handleNavSelect('advocates')}
           >
             <i className="fa-solid fa-user-shield"></i>
-            <span>Verify Advocate (LSK)</span>
+            <span>{tr(language, 'Verify Advocate (LSK)', 'Hakiki Wakili (LSK)')}</span>
           </button>
         </div>
       </nav>

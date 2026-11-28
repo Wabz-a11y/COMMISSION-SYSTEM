@@ -68,6 +68,9 @@ export interface CommissionAnalytics {
     resolvedCases: number;
     criticalCases: number;
     adrEligibleCases: number;
+    ihadrScheduled?: number;
+    ihadrSettled?: number;
+    tribunalFiled?: number;
     totalClaimedKes: number;
     totalRecoveredKes: number;
     repeatOffendersCount: number;
@@ -78,7 +81,32 @@ export interface CommissionAnalytics {
     shortLabel: string;
     count: number;
   }[];
+  ageingBuckets?: { bucket: string; count: number }[];
+  counselWorkload?: { counsel: string; active: number; resolved: number; total: number }[];
+  byCounty?: { county: string; count: number }[];
+  byMisconductCategory?: { category: string; count: number }[];
+  goodStandingStats?: { totalRequests: number; approved: number; declined: number; pending: number };
   auditLogs: AuditLogEntry[];
+}
+
+export interface CertificateRequestRecord {
+  id: string;
+  verificationCode: string;
+  advocateName: string;
+  lskNumber: string;
+  lawFirm?: string;
+  email?: string;
+  phone?: string;
+  purpose: string;
+  status: 'Pending' | 'Approved' | 'Declined';
+  autoScreeningEligible: boolean;
+  autoScreeningNote: string;
+  activeComplaintsCount: number;
+  activeCaseIds?: string[];
+  requestedAt: string;
+  issuedAt?: string | null;
+  reviewedBy?: string | null;
+  reviewNote?: string;
 }
 
 async function requestJson<T>(path: string, token?: string | null, options?: RequestInit): Promise<T> {
@@ -295,6 +323,39 @@ export async function commissionRefreshBriefApi(
     method: 'POST',
     body: JSON.stringify({})
   });
+}
+
+export async function commissionRegisterIntakeApi(
+  token: string,
+  payload: Partial<ComplaintCase>
+): Promise<{ complaint: ComplaintCase }> {
+  return requestJson('/complaints', token, {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function commissionFetchCertificatesApi(
+  token: string
+): Promise<CertificateRequestRecord[]> {
+  const data = await requestJson<{ certificates: CertificateRequestRecord[] }>('/certificates', token);
+  return data.certificates || [];
+}
+
+export async function commissionUpdateCertificateApi(
+  token: string,
+  certId: string,
+  payload: { status: 'Pending' | 'Approved' | 'Declined'; reviewedBy?: string; reviewNote?: string }
+): Promise<CertificateRequestRecord> {
+  const data = await requestJson<{ certificate: CertificateRequestRecord }>(
+    `/certificates/${encodeURIComponent(certId)}`,
+    token,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    }
+  );
+  return data.certificate;
 }
 
 export async function commissionUploadExhibitApi(

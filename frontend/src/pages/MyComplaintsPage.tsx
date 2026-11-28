@@ -2,9 +2,11 @@ import React, { useState } from 'react';
 import { ComplaintCase, ComplaintDraft } from '../types';
 import { CASE_STAGES } from '../utils/accData';
 import { formatDateTime } from '../utils/triageEngine';
+import { getLocalizedShortStageBadge, PortalLanguage, tr } from '../utils/i18n';
 import { ConfirmDialog, ConfirmDialogState } from '../components/ConfirmDialog';
 
 interface MyComplaintsPageProps {
+  language?: PortalLanguage;
   complaints: ComplaintCase[];
   drafts: ComplaintDraft[];
   onOpenCaseDetail: (complaint: ComplaintCase, editMode?: boolean) => void;
@@ -15,24 +17,8 @@ interface MyComplaintsPageProps {
 
 const ITEMS_PER_PAGE = 5;
 
-const getShortStageBadge = (stageIndex: number): string => {
-  switch (stageIndex) {
-    case 0:
-      return 'INTAKE & REVIEW';
-    case 1:
-      return 'ASSESSMENT';
-    case 2:
-      return 'ADR ROUTING';
-    case 3:
-      return 'INVESTIGATION';
-    case 4:
-      return 'RESOLVED';
-    default:
-      return 'IN PROGRESS';
-  }
-};
-
 export const MyComplaintsPage: React.FC<MyComplaintsPageProps> = ({
+  language = 'English',
   complaints,
   drafts,
   onOpenCaseDetail,
@@ -100,22 +86,22 @@ export const MyComplaintsPage: React.FC<MyComplaintsPageProps> = ({
             }}
           >
             <h2 style={{ fontSize: '1.35rem', fontWeight: 700, margin: 0, color: 'var(--text-main)' }}>
-              My Complaints & Saved Drafts
+              {tr(language, 'My Complaints & Saved Drafts', 'Malalamiko Yangu na Rasimu Zilizohifadhiwa')}
             </h2>
 
             <button type="button" className="action-btn-primary" onClick={onStartNewComplaint}>
               <i className="fa-solid fa-plus"></i>
-              <span>New Complaint</span>
+              <span>{tr(language, 'New Complaint', 'Malalamiko Mapya')}</span>
             </button>
           </div>
 
           {/* Filter Pills + Search */}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
             {[
-              { id: 'all', label: `All (${complaints.length + drafts.length})` },
-              { id: 'in_progress', label: `In Progress (${inProgressCount})` },
-              { id: 'resolved', label: `Resolved (${resolvedCount})` },
-              { id: 'drafts', label: `Saved Drafts (${drafts.length})` }
+              { id: 'all', label: `${tr(language, 'All', 'Yote')} (${complaints.length + drafts.length})` },
+              { id: 'in_progress', label: `${tr(language, 'In Progress', 'Yanayoendelea')} (${inProgressCount})` },
+              { id: 'resolved', label: `${tr(language, 'Resolved', 'Yaliyotatuliwa')} (${resolvedCount})` },
+              { id: 'drafts', label: `${tr(language, 'Saved Drafts', 'Rasimu')} (${drafts.length})` }
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -135,7 +121,11 @@ export const MyComplaintsPage: React.FC<MyComplaintsPageProps> = ({
           <input
             type="text"
             className="acc-submissions-search"
-            placeholder="Search by complaint reference, title, advocate, or draft..."
+            placeholder={tr(
+              language,
+              'Search by complaint reference, title, advocate, or draft...',
+              'Tafuta kwa nambari ya kumbukumbu, kichwa, wakili, au rasimu...'
+            )}
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
@@ -284,9 +274,9 @@ export const MyComplaintsPage: React.FC<MyComplaintsPageProps> = ({
                         <div>
                           <div className="acc-submission-id">{c.id}</div>
                           <div className="acc-stage-split-badge">
-                            <span className="acc-stage-split-left">STAGE</span>
+                            <span className="acc-stage-split-left">{tr(language, 'STAGE', 'HATUA')}</span>
                             <span className={`acc-stage-split-right ${c.stageIndex < 4 ? 'in-progress' : ''}`}>
-                              {getShortStageBadge(c.stageIndex)}
+                              {getLocalizedShortStageBadge(language, c.stageIndex)}
                             </span>
                           </div>
                         </div>
@@ -310,7 +300,8 @@ export const MyComplaintsPage: React.FC<MyComplaintsPageProps> = ({
                             )}
                         </span>
                         <span style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--acc-accent)', whiteSpace: 'nowrap' }}>
-                          View Case <i className="fa-solid fa-arrow-up-right-from-square" style={{ fontSize: '0.68rem', marginLeft: '3px' }}></i>
+                          {tr(language, 'View Case', 'Tazama Kesi')}{' '}
+                          <i className="fa-solid fa-arrow-up-right-from-square" style={{ fontSize: '0.68rem', marginLeft: '3px' }}></i>
                         </span>
                       </div>
 

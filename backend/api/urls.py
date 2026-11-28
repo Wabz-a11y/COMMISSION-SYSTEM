@@ -3,11 +3,18 @@ from . import views
 
 urlpatterns = [
     path('health', views.health_view),
+    path('openapi.json', views.openapi_spec_view),
+    path('docs', views.openapi_docs_view),
+    path('integrations/oag-stats', views.oag_aggregate_stats_view),
     path('complaints', views.complaints_collection_view),
+    path('complaints/check-duplicate', views.check_duplicate_complaint_view),
     path('complaints/upload', views.upload_evidence_view),
     path('complaints/extract-signature', views.extract_signature_view),
     path('complaints/<str:case_id>/refresh-brief', views.refresh_complaint_brief_view),
     path('complaints/<str:case_id>', views.complaint_detail_view),
+    path('certificates', views.certificates_collection_view),
+    path('certificates/verify/<str:code>', views.verify_certificate_view),
+    path('certificates/<str:cert_id>', views.certificate_detail_view),
     path('media/<str:media_id>', views.serve_media_view),
     path('advocates', views.advocates_collection_view),
     path('advocates/lsk-search', views.lsk_live_search_view),

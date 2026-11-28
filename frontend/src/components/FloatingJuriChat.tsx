@@ -672,7 +672,7 @@ export const FloatingJuriChat: React.FC<FloatingJuriChatProps> = ({
     setThinkingIdx(0);
     setIsProcessing(true);
 
-    askJuriAgentApi(cleanText, 'citizen', recentHistory)
+    askJuriAgentApi(cleanText, 'citizen', recentHistory, user.notification_settings.language)
       .then((result) => {
         const aiMsg: ChatMessage = {
           id: `juri-${Date.now()}`,

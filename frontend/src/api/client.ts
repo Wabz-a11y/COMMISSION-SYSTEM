@@ -156,7 +156,8 @@ export async function dispatchTestNotificationApi(
 export async function askJuriAgentApi(
   query: string,
   portal: 'citizen' | 'commission' = 'citizen',
-  history?: { sender: 'user' | 'ai'; text: string }[]
+  history?: { sender: 'user' | 'ai'; text: string }[],
+  language?: DeliveryChannelSettings['language']
 ): Promise<{
   answer: string;
   toolsUsed: ToolExecutionRecord[];
@@ -164,7 +165,7 @@ export async function askJuriAgentApi(
 }> {
   return requestJson('/agent/chat', {
     method: 'POST',
-    body: JSON.stringify({ query, portal, history: history || [] })
+    body: JSON.stringify({ query, portal, history: history || [], language })
   });
 }
 
@@ -221,6 +222,60 @@ export async function searchLskAdvocatesApi(
     page: String(page)
   });
   return requestJson<LskLiveSearchResponse>(`/advocates/lsk-search?${params.toString()}`);
+}
+
+export interface CertificateRequestRecord {
+  id: string;
+  verificationCode: string;
+  advocateName: string;
+  lskNumber: string;
+  lawFirm?: string;
+  email?: string;
+  phone?: string;
+  purpose: string;
+  status: 'Pending' | 'Approved' | 'Declined';
+  autoScreeningEligible: boolean;
+  autoScreeningNote: string;
+  activeComplaintsCount: number;
+  activeCaseIds?: string[];
+  requestedAt: string;
+  issuedAt?: string | null;
+  reviewedBy?: string | null;
+  reviewNote?: string;
+}
+
+export async function checkDuplicateComplaintApi(payload: {
+  complainantIdNumber: string;
+  advocateLskNumber?: string;
+  advocateName?: string;
+}): Promise<{ isDuplicate: boolean; duplicateWarning: { possibleDuplicateOf: string; reason: string } | null }> {
+  return requestJson('/complaints/check-duplicate', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function requestCertificateApi(payload: {
+  advocateName: string;
+  lskNumber: string;
+  lawFirm?: string;
+  email?: string;
+  phone?: string;
+  purpose?: string;
+}): Promise<{ certificate: CertificateRequestRecord }> {
+  return requestJson('/certificates', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function verifyCertificateApi(code: string): Promise<{
+  valid: boolean;
+  status?: string;
+  message: string;
+  certificate?: Partial<CertificateRequestRecord>;
+}> {
+  return requestJson(`/certificates/verify/${encodeURIComponent(code.trim())}`);
 }
 
 export async function fetchJuriVoiceSessionApi(): Promise<{

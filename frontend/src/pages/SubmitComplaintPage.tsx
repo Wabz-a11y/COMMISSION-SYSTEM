@@ -11,6 +11,7 @@ import {
   MisconductCategory
 } from '../types';
 import { formatFileSize, formatKes, runJuriAITriage } from '../utils/triageEngine';
+import { tr } from '../utils/i18n';
 import { uploadEvidenceFileApi } from '../api/client';
 import { ConfirmDialog, ConfirmDialogState } from '../components/ConfirmDialog';
 import { SignaturePad } from '../components/SignaturePad';
@@ -52,26 +53,38 @@ const LEGAL_MATTER_TYPES: LegalMatterType[] = [
 const MISCONDUCT_CATEGORIES: MisconductCategory[] = [
   'Withholding Client Funds',
   'Failure to Account',
+  'Failure to Render Professional Services',
+  'Failure to Keep Client Informed',
+  'Withholding Clients’ Documents',
   'Professional Negligence',
   'Acting Without Instructions',
   'Overcharging / Fee Dispute',
   'Dishonoring Professional Undertaking',
+  'Issuing a Dishonoured Cheque',
+  'Practising Without a Licence',
+  'Failure to Act with Integrity',
   'Conflict of Interest',
-  'Failure to Keep Client Informed',
+  'Breach of Confidentiality',
   'Failure to Maintain Separate Client Account / Co-mingling',
   'Undercutting',
+  'Improper Advertising / Marketing',
+  'Inappropriate Use of Social Media',
   'Failure to Respond to Commission Correspondence',
   'Delay / Failure to Prosecute Matter',
   'Other'
 ];
 
 const DOC_CATEGORIES: DocumentExhibitCategory[] = [
-  'Correspondence Copy',
-  'Fee Agreement',
-  'Bank / M-Pesa Receipt',
-  'Demand Letter / Court Order',
+  'National ID / Passport Copy',
   'Written Authorization',
+  'Instruction Notes',
+  'Bank / M-Pesa Receipt',
+  'Correspondence Copy',
   'Police Abstract',
+  'Title Documents',
+  'Contractual Agreement',
+  'Demand Letter / Court Order',
+  'Fee Agreement',
   'Sworn Affidavit',
   'Video / Audio Recording',
   'Supporting Exhibit',
@@ -1669,11 +1682,16 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                 }}
               >
                 <div style={{ fontSize: '0.7rem', textTransform: 'uppercase', fontWeight: 700, color: 'var(--text-muted)' }}>
-                  ACC Reference / Tracking No.
+                  ACC File Reference No.
                 </div>
                 <div style={{ fontSize: '1.25rem', fontWeight: 900, fontFamily: 'JetBrains Mono', color: 'var(--acc-accent)' }}>
                   {submittedReceipt.id}
                 </div>
+                {submittedReceipt.trackingNumber && (
+                  <div style={{ fontSize: '0.74rem', fontFamily: 'JetBrains Mono', fontWeight: 700, color: 'var(--text-muted)', marginTop: '4px' }}>
+                    Tracking No.: <strong style={{ color: 'var(--text-main)' }}>{submittedReceipt.trackingNumber}</strong>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1793,9 +1811,10 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
             <div style={{ padding: '14px 16px', borderRadius: '8px', background: 'var(--subtle-surface)', border: '1px solid var(--subtle-border)', fontSize: '0.82rem', lineHeight: 1.55 }}>
               <strong style={{ color: 'var(--acc-brand-heading)' }}>What Happens Next (ACC Statutory Process — Free of Charge):</strong>
               <ol style={{ margin: '8px 0 0 18px', padding: 0 }}>
-                <li><strong>Preliminary Assessment (7–14 days):</strong> ACC State Counsel verifies statutory jurisdiction under Section 53(1) of the Advocates Act (Cap 16).</li>
-                <li><strong>Advocate Response / ADR Routing (21 days):</strong> A 21-day notice is issued to the respondent advocate; eligible disputes may be routed to In-House Dispute Resolution (IHDR) / Early ADR.</li>
-                <li><strong>Investigation / Disciplinary Tribunal:</strong> Serious professional misconduct is investigated and prosecuted before the Advocates Disciplinary Tribunal. You will be notified of decisions in writing.</li>
+                <li><strong>Registry &amp; File Opening:</strong> Your complaint is allocated a File Reference Number and Tracking Number and assigned to a State Counsel.</li>
+                <li><strong>Review &amp; Investigation Division:</strong> State Counsel reviews merits under the ACC mandate and writes to the advocate for an explanation. Established misconduct is forwarded to the IHADR Division or Prosecution Division.</li>
+                <li><strong>IHADR Division (Alternative Dispute Resolution):</strong> Issues for determination are identified and parties invited on the Division Diary to execute a Settlement Agreement. Advocate default is referred to Prosecution.</li>
+                <li><strong>Prosecution Division (Disciplinary Tribunal):</strong> An Affidavit of Charge is drafted and filed at the Advocates Disciplinary Tribunal for prima facie review, plea taking, hearing, judgment, and order compliance follow-up.</li>
               </ol>
             </div>
 
@@ -1835,17 +1854,23 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
         {/* Top Bar */}
         <div className="acc-form-topbar">
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-            <h2>Complaint Application (ACC Help Form)</h2>
+            <h2>
+              {tr(
+                user.notification_settings.language,
+                'Complaint Application (ACC Help Form)',
+                'Maombi ya Malalamiko (Fomu ya Msaada ya ACC)'
+              )}
+            </h2>
             {draftSavedAt && (
               <span className="pill-tag bronze" style={{ fontSize: '0.7rem' }}>
                 <i className="fa-solid fa-cloud-arrow-up"></i>
-                Draft Saved
+                {tr(user.notification_settings.language, 'Draft Saved', 'Rasimu Imehifadhiwa')}
               </span>
             )}
           </div>
           {onCancel && (
             <button type="button" className="acc-cancel-btn" onClick={onCancel}>
-              Save & Exit
+              {tr(user.notification_settings.language, 'Save & Exit', 'Hifadhi na Ondoka')}
             </button>
           )}
         </div>
@@ -1889,7 +1914,28 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                 <strong>Services Are Free of Charge:</strong> Filing a complaint with the Advocates Complaints Commission (ACC) costs nothing. Do not pay anyone to submit this form.
               </li>
               <li>
-                <strong>What ACC Can & Cannot Handle:</strong> ACC investigates professional misconduct by <strong>Advocates, Law Firms, and their employees only</strong>. It has <strong>no jurisdiction</strong> over Judges or Magistrates (contact the Judicial Service Commission), Police (IPOA), or ordinary civil/land/contract disputes (Courts).
+                <strong>Complaints NOT Handled by ACC:</strong> ACC investigates professional misconduct by <strong>Advocates, Law Firms, and their employees only</strong>. The Commission does <strong>not</strong> deal with complaints relating to a <strong>State Counsel</strong>, <strong>Court Staff, Judges, or Magistrates</strong> (contact the Judicial Service Commission), Police (IPOA), or ordinary civil/land/contract disputes (Courts).
+              </li>
+              <li>
+                <strong>Download Official Printable Help Forms:</strong> Prefer to review or fill the official paper Help Form? Download:{' '}
+                <a
+                  href="https://acc.go.ke/sites/default/files/downloads/HELP-FORM-ENGLISH-1.pdf"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: 'var(--acc-accent)', fontWeight: 700, textDecoration: 'underline' }}
+                >
+                  Help Form — English (PDF)
+                </a>{' '}
+                |{' '}
+                <a
+                  href="https://acc.go.ke/sites/default/files/downloads/HELP-FORM-KISWAHILI.pdf"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: 'var(--acc-accent)', fontWeight: 700, textDecoration: 'underline' }}
+                >
+                  Help Form — Kiswahili (PDF)
+                </a>
+                . Where lodging on behalf of another person, attach a signed <strong>Authorization Letter</strong>.
               </li>
               <li>
                 <strong>No Court Compensation Orders:</strong> ACC conducts In-House Dispute Resolution (IHDR)/ADR and prosecutes misconduct before the Advocates Disciplinary Tribunal, but it is <strong>not a court</strong> and cannot order an advocate to pay damages or compensation.
@@ -4535,7 +4581,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                 <div>
                   {currentStep > 1 && (
                     <button type="button" className="acc-back-btn" onClick={handleBack}>
-                      Back
+                      {tr(user.notification_settings.language, 'Back', 'Nyuma')}
                     </button>
                   )}
                 </div>
@@ -4543,11 +4589,13 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                 <div>
                   {currentStep < FORM_STEPS.length ? (
                     <button type="button" className="acc-next-btn" onClick={handleNext}>
-                      Next
+                      {tr(user.notification_settings.language, 'Next', 'Endelea')}
                     </button>
                   ) : (
                     <button type="submit" className="acc-next-btn" disabled={isSubmitting}>
-                      {isSubmitting ? 'Submitting Complaint...' : 'Submit Signed Complaint'}
+                      {isSubmitting
+                        ? tr(user.notification_settings.language, 'Submitting Complaint...', 'Inawasilisha Malalamiko...')
+                        : tr(user.notification_settings.language, 'Submit Signed Complaint', 'Wasilisha Malalamiko')}
                     </button>
                   )}
                 </div>

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
+  AccDivision,
   CaseStageIndex,
   CaseStatusLabel,
   ComplaintCase,
@@ -22,12 +23,20 @@ export const COMMISSION_STAGES: {
   label: CaseStatusLabel;
   shortLabel: string;
 }[] = [
-    { index: 0, label: 'Intake & Initial Review', shortLabel: 'Intake' },
-    { index: 1, label: 'Preliminary Assessment', shortLabel: 'Assessment' },
-    { index: 2, label: 'ADR Routing & Advocate Response', shortLabel: 'ADR / Response' },
-    { index: 3, label: 'Investigation & Tribunal Hearing', shortLabel: 'Investigation' },
-    { index: 4, label: 'Resolved / Funds Recovered', shortLabel: 'Resolved' }
+    { index: 0, label: 'Registry Intake & File Opening', shortLabel: 'Registry' },
+    { index: 1, label: 'Review & Investigation Division', shortLabel: 'Review & Inv.' },
+    { index: 2, label: 'IHADR Division (Reconciliation)', shortLabel: 'IHADR / ADR' },
+    { index: 3, label: 'Prosecution Division (Tribunal)', shortLabel: 'Prosecution' },
+    { index: 4, label: 'Resolved / Orders Complied', shortLabel: 'Closed' }
   ];
+
+export const ACC_DIVISIONS: AccDivision[] = [
+  'Registry Division',
+  'Review & Investigation Division',
+  'IHADR Division',
+  'Prosecution Division',
+  'Closed / Archived'
+];
 
 const COUNSEL_OPTIONS = [
   'State Counsel Desk A (Nairobi)',
@@ -64,11 +73,34 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
   onAskJuriForCase
 }) => {
   const [stageIndex, setStageIndex] = useState<CaseStageIndex>(0);
+  const [currentDivision, setCurrentDivision] = useState<AccDivision>('Review & Investigation Division');
   const [urgency, setUrgency] = useState<UrgencyLevel>('High');
   const [assignedCounsel, setAssignedCounsel] = useState('');
   const [adrEligible, setAdrEligible] = useState(true);
   const [adrStatus, setAdrStatus] = useState<ComplaintCase['adrStatus']>('Recommended for Early ADR');
   const [recoveredAmountKes, setRecoveredAmountKes] = useState<number>(0);
+  const [reviewOutcome, setReviewOutcome] = useState<NonNullable<ComplaintCase['reviewOutcome']>>('Pending Review');
+  const [approvalStatus, setApprovalStatus] = useState<NonNullable<ComplaintCase['approvalStatus']>>('Draft');
+  const [approvalNote, setApprovalNote] = useState('');
+  const [dtcCaseNumber, setDtcCaseNumber] = useState('');
+  const [prosecutionStage, setProsecutionStage] = useState<
+    NonNullable<NonNullable<ComplaintCase['tribunalRecord']>['prosecutionStage']>
+  >('Drafting Affidavit of Charge');
+  const [complianceStatus, setComplianceStatus] = useState<
+    NonNullable<NonNullable<ComplaintCase['tribunalRecord']>['complianceStatus']>
+  >('Pending');
+  const [hearingDate, setHearingDate] = useState('');
+  const [tribunalDisposition, setTribunalDisposition] = useState<
+    NonNullable<NonNullable<ComplaintCase['tribunalRecord']>['disposition']>
+  >('Pending');
+  const [sanctionType, setSanctionType] = useState<
+    NonNullable<NonNullable<ComplaintCase['tribunalRecord']>['sanctionType']>
+  >('None');
+  const [sanctionDetail, setSanctionDetail] = useState('');
+  const [letterTemplateOpen, setLetterTemplateOpen] = useState(false);
+  const [selectedTemplate, setSelectedTemplate] = useState<
+    'acknowledgement' | 'preliminary_inquiry' | 'ihadr_invite' | 'affidavit_of_charge' | 'determination'
+  >('acknowledgement');
   const [timelineTitle, setTimelineTitle] = useState('');
   const [timelineNote, setTimelineNote] = useState('');
   const [saving, setSaving] = useState(false);
@@ -98,11 +130,33 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
     if (lastLoadedCaseIdRef.current !== complaint.id) {
       lastLoadedCaseIdRef.current = complaint.id;
       setStageIndex(complaint.stageIndex);
+      setCurrentDivision(
+        complaint.currentDivision ||
+          (complaint.stageIndex === 0
+            ? 'Registry Division'
+            : complaint.stageIndex === 1
+              ? 'Review & Investigation Division'
+              : complaint.stageIndex === 2
+                ? 'IHADR Division'
+                : complaint.stageIndex === 3
+                  ? 'Prosecution Division'
+                  : 'Closed / Archived')
+      );
       setUrgency(complaint.urgency);
       setAssignedCounsel(complaint.assignedCounsel || COUNSEL_OPTIONS[0]);
       setAdrEligible(complaint.adrEligible);
       setAdrStatus(complaint.adrStatus);
       setRecoveredAmountKes(complaint.recoveredAmountKes || 0);
+      setReviewOutcome(complaint.reviewOutcome || 'Pending Review');
+      setApprovalStatus(complaint.approvalStatus || 'Draft');
+      setApprovalNote(complaint.approvalNote || '');
+      setDtcCaseNumber(complaint.tribunalRecord?.dtcCaseNumber || '');
+      setProsecutionStage(complaint.tribunalRecord?.prosecutionStage || 'Drafting Affidavit of Charge');
+      setComplianceStatus(complaint.tribunalRecord?.complianceStatus || 'Pending');
+      setHearingDate(complaint.tribunalRecord?.hearingDate || '');
+      setTribunalDisposition(complaint.tribunalRecord?.disposition || 'Pending');
+      setSanctionType(complaint.tribunalRecord?.sanctionType || 'None');
+      setSanctionDetail(complaint.tribunalRecord?.sanctionDetail || '');
       setTimelineTitle('');
       setTimelineNote('');
       setActiveSubTab('action');
@@ -287,6 +341,84 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
     );
   };
 
+  const buildOfficialLetterText = (): { subject: string; body: string } => {
+    const today = new Date().toLocaleDateString('en-KE', { day: '2-digit', month: 'long', year: 'numeric' });
+    const refLine = `OUR REF: ${complaint.id}\nDATE: ${today}\n`;
+    if (selectedTemplate === 'acknowledgement') {
+      return {
+        subject: `Acknowledgement of Complaint — ${complaint.id}`,
+        body:
+          `REPUBLIC OF KENYA\nOFFICE OF THE ATTORNEY GENERAL\nADVOCATES COMPLAINTS COMMISSION (ACC)\n20th Floor, Co-operative Bank House, Nairobi | Tel: 0181804317 / 0181804319 | acc@ag.go.ke\n\n` +
+          `${refLine}\nTO: ${complaint.complainantName}\n${complaint.complainantEmail || complaint.complainantPhone}\n\n` +
+          `RE: ACKNOWLEDGEMENT OF COMPLAINT AGAINST ${complaint.advocateName.toUpperCase()} (${complaint.advocateLskNumber})\n\n` +
+          `Dear ${complaint.complainantName},\n\n` +
+          `The Advocates Complaints Commission acknowledges receipt of your complaint registered under Reference No. ${complaint.id} ` +
+          `regarding ${complaint.category} (${complaint.legalMatterType}).\n\n` +
+          `Your complaint has been assigned to ${assignedCounsel} for preliminary inquiry under Section 53(1) of the Advocates Act (Cap 16). ` +
+          `Please note that all ACC services are free of charge. Quote Reference No. ${complaint.id} in all future correspondence.\n\n` +
+          `Yours faithfully,\n${staff.name}\n${staff.role}, Advocates Complaints Commission`
+      };
+    }
+    if (selectedTemplate === 'preliminary_inquiry') {
+      return {
+        subject: `21-Day Preliminary Inquiry & Show Cause Notice — ${complaint.id}`,
+        body:
+          `REPUBLIC OF KENYA\nADVOCATES COMPLAINTS COMMISSION (CAP 16, SECTION 53)\n\n${refLine}\n` +
+          `TO: ${complaint.advocateName} (${complaint.advocateLskNumber})\n${complaint.lawFirmName}\n\n` +
+          `RE: COMPLAINT BY ${complaint.complainantName.toUpperCase()} — 21-DAY NOTICE TO RESPOND\n\n` +
+          `Take notice that the Commission has received a formal complaint alleging ${complaint.category} ` +
+          `involving ${formatKes(complaint.claimedAmountKes)}.\n\n` +
+          `Summary of Allegations:\n${complaint.narrative}\n\n` +
+          `You are hereby required within TWENTY-ONE (21) DAYS of the date hereof to submit a comprehensive written response ` +
+          `supported by client account statements, fee agreements, and receipts. Failure to respond constitutes professional misconduct.\n\n` +
+          `${staff.name}\n${staff.role}, For: Secretary, Advocates Complaints Commission`
+      };
+    }
+    if (selectedTemplate === 'ihadr_invite') {
+      return {
+        subject: `Notice of In-House Alternative Dispute Resolution (IHADR) Session — ${complaint.id}`,
+        body:
+          `REPUBLIC OF KENYA\nADVOCATES COMPLAINTS COMMISSION — IHADR DESK\n\n${refLine}\n` +
+          `PARTIES: ${complaint.complainantName} (Complainant) vs. ${complaint.advocateName} (Respondent)\n\n` +
+          `RE: INVITATION TO RECONCILIATION / IHADR SESSION\n\n` +
+          `Pursuant to Section 53 of the Advocates Act (Cap 16), this matter has been scheduled for In-House Alternative Dispute Resolution (IHADR).\n` +
+          `Scheduled Date: ${complaint.ihadrSession?.scheduledDate || 'To be confirmed'}\n` +
+          `Mode / Venue: ${complaint.ihadrSession?.mode || 'In-Person'} — ${complaint.ihadrSession?.venueOrLink || '20th Floor, Co-operative Bank House, Nairobi'}\n` +
+          `Mediator: ${complaint.ihadrSession?.mediator || assignedCounsel}\n\n` +
+          `Both parties are requested to attend with all relevant supporting documents to facilitate an amicable settlement.\n\n` +
+          `${staff.name}\n${staff.role}, Advocates Complaints Commission`
+      };
+    }
+    if (selectedTemplate === 'affidavit_of_charge') {
+      return {
+        subject: `Draft Affidavit of Charge — Advocates Disciplinary Tribunal (${complaint.id})`,
+        body:
+          `REPUBLIC OF KENYA\nIN THE ADVOCATES DISCIPLINARY TRIBUNAL AT NAIROBI\n` +
+          `DISCIPLINARY TRIBUNAL CAUSE NO. ${dtcCaseNumber || 'DTC / 2026 (PENDING)'}\n\n` +
+          `IN THE MATTER OF THE ADVOCATES ACT (CAP 16, SECTION 60)\nAND IN THE MATTER OF ${complaint.advocateName.toUpperCase()} (${complaint.advocateLskNumber})\n\n` +
+          `AFFIDAVIT OF CHARGE\n\n` +
+          `1. The Advocates Complaints Commission charges ${complaint.advocateName} of ${complaint.lawFirmName} with professional misconduct contrary to Section 60(1) of the Advocates Act (Cap 16) and the SOPPEC Code.\n` +
+          `2. Particulars of Offence: ${complaint.category} in respect of ${complaint.legalMatterType}, involving ${formatKes(complaint.claimedAmountKes)} belonging to ${complaint.complainantName}.\n` +
+          `3. Facts Relied Upon: ${complaint.narrative}\n\n` +
+          `DRAWN & FILED BY:\n${staff.name} (${staff.role})\nAdvocates Complaints Commission, Nairobi`
+      };
+    }
+    return {
+      subject: `Written Determination & Outcome Notice — ${complaint.id}`,
+      body:
+        `REPUBLIC OF KENYA\nADVOCATES COMPLAINTS COMMISSION\n\n${refLine}\n` +
+        `TO: ${complaint.complainantName}\n\n` +
+        `RE: COMMISSION DETERMINATION ON COMPLAINT ${complaint.id}\n\n` +
+        `Following review of your complaint against ${complaint.advocateName}, the Commission has recorded the following outcome:\n` +
+        `- Review Outcome: ${reviewOutcome}\n` +
+        `- Current Stage: ${selectedStageMeta.label}\n` +
+        `- Restitution Recorded: ${formatKes(recoveredAmountKes)}\n` +
+        `${sanctionType !== 'None' ? `- Tribunal Sanction: ${sanctionType} ${sanctionDetail ? `(${sanctionDetail})` : ''}\n` : ''}\n` +
+        `${approvalNote || timelineNote || 'Please contact the Commission Secretariat should you require further clarification.'}\n\n` +
+        `${staff.name}\n${staff.role}, Advocates Complaints Commission`
+    };
+  };
+
   const selectedStageMeta =
     COMMISSION_STAGES.find((s) => s.index === stageIndex) || COMMISSION_STAGES[0];
 
@@ -302,14 +434,40 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
         timelineNote.trim() ||
         `File updated by ${staff.name} (${staff.role}). Current stage: ${selectedStageMeta.label}; Urgency: ${urgency}; Assigned: ${assignedCounsel}.`;
 
+      const tribunalPayload =
+        stageIndex >= 3 ||
+        currentDivision === 'Prosecution Division' ||
+        reviewOutcome === 'Refer to Prosecution' ||
+        dtcCaseNumber.trim() ||
+        hearingDate ||
+        sanctionType !== 'None' ||
+        tribunalDisposition !== 'Pending'
+          ? {
+              dtcCaseNumber: dtcCaseNumber.trim() || undefined,
+              prosecutionStage,
+              complianceStatus,
+              hearingDate: hearingDate || undefined,
+              disposition: tribunalDisposition,
+              sanctionType,
+              sanctionDetail: sanctionDetail.trim() || undefined,
+              effectiveDate: new Date().toISOString().slice(0, 10)
+            }
+          : complaint.tribunalRecord;
+
       const res = await commissionUpdateCaseApi(token, complaint.id, {
         stageIndex,
+        currentDivision,
         status: selectedStageMeta.label,
         urgency,
         assignedCounsel,
         adrEligible,
         adrStatus,
         recoveredAmountKes: Number(recoveredAmountKes) || 0,
+        reviewOutcome,
+        approvalStatus,
+        approvedBy: approvalStatus === 'Approved' ? staff.name : complaint.approvedBy,
+        approvalNote: approvalNote.trim() || undefined,
+        tribunalRecord: tribunalPayload,
         timelineTitle: actionHeading,
         timelineNote: actionDescription,
         notifyReason: `${complaint.id}: ${actionHeading} — ${actionDescription}`,
@@ -432,6 +590,17 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
               >
                 {complaint.id}
               </span>
+              {complaint.trackingNumber && (
+                <span className="pill-tag bronze" style={{ fontFamily: 'JetBrains Mono', fontSize: '0.7rem' }}>
+                  {complaint.trackingNumber}
+                </span>
+              )}
+              {complaint.currentDivision && (
+                <span className="pill-tag mahogany" style={{ fontSize: '0.7rem' }}>
+                  <i className="fa-solid fa-building-columns" style={{ marginRight: '5px' }}></i>
+                  {complaint.currentDivision}
+                </span>
+              )}
               <span className={`pill-tag ${complaint.urgency === 'Critical' ? 'danger' : complaint.urgency === 'High' ? 'gold' : 'bronze'}`}>
                 {complaint.urgency} Priority
               </span>
@@ -465,6 +634,15 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
                 <span>Advance to Stage {complaint.stageIndex + 2}</span>
               </button>
             )}
+            <button
+              type="button"
+              className="action-btn-secondary"
+              onClick={() => setLetterTemplateOpen(true)}
+              style={{ padding: '8px 12px', fontSize: '0.78rem' }}
+            >
+              <i className="fa-solid fa-envelope-open-text" style={{ color: 'var(--acc-accent)' }}></i>
+              <span>Letters &amp; Templates</span>
+            </button>
             <button
               type="button"
               className="action-btn-secondary"
@@ -567,6 +745,23 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
               </div>
             ) : (
               <form onSubmit={handleSaveCommissionAction} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                {complaint.duplicateWarning && (
+                  <div
+                    style={{
+                      padding: '10px 14px',
+                      borderRadius: '10px',
+                      background: 'var(--acc-red-soft)',
+                      border: '1px solid var(--acc-red-border)',
+                      color: 'var(--acc-red-text)',
+                      fontSize: '0.8rem',
+                      fontWeight: 700
+                    }}
+                  >
+                    <i className="fa-solid fa-clone" style={{ marginRight: '6px' }}></i>
+                    Possible Duplicate Detected ({complaint.duplicateWarning.possibleDuplicateOf}):{' '}
+                    {complaint.duplicateWarning.reason}
+                  </div>
+                )}
                 {renderJuriCounselBriefCard()}
 
                 <div className="form-grid-2">
@@ -575,11 +770,34 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
                     <select
                       className="form-select"
                       value={stageIndex}
-                      onChange={(e) => setStageIndex(Number(e.target.value) as CaseStageIndex)}
+                      onChange={(e) => {
+                        const idx = Number(e.target.value) as CaseStageIndex;
+                        setStageIndex(idx);
+                        if (idx === 0) setCurrentDivision('Registry Division');
+                        else if (idx === 1) setCurrentDivision('Review & Investigation Division');
+                        else if (idx === 2) setCurrentDivision('IHADR Division');
+                        else if (idx === 3) setCurrentDivision('Prosecution Division');
+                        else setCurrentDivision('Closed / Archived');
+                      }}
                     >
                       {COMMISSION_STAGES.map((st) => (
                         <option key={st.index} value={st.index}>
                           Stage {st.index + 1}: {st.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="form-label">Current ACC Division *</label>
+                    <select
+                      className="form-select"
+                      value={currentDivision}
+                      onChange={(e) => setCurrentDivision(e.target.value as AccDivision)}
+                    >
+                      {ACC_DIVISIONS.map((div) => (
+                        <option key={div} value={div}>
+                          {div}
                         </option>
                       ))}
                     </select>
@@ -652,6 +870,155 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
                       onChange={(e) => setRecoveredAmountKes(Number(e.target.value))}
                     />
                   </div>
+
+                  <div>
+                    <label className="form-label">Preliminary Review Outcome</label>
+                    <select
+                      className="form-select"
+                      value={reviewOutcome}
+                      onChange={(e) => setReviewOutcome(e.target.value as any)}
+                    >
+                      <option value="Pending Review">Pending Review</option>
+                      <option value="Refer to IHADR">Refer to IHADR (Reconciliation)</option>
+                      <option value="Refer to Prosecution">Refer to Prosecution (Disciplinary Tribunal)</option>
+                      <option value="Advise Alternative Recourse">Advise Alternative Recourse</option>
+                      <option value="Reject Complaint">Reject Complaint</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="form-label">Supervisory Approval Status</label>
+                    <select
+                      className="form-select"
+                      value={approvalStatus}
+                      onChange={(e) => setApprovalStatus(e.target.value as any)}
+                    >
+                      <option value="Draft">Draft (Counsel Working)</option>
+                      <option value="Pending Supervisor Approval">Pending Supervisor Approval</option>
+                      <option value="Approved">Approved by Supervisor</option>
+                      <option value="Returned for Revision">Returned for Revision</option>
+                    </select>
+                  </div>
+                </div>
+
+                {(stageIndex >= 3 || currentDivision === 'Prosecution Division' || reviewOutcome === 'Refer to Prosecution' || Boolean(dtcCaseNumber)) && (
+                  <div
+                    style={{
+                      padding: '14px 16px',
+                      borderRadius: '12px',
+                      background: 'var(--subtle-surface)',
+                      border: '1px solid var(--acc-accent-border)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '12px'
+                    }}
+                  >
+                    <div style={{ fontSize: '0.76rem', fontWeight: 800, color: 'var(--acc-accent)', textTransform: 'uppercase' }}>
+                      <i className="fa-solid fa-gavel" style={{ marginRight: '6px' }}></i>
+                      Prosecution Division — Disciplinary Tribunal &amp; Statutory Sanctions (Section 60)
+                    </div>
+                    <div className="form-grid-2">
+                      <div>
+                        <label className="form-label">Prosecution Milestone</label>
+                        <select
+                          className="form-select"
+                          value={prosecutionStage}
+                          onChange={(e) => setProsecutionStage(e.target.value as any)}
+                        >
+                          <option value="Drafting Affidavit of Charge">1. Drafting Affidavit of Charge</option>
+                          <option value="Filed at Tribunal (Awaiting Prima Facie)">2. Filed at Tribunal (Awaiting Prima Facie)</option>
+                          <option value="Plea Taking Listed">3. Plea Taking Listed</option>
+                          <option value="Hearing in Progress">4. Hearing in Progress</option>
+                          <option value="Judgment Delivered">5. Judgment / Findings Delivered</option>
+                          <option value="Sentence / Order Compliance Follow-up">6. Sentence / Order Compliance Follow-up</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="form-label">Sentence / Order Compliance</label>
+                        <select
+                          className="form-select"
+                          value={complianceStatus}
+                          onChange={(e) => setComplianceStatus(e.target.value as any)}
+                        >
+                          <option value="Pending">Pending Judgment / Orders</option>
+                          <option value="In Progress">Follow-up In Progress</option>
+                          <option value="Complied">Complied</option>
+                          <option value="Defaulted">Advocate Defaulted</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="form-label">Tribunal Cause No. (DTC)</label>
+                        <input
+                          type="text"
+                          className="form-input"
+                          placeholder="e.g., DTC 134/2026"
+                          value={dtcCaseNumber}
+                          onChange={(e) => setDtcCaseNumber(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label className="form-label">Scheduled Tribunal Hearing Date</label>
+                        <input
+                          type="date"
+                          className="form-input"
+                          value={hearingDate}
+                          onChange={(e) => setHearingDate(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label className="form-label">Tribunal Disposition</label>
+                        <select
+                          className="form-select"
+                          value={tribunalDisposition}
+                          onChange={(e) => setTribunalDisposition(e.target.value as any)}
+                        >
+                          <option value="Pending">Pending Hearing</option>
+                          <option value="Settled">Settled</option>
+                          <option value="Conviction">Conviction</option>
+                          <option value="Withdrawn">Withdrawn</option>
+                          <option value="Abated">Abated</option>
+                          <option value="Dismissed / Acquittal">Dismissed / Acquittal</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="form-label">Statutory Sanction (s.60(4))</label>
+                        <select
+                          className="form-select"
+                          value={sanctionType}
+                          onChange={(e) => setSanctionType(e.target.value as any)}
+                        >
+                          <option value="None">None / Pending</option>
+                          <option value="Admonishment">Admonishment</option>
+                          <option value="Suspension (6 months – 5 years)">Suspension (6 months – 5 years)</option>
+                          <option value="Strike Off from Roll of Advocates">Strike Off from Roll of Advocates</option>
+                          <option value="Fine (up to KES 1M)">Fine (not exceeding KES 1M)</option>
+                          <option value="Reimbursement / Compensation (up to KES 5M)">Reimbursement / Compensation (not exceeding KES 5M)</option>
+                          <option value="Combination of Orders">Combination of Orders</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="form-label">Sanction Terms / Orders Detail</label>
+                      <input
+                        type="text"
+                        className="form-input"
+                        placeholder="e.g., 2-year suspension w.e.f. 01/12/2026 + KES 250,000 reimbursement"
+                        value={sanctionDetail}
+                        onChange={(e) => setSanctionDetail(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label className="form-label">Supervisor / Approval Minute (Optional)</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="Optional supervisory approval note or revision instruction..."
+                    value={approvalNote}
+                    onChange={(e) => setApprovalNote(e.target.value)}
+                  />
                 </div>
 
                 <div>
@@ -1098,6 +1465,115 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      )}
+      {letterTemplateOpen && (
+        <div
+          className="modal-overlay"
+          style={{ zIndex: 2750 }}
+          onClick={() => setLetterTemplateOpen(false)}
+        >
+          <div
+            className="modal-card"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: '760px', width: '94%', maxHeight: '90vh', padding: '20px 24px', gap: '14px' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: 'var(--acc-brand-heading)' }}>
+                  Official ACC Letter &amp; Notice Templates — {complaint.id}
+                </h3>
+                <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                  Auto-populated from the electronic case file. Copy or print as PDF for dispatch.
+                </div>
+              </div>
+              <button
+                type="button"
+                className="action-btn-secondary"
+                onClick={() => setLetterTemplateOpen(false)}
+                style={{ width: '34px', height: '34px', padding: 0, justifyContent: 'center' }}
+              >
+                <i className="fa-solid fa-xmark"></i>
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              {[
+                { id: 'acknowledgement', label: 'Acknowledgement' },
+                { id: 'preliminary_inquiry', label: '21-Day Show Cause' },
+                { id: 'ihadr_invite', label: 'IHADR Invitation' },
+                { id: 'affidavit_of_charge', label: 'Affidavit of Charge' },
+                { id: 'determination', label: 'Determination Letter' }
+              ].map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => setSelectedTemplate(tpl.id as any)}
+                  className={selectedTemplate === tpl.id ? 'action-btn-primary' : 'action-btn-secondary'}
+                  style={{ padding: '6px 12px', fontSize: '0.75rem' }}
+                >
+                  {tpl.label}
+                </button>
+              ))}
+            </div>
+
+            {(() => {
+              const doc = buildOfficialLetterText();
+              return (
+                <>
+                  <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--acc-accent)' }}>
+                    Subject: {doc.subject}
+                  </div>
+                  <pre
+                    style={{
+                      flex: 1,
+                      overflowY: 'auto',
+                      whiteSpace: 'pre-wrap',
+                      fontFamily: 'inherit',
+                      fontSize: '0.84rem',
+                      lineHeight: 1.6,
+                      padding: '16px',
+                      borderRadius: '10px',
+                      background: 'var(--subtle-surface)',
+                      border: '1px solid var(--subtle-border)',
+                      margin: 0
+                    }}
+                  >
+                    {doc.body}
+                  </pre>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                    <button
+                      type="button"
+                      className="action-btn-secondary"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(doc.body);
+                      }}
+                    >
+                      <i className="fa-regular fa-copy"></i>
+                      <span>Copy Letter</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="action-btn-primary"
+                      onClick={() => {
+                        const w = window.open('', '_blank', 'width=820,height=900');
+                        if (w) {
+                          w.document.write(
+                            `<html><head><title>${doc.subject}</title></head><body style="font-family:Georgia,serif;padding:40px;line-height:1.65;white-space:pre-wrap;">${doc.body.replace(/</g, '&lt;')}</body></html>`
+                          );
+                          w.document.close();
+                          w.print();
+                        }
+                      }}
+                    >
+                      <i className="fa-solid fa-print"></i>
+                      <span>Print / Save PDF</span>
+                    </button>
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
       )}

@@ -63,11 +63,17 @@ def _extract_attachment_text_preview(ev: Dict[str, Any], media_loader: Optional[
 
 
 def _detect_outside_remit(text_lower: str) -> Optional[Dict[str, str]]:
-    if any(k in text_lower for k in ('judge ', 'magistrate', 'judicial officer', 'kadhi')) and 'advocate' not in text_lower:
+    if any(k in text_lower for k in ('judge ', 'magistrate', 'judicial officer', 'kadhi', 'court staff', 'court clerk', 'deputy registrar')) and 'advocate' not in text_lower:
         return {
             'admissible': False,
-            'reason': 'Complaint appears directed at a Judge or Magistrate (outside ACC s.53(1) remit).',
-            'referral': 'Judicial Service Commission (JSC)',
+            'reason': 'Complaint appears directed at a Judge, Magistrate, or Court Staff (outside ACC s.53(1) remit).',
+            'referral': 'Judicial Service Commission (JSC) / Office of the Judiciary Ombudsman',
+        }
+    if any(k in text_lower for k in ('state counsel', 'public prosecutor', 'odpp', 'attorney general staff')) and 'private advocate' not in text_lower:
+        return {
+            'admissible': False,
+            'reason': 'The Advocates Complaints Commission does not handle complaints against State Counsel.',
+            'referral': 'Office of the Attorney General (OAG) / Public Service Commission / ODPP',
         }
     if any(k in text_lower for k in ('police officer', 'ocs ', 'dci ', 'police brutality')) and 'advocate' not in text_lower:
         return {

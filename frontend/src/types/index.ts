@@ -7,14 +7,22 @@ export type NavTab =
 export type MisconductCategory =
   | 'Withholding Client Funds'
   | 'Failure to Account'
+  | 'Failure to Render Professional Services'
+  | 'Failure to Keep Client Informed'
+  | 'Withholding Clients’ Documents'
   | 'Professional Negligence'
   | 'Acting Without Instructions'
   | 'Overcharging / Fee Dispute'
   | 'Dishonoring Professional Undertaking'
+  | 'Issuing a Dishonoured Cheque'
+  | 'Practising Without a Licence'
+  | 'Failure to Act with Integrity'
   | 'Conflict of Interest'
-  | 'Failure to Keep Client Informed'
+  | 'Breach of Confidentiality'
   | 'Failure to Maintain Separate Client Account / Co-mingling'
   | 'Undercutting'
+  | 'Improper Advertising / Marketing'
+  | 'Inappropriate Use of Social Media'
   | 'Failure to Respond to Commission Correspondence'
   | 'Delay / Failure to Prosecute Matter'
   | 'Other'
@@ -34,23 +42,40 @@ export type LegalMatterType =
 export type CaseStageIndex = 0 | 1 | 2 | 3 | 4;
 
 export type CaseStatusLabel =
+  | 'Registry Intake & File Opening'
+  | 'Review & Investigation Division'
+  | 'IHADR Division (Reconciliation)'
+  | 'Prosecution Division (Tribunal)'
+  | 'Resolved / Orders Complied'
   | 'Intake & Initial Review'
   | 'Intake & OCR Triage'
   | 'Preliminary Assessment'
   | 'ADR Routing & Advocate Response'
   | 'Investigation & Tribunal Hearing'
-  | 'Resolved / Funds Recovered';
+  | 'Resolved / Funds Recovered'
+  | (string & {});
+
+export type AccDivision =
+  | 'Registry Division'
+  | 'Review & Investigation Division'
+  | 'IHADR Division'
+  | 'Prosecution Division'
+  | 'Closed / Archived';
 
 export type UrgencyLevel = 'Critical' | 'High' | 'Medium' | 'Standard';
 
 export type DocumentExhibitCategory =
-  | 'Sworn Affidavit'
-  | 'Fee Agreement'
-  | 'Bank / M-Pesa Receipt'
-  | 'Demand Letter / Court Order'
+  | 'National ID / Passport Copy'
   | 'Written Authorization'
+  | 'Instruction Notes'
+  | 'Bank / M-Pesa Receipt'
   | 'Correspondence Copy'
   | 'Police Abstract'
+  | 'Title Documents'
+  | 'Contractual Agreement'
+  | 'Demand Letter / Court Order'
+  | 'Fee Agreement'
+  | 'Sworn Affidavit'
   | 'Video / Audio Recording'
   | 'Supporting Exhibit'
   | 'Other'
@@ -256,7 +281,9 @@ export interface JuriCounselBrief {
 }
 
 export interface ComplaintCase {
-  id: string; // e.g., ACC-2026-4161
+  id: string; // e.g., ACC-2026-4161 (File Reference Number)
+  trackingNumber?: string; // e.g., TRK-2026-841920
+  currentDivision?: AccDivision;
   title: string;
   complainantName: string;
   complainantIdNumber: string;
@@ -289,6 +316,56 @@ export interface ComplaintCase {
   juriCitizenAssessment?: JuriCitizenAssessment;
   juriCounselBrief?: JuriCounselBrief;
   commissionActed?: boolean;
+  intakeChannel?: 'Online' | 'Walk-In' | 'Email' | 'Outreach';
+  duplicateWarning?: {
+    possibleDuplicateOf: string;
+    reason: string;
+  } | null;
+  reviewOutcome?:
+    | 'Pending Review'
+    | 'Refer to IHADR'
+    | 'Refer to Prosecution'
+    | 'Reject Complaint'
+    | 'Advise Alternative Recourse';
+  approvalStatus?: 'Draft' | 'Pending Supervisor Approval' | 'Approved' | 'Returned for Revision';
+  approvedBy?: string;
+  approvalNote?: string;
+  ihadrSession?: {
+    scheduledDate?: string;
+    mode?: 'In-Person' | 'Virtual';
+    venueOrLink?: string;
+    mediator?: string;
+    issuesForDetermination?: string;
+    settlementExecuted?: boolean;
+    outcome?: 'Pending' | 'Settled' | 'Non-Settlement';
+    complianceDueDate?: string;
+    notes?: string;
+  };
+  tribunalRecord?: {
+    dtcCaseNumber?: string;
+    prosecutionStage?:
+      | 'Drafting Affidavit of Charge'
+      | 'Filed at Tribunal (Awaiting Prima Facie)'
+      | 'Plea Taking Listed'
+      | 'Hearing in Progress'
+      | 'Judgment Delivered'
+      | 'Sentence / Order Compliance Follow-up';
+    complianceStatus?: 'Pending' | 'In Progress' | 'Complied' | 'Defaulted';
+    hearingDate?: string;
+    disposition?: 'Pending' | 'Settled' | 'Conviction' | 'Withdrawn' | 'Abated' | 'Dismissed / Acquittal';
+    sanctionType?:
+      | 'None'
+      | 'Admonishment'
+      | 'Suspension (6 months – 5 years)'
+      | 'Strike Off from Roll of Advocates'
+      | 'Fine (up to KES 1M)'
+      | 'Reimbursement / Compensation (up to KES 5M)'
+      | 'Combination of Orders';
+    sanctionDetail?: string;
+    fineKes?: number;
+    compensationKes?: number;
+    effectiveDate?: string;
+  };
   evidence: EvidenceAttachment[];
   timeline: CaseTimelineEvent[];
   helpFormDetails?: AccHelpFormDetails;

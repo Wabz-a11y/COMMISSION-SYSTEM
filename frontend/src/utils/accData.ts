@@ -3,37 +3,37 @@ import { AdvocateRecord, CitizenProfile } from '../types';
 export const CASE_STAGES: { index: number; label: string; shortLabel: string; description: string; icon: string }[] = [
   {
     index: 0,
-    label: 'Intake & Initial Review',
-    shortLabel: '1. Intake & Review',
-    description: 'Complaint particulars and supporting copies received and reviewed by Juri.',
+    label: 'Registry Intake & File Opening',
+    shortLabel: '1. Registry',
+    description: 'Complaint logged at ACC Registry, allocated a File Reference Number and Tracking Number, and assigned to State Counsel.',
     icon: 'fa-file-lines'
   },
   {
     index: 1,
-    label: 'Preliminary Assessment',
-    shortLabel: '2. Assessment',
-    description: 'ACC State Counsel verifies jurisdiction under Section 53(1) of the Advocates Act (Cap 16).',
+    label: 'Review & Investigation Division',
+    shortLabel: '2. Review & Inv.',
+    description: 'State Counsel reviews merits under the ACC mandate, writes to the advocate for explanation, and forwards established misconduct to IHADR or Prosecution.',
     icon: 'fa-scale-balanced'
   },
   {
     index: 2,
-    label: 'ADR Routing & Advocate Response',
-    shortLabel: '3. ADR / Response',
-    description: '21-day notice issued to respondent advocate; eligible disputes fast-tracked to Early ADR.',
+    label: 'IHADR Division (Reconciliation)',
+    shortLabel: '3. IHADR / ADR',
+    description: 'Issues for determination identified; parties invited on the Division Diary to execute a Settlement Agreement (defaults referred to Prosecution).',
     icon: 'fa-handshake-simple'
   },
   {
     index: 3,
-    label: 'Investigation & Tribunal Hearing',
-    shortLabel: '4. Investigation',
-    description: 'Forensic audit of client account ledger or prosecution before the Advocates Disciplinary Tribunal.',
+    label: 'Prosecution Division (Tribunal)',
+    shortLabel: '4. Prosecution',
+    description: 'Affidavit of Charge drafted and filed at the Advocates Disciplinary Tribunal; plea taking, hearing, judgment, and order compliance follow-up.',
     icon: 'fa-gavel'
   },
   {
     index: 4,
-    label: 'Resolved / Funds Recovered',
-    shortLabel: '5. Determination',
-    description: 'Withheld client funds restituted or disciplinary order enforced with immutable audit sign-off.',
+    label: 'Resolved / Orders Complied',
+    shortLabel: '5. Closed',
+    description: 'Amicably settled via IHADR, Tribunal orders complied with, or file closed with written determination issued to the complainant.',
     icon: 'fa-circle-check'
   }
 ];

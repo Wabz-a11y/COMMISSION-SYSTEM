@@ -1,6 +1,6 @@
 import React from 'react';
 import { ComplaintCase } from '../types';
-import { CommissionAnalytics, CommissionStaff, formatDateTime, formatKes } from '../api/client';
+import { API_BASE_URL, CommissionAnalytics, CommissionStaff, formatDateTime, formatKes } from '../api/client';
 import { CommissionTab } from '../components/CommissionHeader';
 import { COMMISSION_STAGES } from '../components/CommissionCaseModal';
 
@@ -382,6 +382,118 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      </div>
+      {/* Ageing, Counsel Workload, County & Misconduct Analytics + Quarterly Export */}
+      <div className="glass-card" style={{ padding: '20px 22px', marginTop: '18px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '14px' }}>
+          <div>
+            <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: 'var(--acc-brand-heading)' }}>
+              ACCMIS Executive Reporting — Case Ageing, Workload &amp; County Analytics
+            </h3>
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+              Live operational breakdowns for OAG reporting, SLA tracking, and resource allocation
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="action-btn-primary"
+              style={{ padding: '7px 13px', fontSize: '0.76rem' }}
+              onClick={() => {
+                const headers = ['Case ID', 'Complainant', 'County', 'Advocate', 'LSK No', 'Category', 'Stage', 'Urgency', 'Claimed KES', 'Recovered KES', 'Channel', 'Submitted At'];
+                const rows = complaints.map((c) => [
+                  c.id,
+                  `"${(c.complainantName || '').replace(/"/g, '""')}"`,
+                  `"${(c.complainantCounty || '').replace(/"/g, '""')}"`,
+                  `"${(c.advocateName || '').replace(/"/g, '""')}"`,
+                  c.advocateLskNumber || '',
+                  `"${(c.category || '').replace(/"/g, '""')}"`,
+                  `"${(c.status || '').replace(/"/g, '""')}"`,
+                  c.urgency,
+                  c.claimedAmountKes || 0,
+                  c.recoveredAmountKes || 0,
+                  c.intakeChannel || 'Online',
+                  c.submittedAt || ''
+                ]);
+                const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `ACCMIS_Quarterly_Report_${new Date().toISOString().slice(0, 10)}.csv`;
+                a.click();
+                URL.revokeObjectURL(url);
+              }}
+            >
+              <i className="fa-solid fa-file-csv"></i>
+              <span>Export Quarterly Report (CSV)</span>
+            </button>
+            <a
+              href={`${API_BASE_URL}/docs`}
+              target="_blank"
+              rel="noreferrer"
+              className="action-btn-secondary"
+              style={{ textDecoration: 'none', padding: '7px 13px', fontSize: '0.76rem' }}
+            >
+              <i className="fa-solid fa-code"></i>
+              <span>OpenAPI Docs</span>
+            </a>
+          </div>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '14px' }}>
+          {/* Case Ageing */}
+          <div style={{ padding: '14px', borderRadius: '12px', background: 'var(--subtle-surface)', border: '1px solid var(--subtle-border)' }}>
+            <div style={{ fontSize: '0.74rem', fontWeight: 800, color: 'var(--acc-accent)', textTransform: 'uppercase', marginBottom: '8px' }}>
+              Open Case Ageing
+            </div>
+            {(analytics?.ageingBuckets || []).map((b) => (
+              <div key={b.bucket} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', padding: '4px 0', borderBottom: '1px dashed var(--subtle-border)' }}>
+                <span>{b.bucket}</span>
+                <strong>{b.count}</strong>
+              </div>
+            ))}
+          </div>
+
+          {/* Counsel Workload */}
+          <div style={{ padding: '14px', borderRadius: '12px', background: 'var(--subtle-surface)', border: '1px solid var(--subtle-border)' }}>
+            <div style={{ fontSize: '0.74rem', fontWeight: 800, color: 'var(--acc-accent)', textTransform: 'uppercase', marginBottom: '8px' }}>
+              Counsel Workload (Active / Total)
+            </div>
+            {(analytics?.counselWorkload || []).slice(0, 5).map((w) => (
+              <div key={w.counsel} style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', fontSize: '0.78rem', padding: '4px 0', borderBottom: '1px dashed var(--subtle-border)' }}>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{w.counsel}</span>
+                <strong>{w.active} / {w.total}</strong>
+              </div>
+            ))}
+          </div>
+
+          {/* Complaints by County */}
+          <div style={{ padding: '14px', borderRadius: '12px', background: 'var(--subtle-surface)', border: '1px solid var(--subtle-border)' }}>
+            <div style={{ fontSize: '0.74rem', fontWeight: 800, color: 'var(--acc-accent)', textTransform: 'uppercase', marginBottom: '8px' }}>
+              Complaints by County
+            </div>
+            {(analytics?.byCounty || []).slice(0, 5).map((cty) => (
+              <div key={cty.county} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', padding: '4px 0', borderBottom: '1px dashed var(--subtle-border)' }}>
+                <span>{cty.county}</span>
+                <strong>{cty.count}</strong>
+              </div>
+            ))}
+          </div>
+
+          {/* Top Misconduct Types */}
+          <div style={{ padding: '14px', borderRadius: '12px', background: 'var(--subtle-surface)', border: '1px solid var(--subtle-border)' }}>
+            <div style={{ fontSize: '0.74rem', fontWeight: 800, color: 'var(--acc-accent)', textTransform: 'uppercase', marginBottom: '8px' }}>
+              Top Misconduct Categories
+            </div>
+            {(analytics?.byMisconductCategory || []).slice(0, 5).map((cat) => (
+              <div key={cat.category} style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', fontSize: '0.78rem', padding: '4px 0', borderBottom: '1px dashed var(--subtle-border)' }}>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cat.category}</span>
+                <strong>{cat.count}</strong>
+              </div>
+            ))}
           </div>
         </div>
       </div>

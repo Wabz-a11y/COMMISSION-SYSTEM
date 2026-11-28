@@ -99,9 +99,88 @@ def health_view(request):
     })
 
 
+def _find_possible_duplicate(existing_cases: list, complainant_id: str, advocate_lsk: str, advocate_name: str):
+    cid = (complainant_id or '').strip().lower()
+    lsk = (advocate_lsk or '').strip().lower()
+    adv_clean = (advocate_name or '').replace('Adv.', '').strip().lower()
+    if not cid:
+        return None
+    for c in existing_cases:
+        c_cid = str(c.get('complainantIdNumber') or '').strip().lower()
+        if c_cid != cid:
+            continue
+        c_lsk = str(c.get('advocateLskNumber') or '').strip().lower()
+        c_adv = str(c.get('advocateName') or '').replace('Adv.', '').strip().lower()
+        same_lsk = bool(lsk and lsk != 'lsk/pending' and c_lsk == lsk)
+        same_adv = bool(adv_clean and c_adv and (adv_clean in c_adv or c_adv in adv_clean))
+        if same_lsk or same_adv:
+            return {
+                'possibleDuplicateOf': c.get('id'),
+                'reason': (
+                    f"Existing complaint {c.get('id')} already filed by ID {complainant_id} "
+                    f"against {c.get('advocateName')} ({c.get('status')})."
+                ),
+            }
+    return None
+
+
+def _allocate_counsel_by_workload(existing_cases: list, urgency: str) -> str:
+    """Assign complaint to the active State Counsel / Mediator with the lowest open caseload."""
+    try:
+        comm_db = get_commission_db()
+        staff_list = [
+            strip_mongo_id(s)
+            for s in comm_db.staff.find({})
+            if s.get('status', 'active') == 'active'
+            and any(k in str(s.get('role') or '').lower() for k in ('counsel', 'mediator', 'commissioner'))
+        ]
+    except Exception:
+        staff_list = []
+
+    if not staff_list:
+        return (
+            'Lydia Ochako (ACC Deputy Chief State Counsel)'
+            if urgency == 'Critical'
+            else 'ACC Intake & ADR Triage Desk'
+        )
+
+    open_counts = {}
+    for s in staff_list:
+        label = f"{s.get('name')} ({s.get('role')})"
+        open_counts[label] = 0
+    for c in existing_cases:
+        if int(c.get('stageIndex') or 0) >= 4:
+            continue
+        assigned = str(c.get('assignedCounsel') or '')
+        for label in open_counts:
+            if label == assigned or (label.split(' (')[0] and label.split(' (')[0].lower() in assigned.lower()):
+                open_counts[label] += 1
+                break
+
+    best_label = min(open_counts.items(), key=lambda kv: kv[1])[0]
+    return best_label
+
+
 # ==============================================================================
 # 2. COMPLAINTS CRUD (SHARED BY USER FRONTEND & COMMISSION PORTAL)
 # ==============================================================================
+@csrf_exempt
+def check_duplicate_complaint_view(request):
+    """Pre-submission duplicate check matching Complainant ID + Advocate LSK/Name."""
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Method not allowed'}, status=405)
+    body = _json_body(request)
+    db = get_db()
+    existing = [strip_mongo_id(c) for c in db.complaints.find({})]
+    dup = _find_possible_duplicate(
+        existing,
+        complainant_id=body.get('complainantIdNumber', ''),
+        advocate_lsk=body.get('advocateLskNumber', ''),
+        advocate_name=body.get('advocateName', ''),
+    )
+    return JsonResponse({'isDuplicate': bool(dup), 'duplicateWarning': dup})
+
+
 @csrf_exempt
 def complaints_collection_view(request):
     db = get_db()
@@ -118,6 +197,7 @@ def complaints_collection_view(request):
 
         now = _now_iso()
         case_id = body.get('id') or f"ACC-2026-{4200 + int(time.time()) % 5500}"
+        tracking_number = body.get('trackingNumber') or f"TRK-2026-{uuid.uuid4().hex[:6].upper()}"
         claimed = float(body.get('claimedAmountKes') or 0)
         narrative = (body.get('narrative') or '').strip()
         advocate_name = (body.get('advocateName') or '').strip()
@@ -159,8 +239,24 @@ def complaints_collection_view(request):
                 'ocrExtractedSummary': f'Signed Official ACC Help Form ({complainant_name})',
             }]
 
+        all_existing_for_intake = [strip_mongo_id(c) for c in db.complaints.find({})]
+        dup_warning = _find_possible_duplicate(
+            all_existing_for_intake,
+            complainant_id=(body.get('complainantIdNumber') or '').strip(),
+            advocate_lsk=advocate_lsk,
+            advocate_name=advocate_name,
+        )
+        intake_channel = (body.get('intakeChannel') or 'Online').strip()
+        if intake_channel not in ('Online', 'Walk-In', 'Email', 'Outreach'):
+            intake_channel = 'Online'
+        allocated_counsel = (body.get('assignedCounsel') or '').strip() or _allocate_counsel_by_workload(
+            all_existing_for_intake, urgency
+        )
+
         new_case = {
             'id': case_id,
+            'trackingNumber': tracking_number,
+            'currentDivision': 'Review & Investigation Division',
             'title': (body.get('title') or f'{category} ({matter_type})').strip(),
             'complainantName': complainant_name,
             'complainantIdNumber': (body.get('complainantIdNumber') or '').strip(),
@@ -180,11 +276,11 @@ def complaints_collection_view(request):
             'stageIndex': 0,
             'status': 'Intake & Initial Review',
             'urgency': urgency,
-            'assignedCounsel': (
-                'Lydia Ochako (ACC Deputy Chief State Counsel)'
-                if urgency == 'Critical'
-                else 'ACC Intake & ADR Triage Desk'
-            ),
+            'assignedCounsel': allocated_counsel,
+            'intakeChannel': intake_channel,
+            'duplicateWarning': dup_warning,
+            'reviewOutcome': 'Pending Review',
+            'approvalStatus': 'Draft',
             'narrative': narrative,
             'adrEligible': bool(adr_eligible),
             'adrStatus': adr_status,
@@ -457,10 +553,44 @@ def complaint_detail_view(request, case_id: str):
             'category', 'legalMatterType', 'claimedAmountKes', 'recoveredAmountKes',
             'narrative', 'stageIndex', 'status', 'urgency', 'assignedCounsel',
             'adrEligible', 'adrStatus', 'aiSummaryBrief', 'evidence', 'helpFormDetails',
+            'intakeChannel', 'currentDivision', 'reviewOutcome', 'approvalStatus', 'approvedBy',
+            'approvalNote', 'ihadrSession', 'tribunalRecord',
         ]
         for field in editable_fields:
             if field in body and body[field] is not None:
                 updates[field] = body[field]
+
+        # Auto-sync currentDivision when stageIndex or reviewOutcome changes without explicit division
+        if 'currentDivision' not in body:
+            next_stage = int(updates.get('stageIndex', existing.get('stageIndex', 0)))
+            next_outcome = updates.get('reviewOutcome', existing.get('reviewOutcome', ''))
+            if next_stage == 4 or next_outcome == 'Reject Complaint':
+                updates['currentDivision'] = 'Closed / Archived'
+            elif next_stage == 3 or next_outcome == 'Refer to Prosecution':
+                updates['currentDivision'] = 'Prosecution Division'
+            elif next_stage == 2 or next_outcome == 'Refer to IHADR':
+                updates['currentDivision'] = 'IHADR Division'
+            elif next_stage <= 1:
+                updates['currentDivision'] = 'Review & Investigation Division'
+
+        # If Tribunal sanction is Suspension or Strike Off, sync advocate standing in registry
+        trib = updates.get('tribunalRecord')
+        if isinstance(trib, dict):
+            sanction = str(trib.get('sanctionType') or '').lower()
+            if 'suspension' in sanction or 'strike off' in sanction:
+                target_lsk = str(existing.get('advocateLskNumber') or '').strip().lower()
+                target_name = str(existing.get('advocateName') or '').replace('Adv.', '').strip().lower()
+                for adv in db.advocates.find({}):
+                    a_lsk = str(adv.get('lskNumber') or '').strip().lower()
+                    a_name = str(adv.get('name') or '').replace('Adv.', '').strip().lower()
+                    if (target_lsk and target_lsk != 'lsk/pending' and a_lsk == target_lsk) or (
+                        target_name and target_name in a_name
+                    ):
+                        db.advocates.update_one(
+                            {'id': adv['id']},
+                            {'$set': {'practisingStatus': 'Suspended', 'riskLevel': 'High Risk (Pattern Detected)'}},
+                        )
+                        break
 
         if 'stageIndex' in updates and 'status' not in body:
             idx = max(0, min(4, int(updates['stageIndex'])))
@@ -1554,6 +1684,60 @@ def commission_analytics_view(request):
             'count': cnt,
         })
 
+    # Case Ageing Buckets (for active/open complaints)
+    now_dt = datetime.now(timezone.utc)
+    ageing = {'0-30 days': 0, '31-60 days': 0, '61-90 days': 0, '90+ days': 0}
+    by_county: dict = {}
+    by_category: dict = {}
+    counsel_workload: dict = {}
+    ihadr_scheduled = 0
+    ihadr_settled = 0
+    tribunal_filed = 0
+
+    for c in complaints:
+        county = (c.get('complainantCounty') or 'Unspecified').strip() or 'Unspecified'
+        by_county[county] = by_county.get(county, 0) + 1
+
+        cat = (c.get('category') or 'Other').strip() or 'Other'
+        by_category[cat] = by_category.get(cat, 0) + 1
+
+        counsel = (c.get('assignedCounsel') or 'Unassigned').strip()
+        if counsel not in counsel_workload:
+            counsel_workload[counsel] = {'counsel': counsel, 'active': 0, 'resolved': 0, 'total': 0}
+        counsel_workload[counsel]['total'] += 1
+        if int(c.get('stageIndex', 0)) < 4:
+            counsel_workload[counsel]['active'] += 1
+            try:
+                sub_dt = datetime.fromisoformat(str(c.get('submittedAt') or '').replace('Z', '+00:00'))
+                age_days = max(0, (now_dt - sub_dt).days)
+            except Exception:
+                age_days = 0
+            if age_days <= 30:
+                ageing['0-30 days'] += 1
+            elif age_days <= 60:
+                ageing['31-60 days'] += 1
+            elif age_days <= 90:
+                ageing['61-90 days'] += 1
+            else:
+                ageing['90+ days'] += 1
+        else:
+            counsel_workload[counsel]['resolved'] += 1
+
+        if c.get('ihadrSession'):
+            ihadr_scheduled += 1
+        if c.get('adrStatus') == 'ADR Settlement Reached':
+            ihadr_settled += 1
+        if c.get('tribunalRecord') and (c['tribunalRecord'].get('dtcCaseNumber') or c['tribunalRecord'].get('disposition')):
+            tribunal_filed += 1
+
+    certs = [strip_mongo_id(x) for x in db.certificates.find({})]
+    good_standing_stats = {
+        'totalRequests': len(certs),
+        'approved': sum(1 for x in certs if x.get('status') == 'Approved'),
+        'declined': sum(1 for x in certs if x.get('status') == 'Declined'),
+        'pending': sum(1 for x in certs if x.get('status') == 'Pending'),
+    }
+
     return JsonResponse({
         'kpis': {
             'totalCases': total_cases,
@@ -1561,13 +1745,261 @@ def commission_analytics_view(request):
             'resolvedCases': resolved_cases,
             'criticalCases': critical_cases,
             'adrEligibleCases': adr_eligible_cases,
+            'ihadrScheduled': ihadr_scheduled,
+            'ihadrSettled': ihadr_settled,
+            'tribunalFiled': tribunal_filed,
             'totalClaimedKes': total_claimed_kes,
             'totalRecoveredKes': total_recovered_kes,
             'repeatOffendersCount': repeat_offenders,
         },
         'stageDistribution': stage_distribution,
+        'ageingBuckets': [{'bucket': k, 'count': v} for k, v in ageing.items()],
+        'counselWorkload': sorted(counsel_workload.values(), key=lambda r: r['active'], reverse=True),
+        'byCounty': sorted([{'county': k, 'count': v} for k, v in by_county.items()], key=lambda r: r['count'], reverse=True),
+        'byMisconductCategory': sorted([{'category': k, 'count': v} for k, v in by_category.items()], key=lambda r: r['count'], reverse=True),
+        'goodStandingStats': good_standing_stats,
         'auditLogs': audits,
     })
+
+
+# ==============================================================================
+# 6B. CERTIFICATES OF GOOD STANDING (AUTOMATED & VERIFIABLE)
+# ==============================================================================
+@csrf_exempt
+def certificates_collection_view(request):
+    db = get_db()
+    if request.method == 'GET':
+        items = list(db.certificates.find({}).sort('requestedAt', -1))
+        return JsonResponse({'certificates': [strip_mongo_id(i) for i in items]})
+
+    if request.method == 'POST':
+        body = _json_body(request)
+        advocate_name = (body.get('advocateName') or '').strip()
+        lsk_number = (body.get('lskNumber') or '').strip()
+        email = (body.get('email') or '').strip()
+        phone = (body.get('phone') or '').strip()
+        purpose = (body.get('purpose') or 'General Professional Standing / Practicing Renewal').strip()
+        law_firm = (body.get('lawFirm') or '').strip()
+
+        if not advocate_name or not lsk_number:
+            return JsonResponse({'error': 'Advocate name and LSK / P.105 number are required.'}, status=400)
+
+        # Automated ACC screening against active complaints & Tribunal sanctions
+        complaints = [strip_mongo_id(c) for c in db.complaints.find({})]
+        lsk_low = lsk_number.lower()
+        name_low = advocate_name.replace('Adv.', '').strip().lower()
+        matching_cases = [
+            c for c in complaints
+            if (str(c.get('advocateLskNumber') or '').strip().lower() == lsk_low)
+            or (name_low and name_low in str(c.get('advocateName') or '').lower())
+        ]
+        active_complaints = [c for c in matching_cases if int(c.get('stageIndex') or 0) < 4]
+        sanctioned = [
+            c for c in matching_cases
+            if isinstance(c.get('tribunalRecord'), dict)
+            and any(k in str(c['tribunalRecord'].get('sanctionType') or '').lower() for k in ('suspension', 'strike off'))
+        ]
+
+        clearance_eligible = len(active_complaints) == 0 and len(sanctioned) == 0
+        screening_note = (
+            'Clear: No pending ACC complaints or active Disciplinary Tribunal sanctions on record.'
+            if clearance_eligible
+            else f'Hold for Counsel Review: {len(active_complaints)} active complaint(s) and {len(sanctioned)} Tribunal sanction(s) found.'
+        )
+
+        now = _now_iso()
+        cert_id = f"CGS-2026-{int(time.time()) % 9000 + 1000}"
+        verification_code = f"ACC-CGS-2026-{uuid.uuid4().hex[:6].upper()}"
+        cert_doc = {
+            'id': cert_id,
+            'verificationCode': verification_code,
+            'advocateName': advocate_name,
+            'lskNumber': lsk_number,
+            'lawFirm': law_firm,
+            'email': email,
+            'phone': phone,
+            'purpose': purpose,
+            'status': 'Pending',
+            'autoScreeningEligible': clearance_eligible,
+            'autoScreeningNote': screening_note,
+            'activeComplaintsCount': len(active_complaints),
+            'activeCaseIds': [c.get('id') for c in active_complaints],
+            'requestedAt': now,
+            'updatedAt': now,
+            'issuedAt': None,
+            'reviewedBy': None,
+            'reviewNote': '',
+        }
+        db.certificates.insert_one(cert_doc)
+        _record_audit(
+            actor=advocate_name,
+            portal='citizen',
+            action='GOOD_STANDING_REQUESTED',
+            summary=f'Requested Certificate of Good Standing ({cert_id}) for {advocate_name} ({lsk_number}). {screening_note}',
+        )
+        return JsonResponse({'certificate': strip_mongo_id(cert_doc)}, status=201)
+
+    return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+
+@csrf_exempt
+def certificate_detail_view(request, cert_id: str):
+    db = get_db()
+    existing = strip_mongo_id(db.certificates.find_one({'id': cert_id}))
+    if not existing:
+        return JsonResponse({'error': f'Certificate request {cert_id} not found'}, status=404)
+
+    if request.method == 'GET':
+        return JsonResponse({'certificate': existing})
+
+    if request.method in ('PATCH', 'PUT'):
+        body = _json_body(request)
+        comm_user = extract_bearer_user(request)
+        status = (body.get('status') or existing.get('status')).strip()
+        if status not in ('Pending', 'Approved', 'Declined'):
+            return JsonResponse({'error': 'Invalid status'}, status=400)
+        now = _now_iso()
+        reviewer = body.get('reviewedBy') or (comm_user.get('name') if comm_user else 'ACC State Counsel')
+        updates = {
+            'status': status,
+            'reviewedBy': reviewer,
+            'reviewNote': (body.get('reviewNote') or '').strip(),
+            'updatedAt': now,
+        }
+        if status == 'Approved' and not existing.get('issuedAt'):
+            updates['issuedAt'] = now
+        db.certificates.update_one({'id': cert_id}, {'$set': updates})
+        updated = strip_mongo_id(db.certificates.find_one({'id': cert_id}))
+        _record_audit(
+            actor=reviewer,
+            portal='commission',
+            action=f'GOOD_STANDING_{status.upper()}',
+            summary=f'{reviewer} marked Certificate {cert_id} ({updated.get("advocateName")}) as {status}.',
+        )
+        return JsonResponse({'certificate': updated})
+
+    return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+
+def verify_certificate_view(request, code: str):
+    """Public verification endpoint for ACC Certificates of Good Standing (eCitizen / LSK / Courts)."""
+    db = get_db()
+    clean = (code or '').strip().upper()
+    cert = db.certificates.find_one({'verificationCode': clean}) or db.certificates.find_one({'id': clean})
+    if not cert:
+        return JsonResponse({'valid': False, 'message': f'No ACC Certificate of Good Standing found for "{code}".'}, status=404)
+    doc = strip_mongo_id(cert)
+    is_valid = doc.get('status') == 'Approved'
+    return JsonResponse({
+        'valid': is_valid,
+        'status': doc.get('status'),
+        'certificate': {
+            'id': doc.get('id'),
+            'verificationCode': doc.get('verificationCode'),
+            'advocateName': doc.get('advocateName'),
+            'lskNumber': doc.get('lskNumber'),
+            'lawFirm': doc.get('lawFirm'),
+            'purpose': doc.get('purpose'),
+            'issuedAt': doc.get('issuedAt'),
+            'reviewedBy': doc.get('reviewedBy'),
+        },
+        'message': (
+            f"VERIFIED: Authentic ACC Certificate of Good Standing issued to {doc.get('advocateName')} ({doc.get('lskNumber')})."
+            if is_valid
+            else f"Certificate request {doc.get('id')} is currently {doc.get('status')} and not valid for good standing."
+        ),
+    })
+
+
+# ==============================================================================
+# 6C. OAG AGGREGATE STATS INTEGRATION & OPENAPI 3.0 DOCUMENTATION (SLIDE 10)
+# ==============================================================================
+def oag_aggregate_stats_view(request):
+    """Aggregate-only statistics endpoint for OAG LCMS / OAG Dashboard (strictly zero PII or case-level data)."""
+    db = get_db()
+    complaints = [strip_mongo_id(c) for c in db.complaints.find({})]
+    certs = [strip_mongo_id(x) for x in db.certificates.find({})]
+    by_category: dict = {}
+    by_county: dict = {}
+    for c in complaints:
+        cat = (c.get('category') or 'Other').strip()
+        by_category[cat] = by_category.get(cat, 0) + 1
+        cty = (c.get('complainantCounty') or 'Unspecified').strip()
+        by_county[cty] = by_county.get(cty, 0) + 1
+
+    return JsonResponse({
+        'source': 'ACCMIS (Advocates Complaints Commission)',
+        'dataClassification': 'AGGREGATE_ONLY_NO_PII',
+        'generatedAt': _now_iso(),
+        'summary': {
+            'totalComplaints': len(complaints),
+            'runningFiles': sum(1 for c in complaints if int(c.get('stageIndex') or 0) < 4),
+            'resolvedFiles': sum(1 for c in complaints if int(c.get('stageIndex') or 0) == 4),
+            'ihadrEligible': sum(1 for c in complaints if c.get('adrEligible')),
+            'ihadrSettled': sum(1 for c in complaints if c.get('adrStatus') == 'ADR Settlement Reached'),
+            'tribunalMatters': sum(1 for c in complaints if c.get('tribunalRecord') and c['tribunalRecord'].get('dtcCaseNumber')),
+            'totalRecoveredKes': sum(float(c.get('recoveredAmountKes') or 0) for c in complaints),
+            'certificatesRequested': len(certs),
+            'certificatesIssued': sum(1 for x in certs if x.get('status') == 'Approved'),
+        },
+        'byMisconductCategory': by_category,
+        'byCounty': by_county,
+    })
+
+
+def openapi_spec_view(request):
+    """API-first OpenAPI 3.0 specification for ACCMIS & external government integrations."""
+    host = request.build_absolute_uri('/').rstrip('/')
+    spec = {
+        'openapi': '3.0.3',
+        'info': {
+            'title': 'ACCMIS — Advocates Complaints Commission Management Information System API',
+            'version': '2.0.0',
+            'description': (
+                'API-first REST interface for Kenya Advocates Complaints Commission (Cap 16, Section 53). '
+                'Supports eCitizen online intake, LSK verification, verifiable Certificates of Good Standing, '
+                'IHADR/Tribunal tracking, and aggregate-only OAG LCMS statistics (no direct DB-to-DB links).'
+            ),
+            'contact': {'name': 'Advocates Complaints Commission (OAG)', 'email': 'acc@ag.go.ke'},
+        },
+        'servers': [{'url': f'{host}/api'}],
+        'paths': {
+            '/health': {'get': {'summary': 'System health & storage status', 'responses': {'200': {'description': 'OK'}}}},
+            '/complaints': {
+                'get': {'summary': 'List registered complaints', 'responses': {'200': {'description': 'Complaint list'}}},
+                'post': {'summary': 'Register a new complaint (Online / Walk-In / Email / Outreach) with duplicate check, workload allocation, and Juri AI intake review', 'responses': {'201': {'description': 'Created'}}},
+            },
+            '/complaints/check-duplicate': {'post': {'summary': 'Check for duplicate complaints by Complainant ID & Advocate LSK/Name', 'responses': {'200': {'description': 'Duplicate check result'}}}},
+            '/complaints/{case_id}': {
+                'get': {'summary': 'Get complaint particulars', 'responses': {'200': {'description': 'Complaint detail'}}},
+                'patch': {'summary': 'Update complaint stage, supervisory approval, IHADR session, or Tribunal sanction', 'responses': {'200': {'description': 'Updated'}}},
+            },
+            '/complaints/{case_id}/refresh-brief': {'post': {'summary': 'Run Juri Citizen + Juri Counsel verification & brief curation', 'responses': {'200': {'description': 'Refreshed brief'}}}},
+            '/complaints/extract-signature': {'post': {'summary': 'Extract clean transparent PNG signature from uploaded image or PDF', 'responses': {'200': {'description': 'Extracted signature'}}}},
+            '/certificates': {
+                'get': {'summary': 'List Certificate of Good Standing requests', 'responses': {'200': {'description': 'Certificate list'}}},
+                'post': {'summary': 'Request a Certificate of Good Standing with automated ACC clearance check', 'responses': {'201': {'description': 'Request created'}}},
+            },
+            '/certificates/{cert_id}': {'patch': {'summary': 'Approve or decline a Certificate of Good Standing request', 'responses': {'200': {'description': 'Updated'}}}},
+            '/certificates/verify/{code}': {'get': {'summary': 'Publicly verify a Certificate of Good Standing by verification code', 'responses': {'200': {'description': 'Verification result'}}}},
+            '/advocates/lsk-search': {'get': {'summary': 'Live Law Society of Kenya (LSK) practising certificate verification', 'responses': {'200': {'description': 'LSK search results'}}}},
+            '/commission/analytics': {'get': {'summary': 'Commission KPIs, Case Ageing, Counsel Workload, County & Misconduct Analytics', 'responses': {'200': {'description': 'Analytics payload'}}}},
+            '/integrations/oag-stats': {'get': {'summary': 'Aggregate-only statistics for OAG LCMS / OAG Dashboard (zero PII)', 'responses': {'200': {'description': 'Aggregate stats'}}}},
+        },
+    }
+    return JsonResponse(spec)
+
+
+def openapi_docs_view(request):
+    """Lightweight interactive OpenAPI viewer at /api/docs."""
+    html = """<!doctype html>
+<html><head><title>ACCMIS OpenAPI Docs</title>
+<link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css" /></head>
+<body style="margin:0"><div id="swagger-ui"></div>
+<script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+<script>SwaggerUIBundle({ url: '/api/openapi.json', dom_id: '#swagger-ui' });</script>
+</body></html>"""
+    return HttpResponse(html, content_type='text/html')
 
 
 # ==============================================================================
@@ -1587,7 +2019,12 @@ def agent_chat_view(request):
     db = get_db()
     complaints = [strip_mongo_id(c) for c in db.complaints.find({}).sort('submittedAt', -1)]
     advocates = [strip_mongo_id(a) for a in db.advocates.find({})]
-    user = strip_mongo_id(db.profiles.find_one({'user_id': 'dejury_portal_guest'})) or INITIAL_CITIZEN_PROFILE
+    user = dict(strip_mongo_id(db.profiles.find_one({'user_id': 'dejury_portal_guest'})) or INITIAL_CITIZEN_PROFILE)
+    requested_lang = (body.get('language') or '').strip()
+    if requested_lang in ('English', 'Kiswahili', 'Bilingual (EN + SW)'):
+        ns = dict(user.get('notification_settings') or {})
+        ns['language'] = requested_lang
+        user['notification_settings'] = ns
 
     response = process_juri_chat_query(
         query=query,

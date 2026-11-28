@@ -1,33 +1,33 @@
 CASE_STAGES = [
     {
         'index': 0,
-        'label': 'Intake & Initial Review',
-        'shortLabel': '1. Intake & Review',
-        'description': 'Complaint details and supporting documents received and reviewed by Juri.',
+        'label': 'Registry Intake & File Opening',
+        'shortLabel': '1. Registry',
+        'description': 'Complaint received at Registry, File Reference & Tracking Number allocated, and assigned to State Counsel.',
     },
     {
         'index': 1,
-        'label': 'Preliminary Assessment',
-        'shortLabel': '2. Assessment',
-        'description': 'ACC State Counsel verifies jurisdiction under Section 53(1) of the Advocates Act (Cap 16).',
+        'label': 'Review & Investigation Division',
+        'shortLabel': '2. Review & Inv.',
+        'description': 'State Counsel reviews merits, seeks written explanation from the advocate, and determines whether misconduct is established.',
     },
     {
         'index': 2,
-        'label': 'ADR Routing & Advocate Response',
-        'shortLabel': '3. ADR / Response',
-        'description': '21-day notice issued to respondent advocate; eligible disputes fast-tracked to Early ADR.',
+        'label': 'IHADR Division (Reconciliation)',
+        'shortLabel': '3. IHADR / ADR',
+        'description': 'Parties invited to IHADR session on Division Diary to execute a settlement agreement and verify compliance.',
     },
     {
         'index': 3,
-        'label': 'Investigation & Tribunal Hearing',
-        'shortLabel': '4. Investigation',
-        'description': 'Forensic audit of client account ledger or prosecution before the Advocates Disciplinary Tribunal.',
+        'label': 'Prosecution Division (Tribunal)',
+        'shortLabel': '4. Prosecution',
+        'description': 'Affidavit of Charge drafted & filed at Advocates Disciplinary Tribunal (DTC No., plea taking, hearing & judgment).',
     },
     {
         'index': 4,
-        'label': 'Resolved / Funds Recovered',
-        'shortLabel': '5. Determination',
-        'description': 'Withheld client funds restituted or disciplinary order enforced with immutable audit sign-off.',
+        'label': 'Resolved / Orders Complied',
+        'shortLabel': '5. Closed',
+        'description': 'Complaint amicably settled, rejected with notice, or Disciplinary Tribunal orders/restitution complied with.',
     },
 ]
 

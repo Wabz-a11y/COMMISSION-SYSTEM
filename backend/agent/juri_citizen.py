@@ -178,7 +178,9 @@ def handle_citizen_query(
 ) -> Dict[str, Any]:
     q = (query or '').strip()
     q_lower = q.lower()
-    is_sw = detect_kiswahili(q, user)
+    pref_lang = ((user or {}).get('notification_settings') or {}).get('language', 'English')
+    is_bilingual = pref_lang == 'Bilingual (EN + SW)'
+    is_sw = True if pref_lang == 'Kiswahili' else detect_kiswahili(q, user)
     tools_used: List[Dict[str, Any]] = []
 
     def _sugs(ans: str) -> List[str]:
@@ -195,18 +197,22 @@ def handle_citizen_query(
             'suggestions': [],
         }
 
-    # 0B. Simple greeting — concise 1-2 sentence reply in ONE language, no unsolicited info dump
+    # 0B. Simple greeting — concise 1-2 sentence reply matching selected language
     if _is_simple_greeting(q):
-        greeting_reply = (
-            'Habari! Mimi ni **Juri Citizen**. Unahitaji taarifa au maelekezo gani leo?'
-            if is_sw
-            else 'Hello! I am **Juri Citizen**. How can I help you today?'
-        )
+        if is_bilingual:
+            greeting_reply = (
+                '**English:** Hello! I am **Juri Citizen**. How can I help you today?\n\n'
+                '**Kiswahili:** Habari! Mimi ni **Juri Citizen**. Unahitaji taarifa au maelekezo gani leo?'
+            )
+        elif is_sw:
+            greeting_reply = 'Habari! Mimi ni **Juri Citizen**. Unahitaji taarifa au maelekezo gani leo?'
+        else:
+            greeting_reply = 'Hello! I am **Juri Citizen**. How can I help you today?'
         return {
             'agent': 'juri_citizen',
             'toolsUsed': [],
             'answer': greeting_reply,
-            'language': 'Kiswahili' if is_sw else 'English',
+            'language': pref_lang if is_bilingual else ('Kiswahili' if is_sw else 'English'),
             'suggestions': [],
         }
 
@@ -310,11 +316,15 @@ def handle_citizen_query(
             'resultSummary': f"Retrieved {len(rag_hits)} official ACC FAQ/statutory chunk(s)",
         })
 
-    lang_rule = (
-        'Respond 100% in Kiswahili ONLY. Do not mix English sentences.'
-        if is_sw
-        else 'Respond 100% in English ONLY. Do not mix Kiswahili words or greetings.'
-    )
+    if is_bilingual:
+        lang_rule = (
+            'Respond concisely in BOTH English and Kiswahili, using two clear short sections: '
+            '"**English:** ..." followed by "**Kiswahili:** ...".'
+        )
+    elif is_sw:
+        lang_rule = 'Respond 100% in Kiswahili ONLY. Do not mix English sentences.'
+    else:
+        lang_rule = 'Respond 100% in English ONLY. Do not mix Kiswahili words or greetings.'
 
     system_prompt = (
         'You are **Juri**, the official Information & Intake Assistant for the Advocates Complaints Commission (ACC) of Kenya.\n'

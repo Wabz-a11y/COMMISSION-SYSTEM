@@ -1,8 +1,16 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { AdvocateRecord } from '../types';
-import { LskLiveAdvocate, searchLskAdvocatesApi } from '../api/client';
+import {
+  CertificateRequestRecord,
+  LskLiveAdvocate,
+  requestCertificateApi,
+  searchLskAdvocatesApi,
+  verifyCertificateApi
+} from '../api/client';
+import { PortalLanguage, tr, trBlock } from '../utils/i18n';
 
 interface AdvocateVerifyPageProps {
+  language?: PortalLanguage;
   advocates: AdvocateRecord[];
   onSelectAdvocateForComplaint: (advocate: AdvocateRecord) => void;
   onRefreshRegistry?: () => Promise<void> | void;
@@ -23,6 +31,7 @@ const getStatusBadgeClass = (status: string): string => {
 };
 
 export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
+  language = 'English',
   onSelectAdvocateForComplaint
 }) => {
   const [query, setQuery] = useState('');
@@ -36,6 +45,68 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
   const [selectedAdvocate, setSelectedAdvocate] = useState<LskLiveAdvocate | null>(null);
+
+  // Certificate of Good Standing (Request & Public Verification)
+  const [cgsTab, setCgsTab] = useState<'verify' | 'request'>('verify');
+  const [verifyCode, setVerifyCode] = useState('');
+  const [verifyResult, setVerifyResult] = useState<{
+    valid: boolean;
+    message: string;
+    certificate?: Partial<CertificateRequestRecord>;
+  } | null>(null);
+  const [verifyingCode, setVerifyingCode] = useState(false);
+  const [reqName, setReqName] = useState('');
+  const [reqLsk, setReqLsk] = useState('');
+  const [reqFirm, setReqFirm] = useState('');
+  const [reqEmail, setReqEmail] = useState('');
+  const [reqPurpose, setReqPurpose] = useState('Practising Certificate Renewal / General Standing');
+  const [reqSubmitting, setReqSubmitting] = useState(false);
+  const [reqCreated, setReqCreated] = useState<CertificateRequestRecord | null>(null);
+  const [reqError, setReqError] = useState<string | null>(null);
+
+  const handleVerifyCertCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!verifyCode.trim()) return;
+    setVerifyingCode(true);
+    setVerifyResult(null);
+    try {
+      const res = await verifyCertificateApi(verifyCode.trim());
+      setVerifyResult(res);
+    } catch (err: any) {
+      setVerifyResult({
+        valid: false,
+        message: err?.message || `No Certificate of Good Standing found for "${verifyCode.trim()}".`
+      });
+    } finally {
+      setVerifyingCode(false);
+    }
+  };
+
+  const handleRequestCert = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reqName.trim() || !reqLsk.trim()) return;
+    setReqSubmitting(true);
+    setReqError(null);
+    setReqCreated(null);
+    try {
+      const res = await requestCertificateApi({
+        advocateName: reqName.trim(),
+        lskNumber: reqLsk.trim(),
+        lawFirm: reqFirm.trim(),
+        email: reqEmail.trim(),
+        purpose: reqPurpose.trim()
+      });
+      setReqCreated(res.certificate);
+      setReqName('');
+      setReqLsk('');
+      setReqFirm('');
+      setReqEmail('');
+    } catch (err: any) {
+      setReqError(err?.message || 'Could not submit Certificate of Good Standing request.');
+    } finally {
+      setReqSubmitting(false);
+    }
+  };
 
   const runLiveSearch = useCallback(async (searchTerm: string, targetPage = 1) => {
     const trimmed = searchTerm.trim();
@@ -120,9 +191,19 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
   return (
     <div className="tab-view active">
       <div className="view-header">
-        <h2>Advocate Practising Certificate &amp; Standing Verification</h2>
+        <h2>
+          {tr(
+            language,
+            'Advocate Practising Certificate & Standing Verification',
+            'Uhakiki wa Cheti cha Kazi na Hali ya Wakili (LSK)'
+          )}
+        </h2>
         <p className="subtitle">
-          Search advocates by name, P.105 admission number, or practice number to check practising status and ACC complaint records.
+          {trBlock(
+            language,
+            'Search advocates by name, P.105 admission number, or practice number to check practising status and ACC complaint records.',
+            'Tafuta mawakili kwa jina, nambari ya usajili (P.105), au nambari ya leseni ili kuangalia hali yao ya kazi.'
+          )}
         </p>
       </div>
 
@@ -153,7 +234,11 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
             <input
               type="text"
               className="form-input"
-              placeholder="Search advocate by full name, surname, P.105/..., or practice number..."
+              placeholder={tr(
+                language,
+                'Search advocate by full name, surname, P.105/..., or practice number...',
+                'Tafuta wakili kwa jina kamili, P.105/..., au nambari ya leseni...'
+              )}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               style={{ paddingLeft: '40px', paddingRight: query ? '38px' : '14px', height: '46px' }}
@@ -575,6 +660,171 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
           </div>
         </div>
       )}
+      {/* Certificate of Good Standing: Public Verification & Online Request */}
+      <div
+        className="glass-card"
+        style={{
+          padding: '20px 22px',
+          marginTop: '18px',
+          borderTop: '3px solid #94510d',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '14px'
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+          <div>
+            <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 800, color: 'var(--acc-brand-heading)' }}>
+              <i className="fa-solid fa-certificate" style={{ color: 'var(--acc-accent)', marginRight: '8px' }}></i>
+              {tr(language, 'Certificates of Good Standing (ACC)', 'Vyeti vya Mwenendo Mwema (ACC)')}
+            </h3>
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+              {trBlock(
+                language,
+                'Verify an issued ACC Certificate of Good Standing or submit a free online request.',
+                'Hakiki Cheti cha Mwenendo Mwema cha ACC au omba cheti mtandaoni bila malipo.'
+              )}
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: '6px' }}>
+            <button
+              type="button"
+              onClick={() => setCgsTab('verify')}
+              className={cgsTab === 'verify' ? 'action-btn-primary' : 'action-btn-secondary'}
+              style={{ padding: '7px 12px', fontSize: '0.78rem' }}
+            >
+              {tr(language, 'Verify Code', 'Hakiki Nambari')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setCgsTab('request')}
+              className={cgsTab === 'request' ? 'action-btn-primary' : 'action-btn-secondary'}
+              style={{ padding: '7px 12px', fontSize: '0.78rem' }}
+            >
+              {tr(language, 'Request Certificate', 'Omba Cheti')}
+            </button>
+          </div>
+        </div>
+
+        {cgsTab === 'verify' ? (
+          <form onSubmit={handleVerifyCertCode} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+              <input
+                type="text"
+                className="form-input"
+                style={{ flex: '1 1 260px' }}
+                placeholder="Enter verification code (e.g., ACC-CGS-2026-XXXXXX) or CGS-2026-..."
+                value={verifyCode}
+                onChange={(e) => setVerifyCode(e.target.value)}
+                required
+              />
+              <button type="submit" className="action-btn-primary" disabled={verifyingCode}>
+                <i className={`fa-solid ${verifyingCode ? 'fa-spinner fa-spin' : 'fa-shield-halved'}`}></i>
+                <span>{verifyingCode ? 'Verifying...' : tr(language, 'Verify Certificate', 'Hakiki Cheti')}</span>
+              </button>
+            </div>
+            {verifyResult && (
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: '10px',
+                  background: verifyResult.valid ? 'var(--acc-green-soft)' : 'var(--acc-red-soft)',
+                  border: verifyResult.valid ? '1px solid var(--acc-green-border)' : '1px solid var(--acc-red-border)',
+                  color: verifyResult.valid ? 'var(--acc-green-text)' : 'var(--acc-red-text)',
+                  fontSize: '0.82rem'
+                }}
+              >
+                <strong>{verifyResult.message}</strong>
+                {verifyResult.certificate?.advocateName && (
+                  <div style={{ marginTop: '4px', color: 'var(--text-main)' }}>
+                    Advocate: <strong>{verifyResult.certificate.advocateName}</strong> ({verifyResult.certificate.lskNumber}) • Code:{' '}
+                    <span style={{ fontFamily: 'JetBrains Mono' }}>{verifyResult.certificate.verificationCode}</span>
+                  </div>
+                )}
+              </div>
+            )}
+          </form>
+        ) : (
+          <form onSubmit={handleRequestCert} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '10px' }}>
+              <div>
+                <label className="form-label">Advocate Full Name *</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  required
+                  placeholder="e.g., Adv. Jane Wanjiku"
+                  value={reqName}
+                  onChange={(e) => setReqName(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="form-label">LSK / P.105 Admission No. *</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  required
+                  placeholder="e.g., P.105/12345/18"
+                  value={reqLsk}
+                  onChange={(e) => setReqLsk(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="form-label">Law Firm</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={reqFirm}
+                  onChange={(e) => setReqFirm(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="form-label">Email Address</label>
+                <input
+                  type="email"
+                  className="form-input"
+                  value={reqEmail}
+                  onChange={(e) => setReqEmail(e.target.value)}
+                />
+              </div>
+            </div>
+            <div>
+              <label className="form-label">Purpose of Certificate</label>
+              <input
+                type="text"
+                className="form-input"
+                value={reqPurpose}
+                onChange={(e) => setReqPurpose(e.target.value)}
+              />
+            </div>
+            {reqError && (
+              <div style={{ color: 'var(--acc-red-text)', fontSize: '0.8rem', fontWeight: 700 }}>{reqError}</div>
+            )}
+            {reqCreated && (
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: '10px',
+                  background: 'var(--acc-green-soft)',
+                  border: '1px solid var(--acc-green-border)',
+                  color: 'var(--acc-green-text)',
+                  fontSize: '0.82rem'
+                }}
+              >
+                <strong>Request Submitted ({reqCreated.id})!</strong> Verification Code:{' '}
+                <span style={{ fontFamily: 'JetBrains Mono', fontWeight: 800 }}>{reqCreated.verificationCode}</span>
+                <div style={{ marginTop: '4px', color: 'var(--text-main)' }}>{reqCreated.autoScreeningNote}</div>
+              </div>
+            )}
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button type="submit" className="action-btn-primary" disabled={reqSubmitting}>
+                <i className="fa-solid fa-paper-plane"></i>
+                <span>{reqSubmitting ? 'Submitting...' : tr(language, 'Submit Good Standing Request', 'Wasilisha Ombi')}</span>
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
     </div>
   );
 };

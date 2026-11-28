@@ -20,6 +20,7 @@ import { CommissionJuriAssistant, JuriMode } from './components/CommissionJuriAs
 import { OverviewPage } from './pages/OverviewPage';
 import { CasesDocketPage } from './pages/CasesDocketPage';
 import { AdrDeskPage } from './pages/AdrDeskPage';
+import { GoodStandingPage } from './pages/GoodStandingPage';
 import { AdvocateRegistryAdminPage } from './pages/AdvocateRegistryAdminPage';
 import { AuditLogsPage } from './pages/AuditLogsPage';
 import { TeamRolesPage } from './pages/TeamRolesPage';
@@ -345,7 +346,13 @@ export const App: React.FC = () => {
             {currentTab === 'cases' && (
               <CasesDocketPage
                 complaints={complaints}
+                token={token}
                 onSelectCase={(c) => setSelectedCase(c)}
+                onIntakeRegistered={(newCase) => {
+                  setComplaints((prev) => [newCase, ...prev]);
+                  showToast(`Registered ${newCase.intakeChannel || 'Walk-In'} complaint ${newCase.id}.`);
+                  syncCommissionData();
+                }}
               />
             )}
 
@@ -356,6 +363,14 @@ export const App: React.FC = () => {
                 staff={staff}
                 onSelectCase={(c) => setSelectedCase(c)}
                 onCaseUpdated={handleCaseUpdated}
+              />
+            )}
+
+            {currentTab === 'certificates' && staffHasPermission(staff, 'advocates') && (
+              <GoodStandingPage
+                token={token}
+                staff={staff}
+                onNotify={showToast}
               />
             )}
 

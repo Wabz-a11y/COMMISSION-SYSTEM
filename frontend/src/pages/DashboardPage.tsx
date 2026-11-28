@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { CitizenProfile, ComplaintCase, NavTab } from '../types';
 import { CASE_STAGES } from '../utils/accData';
-import { formatDateTime, getTimeBasedGreeting } from '../utils/triageEngine';
+import { formatDateTime } from '../utils/triageEngine';
+import { getLocalizedGreeting, getLocalizedShortStageBadge, tr, trBlock } from '../utils/i18n';
 
 interface DashboardPageProps {
   user: CitizenProfile;
@@ -15,39 +16,24 @@ interface DashboardPageProps {
 
 const ITEMS_PER_PAGE = 5;
 
-const getShortStageBadge = (stageIndex: number): string => {
-  switch (stageIndex) {
-    case 0:
-      return 'INTAKE & REVIEW';
-    case 1:
-      return 'ASSESSMENT';
-    case 2:
-      return 'ADR ROUTING';
-    case 3:
-      return 'INVESTIGATION';
-    case 4:
-      return 'RESOLVED';
-    default:
-      return 'IN PROGRESS';
-  }
-};
-
 export const DashboardPage: React.FC<DashboardPageProps> = ({
+  user,
   complaints,
   draftsCount,
   onNavigateTab,
   onOpenCaseDetail
 }) => {
+  const lang = user.notification_settings.language;
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
-  const [greeting, setGreeting] = useState<string>(() => getTimeBasedGreeting());
+  const [greeting, setGreeting] = useState<string>(() => getLocalizedGreeting(lang));
 
   useEffect(() => {
-    const updateClock = () => setGreeting(getTimeBasedGreeting(new Date()));
+    const updateClock = () => setGreeting(getLocalizedGreeting(lang, new Date()));
     updateClock();
     const timer = setInterval(updateClock, 30000);
     return () => clearInterval(timer);
-  }, []);
+  }, [lang]);
 
   const inProgressComplaints = complaints.filter((c) => c.stageIndex < 4);
   const activeCount = inProgressComplaints.length;
@@ -122,7 +108,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 marginBottom: '2px'
               }}
             >
-              Republic of Kenya • Advocates Complaints Commission
+              {tr(
+                lang,
+                'Republic of Kenya • Advocates Complaints Commission',
+                'Jamhuri ya Kenya • Tume ya Malalamiko ya Mawakili (ACC)'
+              )}
             </div>
             <h2
               style={{
@@ -133,10 +123,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 color: 'var(--acc-brand-heading)'
               }}
             >
-              {greeting}! Welcome to Dejury (Digital Evidence & Justice Registry)
+              {greeting}! {tr(lang, 'Welcome to Dejury (Digital Evidence & Justice Registry)', 'Karibu Dejury (Sajili ya Kidijitali ya Ushahidi na Haki)')}
             </h2>
             <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginTop: '3px' }}>
-              Submit complaints, attach digital evidence, and track your case progress in real time.
+              {trBlock(
+                lang,
+                'Submit complaints, attach digital evidence, and track your case progress in real time.',
+                'Wasilisha malalamiko, ambatanisha ushahidi wa kidijitali, na fuatilia maendeleo ya kesi yako.'
+              )}
             </p>
           </div>
         </div>
@@ -165,15 +159,17 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           >
             <div className="metric-header">
               <span className="metric-title" style={{ fontSize: '0.72rem' }}>
-                ACTIVE & RESOLVED COMPLAINTS
+                {tr(lang, 'ACTIVE & RESOLVED COMPLAINTS', 'MALALAMIKO YANAYOENDELEA NA YALIYOTATULIWA')}
               </span>
               <div className="metric-icon-badge cyan" style={{ width: '28px', height: '28px', fontSize: '0.82rem' }}>
                 <i className="fa-solid fa-folder-tree"></i>
               </div>
             </div>
             <div className="metric-value" style={{ fontSize: '1.22rem', margin: '2px 0' }}>
-              {activeCount} Active{' '}
-              <span style={{ fontSize: '0.88rem', color: 'var(--acc-green-text)' }}>/ {resolvedCount} Resolved</span>
+              {activeCount} {tr(lang, 'Active', 'Yanayoendelea')}{' '}
+              <span style={{ fontSize: '0.88rem', color: 'var(--acc-green-text)' }}>
+                / {resolvedCount} {tr(lang, 'Resolved', 'Yaliyotatuliwa')}
+              </span>
             </div>
           </div>
 
@@ -191,14 +187,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           >
             <div className="metric-header">
               <span className="metric-title" style={{ fontSize: '0.72rem' }}>
-                ELIGIBLE FOR QUICK MEDIATION
+                {tr(lang, 'ELIGIBLE FOR QUICK MEDIATION', 'YANAYOSTAHILI USULUHISHI WA HARAKA')}
               </span>
               <div className="metric-icon-badge lilac" style={{ width: '28px', height: '28px', fontSize: '0.82rem' }}>
                 <i className="fa-solid fa-handshake-simple"></i>
               </div>
             </div>
             <div className="metric-value" style={{ fontSize: '1.22rem', margin: '2px 0' }}>
-              {adrCount} of {complaints.length} Cases
+              {adrCount} {tr(lang, 'of', 'kati ya')} {complaints.length} {tr(lang, 'Cases', 'Kesi')}
             </div>
           </div>
         </div>
@@ -211,7 +207,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           <div className="acc-submissions-section">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
               <h3 className="acc-submissions-heading" style={{ borderBottom: 'none', paddingBottom: 0 }}>
-                Complaints In Progress ({activeCount})
+                {tr(lang, 'Complaints In Progress', 'Malalamiko Yanayoendelea')} ({activeCount})
               </h3>
               {draftsCount > 0 && (
                 <button
@@ -225,7 +221,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     cursor: 'pointer'
                   }}
                 >
-                  View All & Drafts ({draftsCount}) →
+                  {tr(lang, 'View All & Drafts', 'Tazama Yote na Rasimu')} ({draftsCount}) →
                 </button>
               )}
             </div>
@@ -233,7 +229,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <input
               type="text"
               className="acc-submissions-search"
-              placeholder="Filter active complaints by reference number or advocate..."
+              placeholder={tr(
+                lang,
+                'Filter active complaints by reference number or advocate...',
+                'Tafuta malalamiko kwa nambari ya kumbukumbu au wakili...'
+              )}
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
@@ -248,7 +248,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     <>No in-progress complaints matching "{searchQuery}".</>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
-                      <span>You have no complaints currently in progress.</span>
+                      <span>
+                        {tr(
+                          lang,
+                          'You have no complaints currently in progress.',
+                          'Huna malalamiko yanayoendelea kwa sasa.'
+                        )}
+                      </span>
                       <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', justifyContent: 'center' }}>
                         <button
                           type="button"
@@ -256,14 +262,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           onClick={() => onNavigateTab('submit')}
                         >
                           <i className="fa-solid fa-plus"></i>
-                          <span>Submit Complaint</span>
+                          <span>{tr(lang, 'Submit Complaint', 'Wasilisha Malalamiko')}</span>
                         </button>
                         <button
                           type="button"
                           className="action-btn-secondary"
                           onClick={() => onNavigateTab('cases')}
                         >
-                          <span>View My Complaints</span>
+                          <span>{tr(lang, 'View My Complaints', 'Tazama Malalamiko Yangu')}</span>
                         </button>
                       </div>
                     </div>
@@ -289,9 +295,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       <div>
                         <div className="acc-submission-id">{c.id}</div>
                         <div className="acc-stage-split-badge">
-                          <span className="acc-stage-split-left">STAGE</span>
+                          <span className="acc-stage-split-left">{tr(lang, 'STAGE', 'HATUA')}</span>
                           <span className={`acc-stage-split-right ${c.stageIndex < 4 ? 'in-progress' : ''}`}>
-                            {getShortStageBadge(c.stageIndex)}
+                            {getLocalizedShortStageBadge(lang, c.stageIndex)}
                           </span>
                         </div>
                       </div>
@@ -323,7 +329,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           whiteSpace: 'nowrap'
                         }}
                       >
-                        View Case <i className="fa-solid fa-arrow-up-right-from-square" style={{ fontSize: '0.68rem', marginLeft: '3px' }}></i>
+                        {tr(lang, 'View Case', 'Tazama Kesi')}{' '}
+                        <i className="fa-solid fa-arrow-up-right-from-square" style={{ fontSize: '0.68rem', marginLeft: '3px' }}></i>
                       </span>
                     </div>
 
@@ -369,7 +376,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           {/* Official ACC Secretariat Contact Details Card */}
           <div className="glass-card" style={{ padding: '20px 22px', borderTop: '3px solid #94510d' }}>
             <h4 style={{ fontSize: '0.92rem', fontWeight: 800, marginBottom: '12px', color: 'var(--acc-brand-heading)' }}>
-              Official ACC Secretariat Desk
+              {tr(lang, 'Official ACC Secretariat Desk', 'Dawati Rasmi la Sekretarieti ya ACC')}
             </h4>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -436,8 +443,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   <i className="fa-solid fa-phone"></i>
                 </div>
                 <div>
-                  <div style={{ fontSize: '0.82rem', fontWeight: 800, color: 'var(--text-main)' }}>+254-20-2224029, 251915</div>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>acc@ag.go.ke • Official Inquiries</div>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 800, color: 'var(--text-main)' }}>0181804317 / 0181804319</div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>acc@ag.go.ke • +254-20-2224029</div>
                 </div>
               </div>
             </div>

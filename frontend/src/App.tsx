@@ -9,6 +9,7 @@ import {
   SystemNotification
 } from './types';
 import { INITIAL_CITIZEN_PROFILE } from './utils/accData';
+import { LANGUAGE_STORAGE_KEY, PortalLanguage, tr } from './utils/i18n';
 import {
   clearAllNotificationsApi,
   createComplaintApi,
@@ -46,7 +47,21 @@ export const App: React.FC = () => {
     } catch {}
   }, [currentTab]);
 
-  const [user, setUser] = useState<CitizenProfile>(INITIAL_CITIZEN_PROFILE);
+  const [user, setUser] = useState<CitizenProfile>(() => {
+    try {
+      const savedLang = localStorage.getItem(LANGUAGE_STORAGE_KEY) as PortalLanguage | null;
+      if (savedLang === 'English' || savedLang === 'Kiswahili' || savedLang === 'Bilingual (EN + SW)') {
+        return {
+          ...INITIAL_CITIZEN_PROFILE,
+          notification_settings: {
+            ...INITIAL_CITIZEN_PROFILE.notification_settings,
+            language: savedLang
+          }
+        };
+      }
+    } catch {}
+    return INITIAL_CITIZEN_PROFILE;
+  });
   const [complaints, setComplaints] = useState<ComplaintCase[]>([]);
   const [advocates, setAdvocates] = useState<AdvocateRecord[]>([]);
   const [notifications, setNotifications] = useState<SystemNotification[]>([]);
@@ -130,7 +145,26 @@ export const App: React.FC = () => {
       setComplaints(data.complaints);
       setAdvocates(data.advocates);
       setNotifications(data.notifications);
-      if (data.profile) setUser(data.profile);
+      if (data.profile) {
+        let savedLang: PortalLanguage | null = null;
+        try {
+          const rawLang = localStorage.getItem(LANGUAGE_STORAGE_KEY);
+          if (rawLang === 'English' || rawLang === 'Kiswahili' || rawLang === 'Bilingual (EN + SW)') {
+            savedLang = rawLang;
+          }
+        } catch {}
+        setUser(
+          savedLang
+            ? {
+                ...data.profile,
+                notification_settings: {
+                  ...data.profile.notification_settings,
+                  language: savedLang
+                }
+              }
+            : data.profile
+        );
+      }
       setSelectedCase((prev) => {
         if (!prev) return null;
         return data.complaints.find((c) => c.id === prev.id) || prev;
@@ -168,6 +202,10 @@ export const App: React.FC = () => {
   }, [theme]);
 
   const handleLanguageChange = async (language: DeliveryChannelSettings['language']) => {
+    try {
+      localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
+      document.documentElement.lang = language === 'Kiswahili' ? 'sw' : 'en';
+    } catch {}
     const updatedUser: CitizenProfile = {
       ...user,
       notification_settings: {
@@ -179,7 +217,13 @@ export const App: React.FC = () => {
     try {
       await updateCitizenProfileApi(updatedUser);
     } catch {}
-    showToast(`Portal language set to ${language}.`);
+    showToast(
+      tr(
+        language,
+        `Portal language set to ${language}.`,
+        `Lugha ya mfumo imewekwa kuwa ${language}.`
+      )
+    );
   };
 
   const handleCreateComplaint = async (newCase: ComplaintCase): Promise<ComplaintCase> => {
@@ -393,6 +437,7 @@ export const App: React.FC = () => {
 
             {currentTab === 'cases' && (
               <MyComplaintsPage
+                language={user.notification_settings.language}
                 complaints={complaints}
                 drafts={drafts}
                 onOpenCaseDetail={handleOpenCaseDetail}
@@ -404,6 +449,7 @@ export const App: React.FC = () => {
 
             {currentTab === 'advocates' && (
               <AdvocateVerifyPage
+                language={user.notification_settings.language}
                 advocates={advocates}
                 onRefreshRegistry={syncFromBackend}
                 onSelectAdvocateForComplaint={(adv) => {
@@ -419,6 +465,7 @@ export const App: React.FC = () => {
       </div>
 
       <CaseDetailModal
+        language={user.notification_settings.language}
         complaint={selectedCase}
         initialEditMode={selectedCaseEditMode}
         onClose={() => setSelectedCase(null)}

@@ -7,10 +7,12 @@ import {
 } from '../types';
 import { CASE_STAGES } from '../utils/accData';
 import { formatFileSize, formatKes, runJuriAITriage } from '../utils/triageEngine';
+import { PortalLanguage, tr } from '../utils/i18n';
 import { refreshComplaintBriefApi, uploadEvidenceFileApi } from '../api/client';
 import { ConfirmDialog, ConfirmDialogState } from './ConfirmDialog';
 
 interface CaseDetailModalProps {
+  language?: PortalLanguage;
   complaint: ComplaintCase | null;
   initialEditMode?: boolean;
   onClose: () => void;
@@ -20,14 +22,22 @@ interface CaseDetailModalProps {
 const MISCONDUCT_CATEGORIES: MisconductCategory[] = [
   'Withholding Client Funds',
   'Failure to Account',
+  'Failure to Render Professional Services',
+  'Failure to Keep Client Informed',
+  'Withholding Clients’ Documents',
   'Professional Negligence',
   'Acting Without Instructions',
   'Overcharging / Fee Dispute',
   'Dishonoring Professional Undertaking',
+  'Issuing a Dishonoured Cheque',
+  'Practising Without a Licence',
+  'Failure to Act with Integrity',
   'Conflict of Interest',
-  'Failure to Keep Client Informed',
+  'Breach of Confidentiality',
   'Failure to Maintain Separate Client Account / Co-mingling',
   'Undercutting',
+  'Improper Advertising / Marketing',
+  'Inappropriate Use of Social Media',
   'Failure to Respond to Commission Correspondence',
   'Delay / Failure to Prosecute Matter',
   'Other'
@@ -45,6 +55,7 @@ const LEGAL_MATTER_TYPES: LegalMatterType[] = [
 ];
 
 export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
+  language = 'English',
   complaint,
   initialEditMode = false,
   onClose,
@@ -445,7 +456,11 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
             <>
               <div>
                 <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '8px' }}>
-                  Case Progress (Stage {complaint.stageIndex + 1} of 5)
+                  {tr(
+                    language,
+                    `Case Progress (Stage ${complaint.stageIndex + 1} of 5)`,
+                    `Maendeleo ya Kesi (Hatua ${complaint.stageIndex + 1} kati ya 5)`
+                  )}
                 </div>
                 <div className="stage-stepper">
                   {CASE_STAGES.map((st) => {
@@ -949,15 +964,19 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
                       value={docCategory}
                       onChange={(e) => setDocCategory(e.target.value as EvidenceAttachment['documentCategory'])}
                     >
-                      <option value="Supporting Exhibit">Supporting Exhibit</option>
-                      <option value="Correspondence Copy">Correspondence Copy</option>
+                      <option value="National ID / Passport Copy">National ID / Passport Copy</option>
                       <option value="Written Authorization">Written Authorization</option>
-                      <option value="Police Abstract">Police Abstract</option>
-                      <option value="Sworn Affidavit">Sworn Affidavit</option>
+                      <option value="Instruction Notes">Instruction Notes</option>
                       <option value="Bank / M-Pesa Receipt">Bank / M-Pesa Receipt</option>
-                      <option value="Fee Agreement">Fee Agreement</option>
+                      <option value="Correspondence Copy">Correspondence Copy</option>
+                      <option value="Police Abstract">Police Abstract</option>
+                      <option value="Title Documents">Title Documents</option>
+                      <option value="Contractual Agreement">Contractual Agreement</option>
                       <option value="Demand Letter / Court Order">Demand Letter / Court Order</option>
+                      <option value="Fee Agreement">Fee Agreement</option>
+                      <option value="Sworn Affidavit">Sworn Affidavit</option>
                       <option value="Video / Audio Recording">Video / Audio Recording</option>
+                      <option value="Supporting Exhibit">Supporting Exhibit</option>
                       <option value="Other">Other</option>
                     </select>
                     {docCategory === 'Other' && (

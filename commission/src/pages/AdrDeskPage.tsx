@@ -19,6 +19,94 @@ export const AdrDeskPage: React.FC<AdrDeskPageProps> = ({
   onCaseUpdated
 }) => {
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
+  const [schedulingCase, setSchedulingCase] = useState<ComplaintCase | null>(null);
+  const [schedDate, setSchedDate] = useState('');
+  const [schedMode, setSchedMode] = useState<'In-Person' | 'Virtual'>('In-Person');
+  const [schedVenue, setSchedVenue] = useState('20th Floor, Co-operative Bank House, Nairobi');
+  const [schedMediator, setSchedMediator] = useState(staff.name);
+  const [schedComplianceDue, setSchedComplianceDue] = useState('');
+  const [schedIssues, setSchedIssues] = useState('');
+  const [schedSettlementExecuted, setSchedSettlementExecuted] = useState(false);
+  const [savingSchedule, setSavingSchedule] = useState(false);
+
+  const openScheduleModal = (c: ComplaintCase) => {
+    setSchedulingCase(c);
+    setSchedDate(c.ihadrSession?.scheduledDate || '');
+    setSchedMode(c.ihadrSession?.mode || 'In-Person');
+    setSchedVenue(c.ihadrSession?.venueOrLink || '20th Floor, Co-operative Bank House, Nairobi');
+    setSchedMediator(c.ihadrSession?.mediator || staff.name);
+    setSchedComplianceDue(c.ihadrSession?.complianceDueDate || '');
+    setSchedIssues(c.ihadrSession?.issuesForDetermination || '');
+    setSchedSettlementExecuted(Boolean(c.ihadrSession?.settlementExecuted));
+  };
+
+  const handleSaveIhadrSchedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!schedulingCase || !schedDate) return;
+    setSavingSchedule(true);
+    try {
+      const res = await commissionUpdateCaseApi(token, schedulingCase.id, {
+        stageIndex: Math.max(schedulingCase.stageIndex, 2) as any,
+        currentDivision: 'IHADR Division',
+        status: 'IHADR Division (Reconciliation)',
+        adrEligible: true,
+        adrStatus: 'In ADR Mediation',
+        reviewOutcome: 'Refer to IHADR',
+        ihadrSession: {
+          scheduledDate: schedDate,
+          mode: schedMode,
+          venueOrLink: schedVenue.trim(),
+          mediator: schedMediator.trim() || staff.name,
+          issuesForDetermination: schedIssues.trim() || undefined,
+          settlementExecuted: schedSettlementExecuted,
+          outcome: 'Pending',
+          complianceDueDate: schedComplianceDue || undefined
+        },
+        timelineTitle: `IHADR Division Session Scheduled (${schedDate})`,
+        timelineNote: `Division Diary: ${schedMode} (${schedVenue.trim()}) • Mediator: ${schedMediator.trim() || staff.name}${schedIssues.trim() ? ` • Issues: ${schedIssues.trim()}` : ''}.`,
+        notifyReason: `Your IHADR Division session for ${schedulingCase.id} is scheduled for ${schedDate} (${schedMode}: ${schedVenue.trim()}).`,
+        actor: `${staff.name} (${staff.role})`
+      });
+      onCaseUpdated(res.complaint, `IHADR session scheduled for ${schedulingCase.id} and parties notified.`);
+      setSchedulingCase(null);
+    } catch (err: any) {
+      alert(err?.message || 'Failed to schedule IHADR session.');
+    } finally {
+      setSavingSchedule(false);
+    }
+  };
+
+  const handleEscalateNonSettlement = (c: ComplaintCase) => {
+    setConfirmDialog({
+      title: `Escalate ${c.id} to Prosecution?`,
+      message: `Record IHADR Non-Settlement for ${c.id} and refer this complaint to Stage 4 (Investigation & Disciplinary Tribunal Prosecution)?`,
+      confirmLabel: 'Escalate to Prosecution',
+      variant: 'danger',
+      onConfirm: async () => {
+        try {
+          const res = await commissionUpdateCaseApi(token, c.id, {
+            stageIndex: 3,
+            currentDivision: 'Prosecution Division',
+            status: 'Prosecution Division (Tribunal)',
+            adrEligible: false,
+            adrStatus: 'Formal Investigation Required',
+            reviewOutcome: 'Refer to Prosecution',
+            ihadrSession: {
+              ...(c.ihadrSession || {}),
+              outcome: 'Non-Settlement'
+            },
+            timelineTitle: 'Advocate Default / IHADR Non-Settlement — Referred to Prosecution Division',
+            timelineNote: `No amicable compliance achieved at IHADR Division. Referred to Prosecution Division for Affidavit of Charge under Section 60 by ${staff.name}.`,
+            notifyReason: `Your complaint ${c.id} has been referred from IHADR Division to the Prosecution Division for Disciplinary Tribunal action.`,
+            actor: `${staff.name} (${staff.role})`
+          });
+          onCaseUpdated(res.complaint, `Escalated ${c.id} to Disciplinary Tribunal Prosecution.`);
+        } catch (err: any) {
+          alert(err?.message || 'Could not escalate complaint.');
+        }
+      }
+    });
+  };
   const adrFiles = complaints.filter(
     (c) => c.adrEligible || c.adrStatus === 'In ADR Mediation' || c.adrStatus === 'ADR Settlement Reached'
   );
@@ -137,17 +225,42 @@ export const AdrDeskPage: React.FC<AdrDeskPageProps> = ({
                           .trim() || c.category
                       : c.title}
                   </span>
-                  <div style={{ display: 'flex', gap: '8px' }} onClick={(e) => e.stopPropagation()}>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }} onClick={(e) => e.stopPropagation()}>
                     {c.stageIndex < 4 && (
-                      <button
-                        type="button"
-                        className="action-btn-primary"
-                        onClick={() => handleRecordSettlement(c)}
-                        style={{ padding: '7px 12px', fontSize: '0.75rem' }}
-                      >
-                        <i className="fa-solid fa-check-circle"></i>
-                        <span>Record Full Settlement</span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className="action-btn-secondary"
+                          onClick={() => openScheduleModal(c)}
+                          style={{ padding: '7px 12px', fontSize: '0.75rem' }}
+                        >
+                          <i className="fa-regular fa-calendar-plus" style={{ color: 'var(--acc-accent)' }}></i>
+                          <span>{c.ihadrSession?.scheduledDate ? 'Reschedule IHADR' : 'Schedule IHADR'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="action-btn-primary"
+                          onClick={() => handleRecordSettlement(c)}
+                          style={{ padding: '7px 12px', fontSize: '0.75rem' }}
+                        >
+                          <i className="fa-solid fa-check-circle"></i>
+                          <span>Record Settlement</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="action-btn-secondary"
+                          onClick={() => handleEscalateNonSettlement(c)}
+                          style={{
+                            padding: '7px 12px',
+                            fontSize: '0.75rem',
+                            color: 'var(--acc-red-text)',
+                            borderColor: 'var(--acc-red-border)'
+                          }}
+                        >
+                          <i className="fa-solid fa-gavel"></i>
+                          <span>Advocate Default / Non-Settlement → Prosecution</span>
+                        </button>
+                      </>
                     )}
                     <button
                       type="button"
@@ -159,11 +272,129 @@ export const AdrDeskPage: React.FC<AdrDeskPageProps> = ({
                     </button>
                   </div>
                 </div>
+                {c.ihadrSession?.scheduledDate && (
+                  <div style={{ fontSize: '0.75rem', color: 'var(--acc-accent)', fontWeight: 700, marginTop: '4px' }}>
+                    <i className="fa-regular fa-calendar-check" style={{ marginRight: '5px' }}></i>
+                    IHADR Diary: {c.ihadrSession.scheduledDate} ({c.ihadrSession.mode}: {c.ihadrSession.venueOrLink})
+                    {c.ihadrSession.complianceDueDate ? ` • Compliance Due: ${c.ihadrSession.complianceDueDate}` : ''}
+                    {c.ihadrSession.settlementExecuted ? ' • Settlement Agreement Executed' : ''}
+                  </div>
+                )}
+                {c.ihadrSession?.issuesForDetermination && (
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '3px' }}>
+                    <strong>Issues for Determination:</strong> {c.ihadrSession.issuesForDetermination}
+                  </div>
+                )}
               </div>
             );
           })}
         </div>
       </div>
+      {schedulingCase && (
+        <div className="modal-overlay" onClick={() => setSchedulingCase(null)}>
+          <div
+            className="modal-card"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: '540px', width: '94%', padding: '22px 24px', gap: '14px' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: 'var(--acc-brand-heading)' }}>
+                Schedule IHADR Session — {schedulingCase.id}
+              </h3>
+              <button
+                type="button"
+                className="action-btn-secondary"
+                onClick={() => setSchedulingCase(null)}
+                style={{ width: '32px', height: '32px', padding: 0, justifyContent: 'center' }}
+              >
+                <i className="fa-solid fa-xmark"></i>
+              </button>
+            </div>
+            <form onSubmit={handleSaveIhadrSchedule} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div className="form-grid-2">
+                <div>
+                  <label className="form-label">Session Date &amp; Time *</label>
+                  <input
+                    type="datetime-local"
+                    className="form-input"
+                    required
+                    value={schedDate}
+                    onChange={(e) => setSchedDate(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="form-label">Session Mode</label>
+                  <select
+                    className="form-select"
+                    value={schedMode}
+                    onChange={(e) => setSchedMode(e.target.value as 'In-Person' | 'Virtual')}
+                  >
+                    <option value="In-Person">In-Person (ACC Nairobi)</option>
+                    <option value="Virtual">Virtual (Online Video Link)</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="form-label">Venue / Virtual Meeting Link *</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  required
+                  value={schedVenue}
+                  onChange={(e) => setSchedVenue(e.target.value)}
+                />
+              </div>
+              <div className="form-grid-2">
+                <div>
+                  <label className="form-label">Assigned Mediator</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={schedMediator}
+                    onChange={(e) => setSchedMediator(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="form-label">Settlement Compliance Due Date</label>
+                  <input
+                    type="date"
+                    className="form-input"
+                    value={schedComplianceDue}
+                    onChange={(e) => setSchedComplianceDue(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="form-label">Issues for Determination (IHADR Session)</label>
+                <textarea
+                  rows={2}
+                  className="form-textarea"
+                  placeholder="Identify specific issues for determination during the IHADR session (e.g., refund of KES 258,000, return of title deed)..."
+                  value={schedIssues}
+                  onChange={(e) => setSchedIssues(e.target.value)}
+                />
+              </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={schedSettlementExecuted}
+                  onChange={(e) => setSchedSettlementExecuted(e.target.checked)}
+                />
+                <span>Settlement Agreement entered into and executed by both parties</span>
+              </label>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '6px' }}>
+                <button type="button" className="action-btn-secondary" onClick={() => setSchedulingCase(null)}>
+                  Cancel
+                </button>
+                <button type="submit" className="action-btn-primary" disabled={savingSchedule}>
+                  <i className="fa-solid fa-calendar-check"></i>
+                  <span>{savingSchedule ? 'Scheduling...' : 'Confirm & Notify Parties'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
       <ConfirmDialog dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />
     </div>
   );
