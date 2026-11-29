@@ -288,15 +288,24 @@ export const Header: React.FC<HeaderProps> = ({
                 <span
                   style={{
                     position: 'absolute',
-                    top: '6px',
-                    right: '6px',
-                    width: '8px',
-                    height: '8px',
-                    borderRadius: '50%',
-                    background: '#94510d',
-                    boxShadow: '0 0 6px rgba(148, 81, 13, 0.7)'
+                    top: '-4px',
+                    right: '-4px',
+                    minWidth: '18px',
+                    height: '18px',
+                    padding: '0 4px',
+                    borderRadius: '999px',
+                    background: '#b91c1c',
+                    color: '#ffffff',
+                    fontSize: '0.66rem',
+                    fontWeight: 800,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    boxShadow: '0 2px 6px rgba(185, 28, 28, 0.45)'
                   }}
-                />
+                >
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </span>
               )}
             </button>
 

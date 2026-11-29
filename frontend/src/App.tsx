@@ -652,7 +652,7 @@ export const App: React.FC = () => {
           >
             <Header
               currentTab={currentTab}
-              activeCasesCount={complaints.length}
+              activeCasesCount={complaints.length + drafts.length}
               complaints={complaints}
               notifications={notifications}
               theme={theme}

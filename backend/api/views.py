@@ -328,7 +328,23 @@ def complaints_collection_view(request):
     authed_citizen = _extract_citizen_user(request)
 
     if request.method == 'GET':
-        query_filter = {'ownerUserId': authed_citizen['user_id']} if authed_citizen else {}
+        if authed_citizen:
+            uid = authed_citizen['user_id']
+            u_email = (authed_citizen.get('email') or '').strip()
+            if u_email:
+                query_filter = {
+                    '$or': [
+                        {'ownerUserId': uid},
+                        {
+                            'ownerUserId': {'$in': ['', None]},
+                            'complainantEmail': {'$regex': f'^{re.escape(u_email)}$', '$options': 'i'},
+                        },
+                    ]
+                }
+            else:
+                query_filter = {'ownerUserId': uid}
+        else:
+            query_filter = {}
         items = list(db.complaints.find(query_filter).sort('submittedAt', -1))
         cleaned = [strip_mongo_id(i) for i in items]
         return JsonResponse({'complaints': cleaned})
