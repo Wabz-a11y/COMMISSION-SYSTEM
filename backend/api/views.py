@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -36,9 +37,13 @@ from .database import (
 )
 from .lsk_service import search_lsk_advocates_live
 from .constants import CASE_STAGES, INITIAL_CITIZEN_PROFILE
+from services.delivery_queue import dispatch_with_outbox
 from services.email_service import get_email_service_status, send_generic_email
+from services.sms_service import get_sms_service_status, normalize_kenyan_phone
 from services.notification_dispatcher import (
     dispatch_case_updated_notifications,
+    dispatch_certificate_decision_notifications,
+    dispatch_certificate_requested_notifications,
     dispatch_complaint_filed_notifications,
     dispatch_official_notice_sync,
     dispatch_staff_welcome_notification,
@@ -104,20 +109,143 @@ def health_view(request):
     })
 
 
-def _find_possible_duplicate(existing_cases: list, complainant_id: str, advocate_lsk: str, advocate_name: str):
+def _normalize_advocate_name(name: str) -> str:
+    cleaned = re.sub(r'\b(adv\.?|advocate|sc|mr\.?|mrs\.?|ms\.?|dr\.?)\b', '', str(name or ''), flags=re.IGNORECASE)
+    return re.sub(r'\s+', ' ', cleaned).strip().lower()
+
+
+def _normalize_lsk_code(code: str) -> str:
+    c = str(code or '').strip().lower()
+    if not c or c in ('lsk/pending', 'n/a', 'na', 'pending', 'unknown', 'none'):
+        return ''
+    return c
+
+
+def _lookup_advocate_via_lsk_curl(
+    advocate_name: str,
+    lsk_number: str = '',
+    complaints: list = None,
+) -> dict:
+    """
+    Query the live LSK public directory via curl (`search_lsk_advocates_live`) to enrich
+    an advocate's canonical P.105/practice number, law firm, town, and practising status.
+    Never raises — returns a clean structured summary even if LSK is temporarily unreachable.
+    """
+    checked_at = _now_iso()
+    norm_lsk = _normalize_lsk_code(lsk_number)
+    norm_name = _normalize_advocate_name(advocate_name)
+    queries = []
+    if norm_lsk and len(norm_lsk) >= 3:
+        queries.append(lsk_number.strip())
+    if norm_name and len(norm_name) >= 3:
+        queries.append(re.sub(r'\b(adv\.?|advocate)\b', '', advocate_name or '', flags=re.IGNORECASE).strip())
+
+    for q_term in queries:
+        if len(q_term) < 2:
+            continue
+        try:
+            res = search_lsk_advocates_live(q_term, page=1, complaints=complaints or [])
+            matches = res.get('advocates') or []
+            if not matches:
+                continue
+
+            # Pick best match: exact LSK/P.105 match first, else closest name match
+            best = None
+            for m in matches:
+                m_lsks = {
+                    _normalize_lsk_code(m.get('p105Number', '')),
+                    _normalize_lsk_code(m.get('practiceNumber', '')),
+                    _normalize_lsk_code(m.get('lskNumber', '')),
+                }
+                m_lsks.discard('')
+                if norm_lsk and norm_lsk in m_lsks:
+                    best = m
+                    break
+            if not best and norm_name:
+                for m in matches:
+                    m_name = _normalize_advocate_name(m.get('name', ''))
+                    if m_name and (norm_name == m_name or norm_name in m_name or m_name in norm_name):
+                        best = m
+                        break
+            if not best:
+                best = matches[0]
+
+            return {
+                'verified': True,
+                'source': res.get('source', 'LSK Live Public Registry'),
+                'matchedName': best.get('name') or advocate_name,
+                'p105Number': best.get('p105Number') or '',
+                'practiceNumber': best.get('practiceNumber') or '',
+                'lskNumber': best.get('lskNumber') or best.get('p105Number') or lsk_number,
+                'lawFirm': best.get('lawFirm') or '',
+                'town': best.get('town') or '',
+                'practicingStatus': best.get('practicingStatus') or 'Unknown',
+                'practicingYear': str(best.get('practicingYear') or ''),
+                'specialties': best.get('specialties') or [],
+                'checkedAt': checked_at,
+            }
+        except Exception:
+            continue
+
+    return {
+        'verified': False,
+        'source': 'LSK Live Public Registry',
+        'matchedName': advocate_name,
+        'p105Number': lsk_number if norm_lsk else '',
+        'practiceNumber': '',
+        'lskNumber': lsk_number,
+        'lawFirm': '',
+        'town': '',
+        'practicingStatus': 'Unverified',
+        'practicingYear': '',
+        'specialties': [],
+        'checkedAt': checked_at,
+    }
+
+
+def _find_possible_duplicate(
+    existing_cases: list,
+    complainant_id: str,
+    advocate_lsk: str,
+    advocate_name: str,
+    lsk_info: dict = None,
+):
     cid = (complainant_id or '').strip().lower()
-    lsk = (advocate_lsk or '').strip().lower()
-    adv_clean = (advocate_name or '').replace('Adv.', '').strip().lower()
+    candidate_lsks = {
+        _normalize_lsk_code(advocate_lsk),
+        _normalize_lsk_code((lsk_info or {}).get('p105Number', '')),
+        _normalize_lsk_code((lsk_info or {}).get('practiceNumber', '')),
+        _normalize_lsk_code((lsk_info or {}).get('lskNumber', '')),
+    }
+    candidate_lsks.discard('')
+    candidate_names = {
+        _normalize_advocate_name(advocate_name),
+        _normalize_advocate_name((lsk_info or {}).get('matchedName', '')),
+    }
+    candidate_names.discard('')
+
     if not cid:
         return None
     for c in existing_cases:
         c_cid = str(c.get('complainantIdNumber') or '').strip().lower()
         if c_cid != cid:
             continue
-        c_lsk = str(c.get('advocateLskNumber') or '').strip().lower()
-        c_adv = str(c.get('advocateName') or '').replace('Adv.', '').strip().lower()
-        same_lsk = bool(lsk and lsk != 'lsk/pending' and c_lsk == lsk)
-        same_adv = bool(adv_clean and c_adv and (adv_clean in c_adv or c_adv in adv_clean))
+        c_lsk = _normalize_lsk_code(c.get('advocateLskNumber', ''))
+        c_lsk_meta = c.get('lskVerification') or {}
+        c_lsk_set = {
+            c_lsk,
+            _normalize_lsk_code(c_lsk_meta.get('p105Number', '')),
+            _normalize_lsk_code(c_lsk_meta.get('practiceNumber', '')),
+            _normalize_lsk_code(c_lsk_meta.get('lskNumber', '')),
+        }
+        c_lsk_set.discard('')
+        c_adv = _normalize_advocate_name(c.get('advocateName', ''))
+
+        same_lsk = bool(candidate_lsks and c_lsk_set and (candidate_lsks & c_lsk_set))
+        same_adv = bool(
+            c_adv
+            and any(cn and (cn in c_adv or c_adv in cn) for cn in candidate_names)
+        )
         if same_lsk or same_adv:
             return {
                 'possibleDuplicateOf': c.get('id'),
@@ -171,34 +299,46 @@ def _allocate_counsel_by_workload(existing_cases: list, urgency: str) -> str:
 # ==============================================================================
 @csrf_exempt
 def check_duplicate_complaint_view(request):
-    """Pre-submission duplicate check matching Complainant ID + Advocate LSK/Name."""
+    """Pre-submission duplicate check matching Complainant ID + Advocate LSK/Name (enriched via LSK curl)."""
     if request.method != 'POST':
         return JsonResponse({'error': 'Method not allowed'}, status=405)
     body = _json_body(request)
     db = get_db()
     existing = [strip_mongo_id(c) for c in db.complaints.find({})]
+    adv_name = (body.get('advocateName') or '').strip()
+    adv_lsk = (body.get('advocateLskNumber') or '').strip()
+    lsk_info = _lookup_advocate_via_lsk_curl(adv_name, adv_lsk, complaints=existing)
     dup = _find_possible_duplicate(
         existing,
         complainant_id=body.get('complainantIdNumber', ''),
-        advocate_lsk=body.get('advocateLskNumber', ''),
-        advocate_name=body.get('advocateName', ''),
+        advocate_lsk=adv_lsk,
+        advocate_name=adv_name,
+        lsk_info=lsk_info,
     )
-    return JsonResponse({'isDuplicate': bool(dup), 'duplicateWarning': dup})
+    return JsonResponse({
+        'isDuplicate': bool(dup),
+        'duplicateWarning': dup,
+        'lskVerification': lsk_info,
+    })
 
 
 @csrf_exempt
 def complaints_collection_view(request):
     db = get_db()
+    authed_citizen = _extract_citizen_user(request)
 
     if request.method == 'GET':
-        items = list(db.complaints.find({}).sort('submittedAt', -1))
+        query_filter = {'ownerUserId': authed_citizen['user_id']} if authed_citizen else {}
+        items = list(db.complaints.find(query_filter).sort('submittedAt', -1))
         cleaned = [strip_mongo_id(i) for i in items]
         return JsonResponse({'complaints': cleaned})
 
     if request.method == 'POST':
         body = _json_body(request)
         advocates = [strip_mongo_id(a) for a in db.advocates.find({})]
-        profile = strip_mongo_id(db.profiles.find_one({'user_id': 'dejury_portal_guest'})) or INITIAL_CITIZEN_PROFILE
+        owner_uid = authed_citizen['user_id'] if authed_citizen else ''
+        profile_uid = owner_uid or 'dejury_portal_guest'
+        profile = strip_mongo_id(db.profiles.find_one({'user_id': profile_uid})) or INITIAL_CITIZEN_PROFILE
 
         now = _now_iso()
         case_id = body.get('id') or f"ACC-2026-{4200 + int(time.time()) % 5500}"
@@ -245,11 +385,20 @@ def complaints_collection_view(request):
             }]
 
         all_existing_for_intake = [strip_mongo_id(c) for c in db.complaints.find({})]
+        lsk_info = _lookup_advocate_via_lsk_curl(advocate_name, advocate_lsk, complaints=all_existing_for_intake)
+        if lsk_info.get('verified'):
+            if not _normalize_lsk_code(advocate_lsk):
+                advocate_lsk = lsk_info.get('p105Number') or lsk_info.get('lskNumber') or advocate_lsk
+            resolved_firm = (body.get('lawFirmName') or '').strip() or lsk_info.get('lawFirm') or f'{advocate_name} Advocates'
+        else:
+            resolved_firm = (body.get('lawFirmName') or f'{advocate_name} Advocates').strip()
+
         dup_warning = _find_possible_duplicate(
             all_existing_for_intake,
             complainant_id=(body.get('complainantIdNumber') or '').strip(),
             advocate_lsk=advocate_lsk,
             advocate_name=advocate_name,
+            lsk_info=lsk_info,
         )
         intake_channel = (body.get('intakeChannel') or 'Online').strip()
         if intake_channel not in ('Online', 'Walk-In', 'Email', 'Outreach'):
@@ -260,6 +409,7 @@ def complaints_collection_view(request):
 
         new_case = {
             'id': case_id,
+            'ownerUserId': owner_uid,
             'trackingNumber': tracking_number,
             'currentDivision': 'Review & Investigation Division',
             'title': (body.get('title') or f'{category} ({matter_type})').strip(),
@@ -270,7 +420,8 @@ def complaints_collection_view(request):
             'complainantCounty': (body.get('complainantCounty') or '').strip(),
             'advocateName': advocate_name,
             'advocateLskNumber': advocate_lsk,
-            'lawFirmName': (body.get('lawFirmName') or f'{advocate_name} Advocates').strip(),
+            'lawFirmName': resolved_firm,
+            'lskVerification': lsk_info,
             'legalMatterType': matter_type,
             'category': category,
             'claimedAmountKes': claimed,
@@ -357,7 +508,7 @@ def complaints_collection_view(request):
 
         if form_email or form_phone:
             db.profiles.update_one(
-                {'user_id': 'dejury_portal_guest'},
+                {'user_id': profile_uid},
                 {
                     '$set': {
                         'name': complainant_name,
@@ -422,6 +573,7 @@ def complaints_collection_view(request):
 
         notif = {
             'id': notif_id,
+            'recipientUserId': owner_uid,
             'title': notif_title,
             'message': notif_message,
             'time': now,
@@ -674,6 +826,7 @@ def complaint_detail_view(request, case_id: str):
 
         notif = {
             'id': upd_notif_id,
+            'recipientUserId': existing.get('ownerUserId') or '',
             'title': notif_title,
             'message': notif_message,
             'time': now,
@@ -824,6 +977,7 @@ def dispatch_complaint_notice_view(request, case_id: str):
     if cc_complainant:
         db.notifications.insert_one({
             'id': f'notif-{int(time.time() * 1000)}',
+            'recipientUserId': existing.get('ownerUserId') or '',
             'title': f'Copy of Official {notice_type} — {case_id}',
             'message': f'The Commission dispatched "{subject}" to {existing.get("advocateName", "the respondent advocate")} ({status_summary}).',
             'time': now,
@@ -1095,21 +1249,67 @@ def advocates_collection_view(request):
 
     if request.method == 'POST':
         body = _json_body(request)
+        raw_name = (body.get('name') or '').strip()
+        raw_lsk = (body.get('lskNumber') or '').strip()
+        if not raw_name:
+            return JsonResponse({'error': 'Advocate name is required.'}, status=400)
+
+        existing_advs = [strip_mongo_id(a) for a in db.advocates.find({})]
+        all_complaints = [strip_mongo_id(c) for c in db.complaints.find({})]
+        lsk_info = _lookup_advocate_via_lsk_curl(raw_name, raw_lsk, complaints=all_complaints)
+
+        candidate_lsks = {
+            _normalize_lsk_code(raw_lsk),
+            _normalize_lsk_code(lsk_info.get('p105Number', '')),
+            _normalize_lsk_code(lsk_info.get('practiceNumber', '')),
+            _normalize_lsk_code(lsk_info.get('lskNumber', '')),
+        }
+        candidate_lsks.discard('')
+        candidate_names = {
+            _normalize_advocate_name(raw_name),
+            _normalize_advocate_name(lsk_info.get('matchedName', '')),
+        }
+        candidate_names.discard('')
+
+        for existing_adv in existing_advs:
+            ex_lsk = _normalize_lsk_code(existing_adv.get('lskNumber', ''))
+            ex_name = _normalize_advocate_name(existing_adv.get('name', ''))
+            if (ex_lsk and ex_lsk in candidate_lsks) or (ex_name and ex_name in candidate_names):
+                return JsonResponse(
+                    {
+                        'error': (
+                            f"Duplicate advocate record: {existing_adv.get('name')} "
+                            f"({existing_adv.get('lskNumber')}) is already registered in the ACC/LSK ledger."
+                        ),
+                        'existingAdvocate': existing_adv,
+                    },
+                    status=409,
+                )
+
         adv_id = body.get('id') or f'adv-{uuid.uuid4().hex[:6]}'
+        resolved_lsk = raw_lsk or lsk_info.get('p105Number') or lsk_info.get('lskNumber') or 'LSK/PENDING'
+        resolved_firm = (body.get('lawFirm') or '').strip() or lsk_info.get('lawFirm') or 'Not specified'
+        resolved_county = (body.get('county') or '').strip() or lsk_info.get('town') or 'Nairobi'
+        resolved_specs = body.get('specialties') or lsk_info.get('specialties') or ['General Practice']
         new_adv = {
             'id': adv_id,
-            'name': (body.get('name') or '').strip(),
-            'lskNumber': (body.get('lskNumber') or '').strip(),
-            'lawFirm': (body.get('lawFirm') or '').strip(),
-            'county': (body.get('county') or 'Nairobi').strip(),
-            'practisingStatus': body.get('practisingStatus') or 'Valid 2026',
+            'name': raw_name,
+            'lskNumber': resolved_lsk,
+            'lawFirm': resolved_firm,
+            'county': resolved_county,
+            'practisingStatus': body.get('practisingStatus') or (
+                f"Valid {lsk_info.get('practicingYear') or '2026'}"
+                if str(lsk_info.get('practicingStatus') or '').lower() == 'active'
+                else 'Valid 2026'
+            ),
             'admissionYear': int(body.get('admissionYear') or 2020),
-            'specialties': body.get('specialties') or ['General Practice'],
+            'specialties': resolved_specs,
             'activeComplaintsCount': int(body.get('activeComplaintsCount') or 0),
             'resolvedComplaintsCount': int(body.get('resolvedComplaintsCount') or 0),
             'repeatOffenderFlag': bool(body.get('repeatOffenderFlag', False)),
             'riskLevel': body.get('riskLevel') or 'Low',
             'patternNote': body.get('patternNote') or 'Registered in ACC / LSK verification ledger.',
+            'lskVerification': lsk_info,
         }
         db.advocates.insert_one(new_adv)
         _record_audit(
@@ -1118,7 +1318,7 @@ def advocates_collection_view(request):
             action='ADVOCATE_ADDED',
             summary=f"Added {new_adv['name']} ({new_adv['lskNumber']}) to LSK/ACC registry.",
         )
-        return JsonResponse({'advocate': strip_mongo_id(new_adv)}, status=201)
+        return JsonResponse({'advocate': strip_mongo_id(new_adv), 'lskVerification': lsk_info}, status=201)
 
     return JsonResponse({'error': 'Method not allowed'}, status=405)
 
@@ -1190,7 +1390,9 @@ def lsk_live_search_view(request):
 def notifications_collection_view(request):
     db = get_db()
     if request.method == 'GET':
-        items = [strip_mongo_id(n) for n in db.notifications.find({}).sort('time', -1)]
+        authed_citizen = _extract_citizen_user(request)
+        q_filter = {'recipientUserId': authed_citizen['user_id']} if authed_citizen else {}
+        items = [strip_mongo_id(n) for n in db.notifications.find(q_filter).sort('time', -1)]
         return JsonResponse({'notifications': items})
     return JsonResponse({'error': 'Method not allowed'}, status=405)
 
@@ -1201,6 +1403,10 @@ def notification_detail_view(request, notif_id: str):
     existing = strip_mongo_id(db.notifications.find_one({'id': notif_id}))
     if not existing:
         return JsonResponse({'error': 'Notification not found'}, status=404)
+
+    authed_citizen = _extract_citizen_user(request)
+    if authed_citizen and existing.get('recipientUserId') != authed_citizen['user_id']:
+        return JsonResponse({'error': 'Forbidden'}, status=403)
 
     if request.method == 'PATCH':
         body = _json_body(request)
@@ -1220,7 +1426,9 @@ def notifications_mark_all_read_view(request):
     if request.method != 'POST':
         return JsonResponse({'error': 'Method not allowed'}, status=405)
     db = get_db()
-    db.notifications.update_many({}, {'$set': {'read': True}})
+    authed_citizen = _extract_citizen_user(request)
+    q_filter = {'recipientUserId': authed_citizen['user_id']} if authed_citizen else {}
+    db.notifications.update_many(q_filter, {'$set': {'read': True}})
     return JsonResponse({'ok': True})
 
 
@@ -1229,7 +1437,9 @@ def notifications_clear_view(request):
     if request.method != 'DELETE':
         return JsonResponse({'error': 'Method not allowed'}, status=405)
     db = get_db()
-    db.notifications.delete_many({})
+    authed_citizen = _extract_citizen_user(request)
+    q_filter = {'recipientUserId': authed_citizen['user_id']} if authed_citizen else {}
+    db.notifications.delete_many(q_filter)
     return JsonResponse({'ok': True})
 
 
@@ -1325,6 +1535,8 @@ def _sanitize_citizen_user(user_doc: dict) -> dict:
         'national_id': user_doc.get('national_id', ''),
         'county': user_doc.get('county', 'Nairobi'),
         'role': user_doc.get('role', 'Citizen Complainant'),
+        'emailVerified': bool(user_doc.get('emailVerified', False)),
+        'phoneVerified': bool(user_doc.get('phoneVerified', False)),
         'createdAt': user_doc.get('createdAt', ''),
     }
 
@@ -1351,6 +1563,85 @@ def _validate_citizen_password(password: str) -> str:
     return ''
 
 
+def _generate_six_digit_otp() -> str:
+    return f'{secrets.randbelow(900000) + 100000}'
+
+
+def _hash_otp(code: str) -> str:
+    return hashlib.sha256(str(code or '').strip().encode('utf-8')).hexdigest()
+
+
+def _issue_and_send_citizen_otps(db, user_doc: dict, channel: str = 'both') -> dict:
+    """
+    Generate and dispatch:
+    - Email verification clickable link (1-hour expiry)
+    - Phone SMS 6-digit OTP (15-minute expiry)
+    """
+    email = (user_doc.get('email') or '').strip().lower()
+    phone = (user_doc.get('phone') or '').strip()
+    name = user_doc.get('name') or 'Citizen'
+    now_ts = int(time.time())
+
+    updates = {'updatedAt': _now_iso()}
+    dev_email_token = None
+    dev_phone_otp = None
+
+    if channel in ('both', 'email') and not bool(user_doc.get('emailVerified', False)):
+        raw_email_token = secrets.token_urlsafe(32)
+        updates['emailVerifyTokenHash'] = _hash_otp(raw_email_token)
+        updates['emailVerifyExpiresAt'] = now_ts + 3600  # 1 hour
+        frontend_url = (os.getenv('FRONTEND_URL') or 'http://localhost:5173').strip().rstrip('/')
+        verify_link = f'{frontend_url}/?view=verify-account&emailToken={raw_email_token}&email={email}'
+        email_status = get_email_service_status()
+        if email_status.get('configured') and email and '@' in email:
+            send_generic_email(
+                to_email=email,
+                subject='Verify Your ACC Citizen Portal Email Address',
+                message_text=(
+                    f'Hello {name},\n\n'
+                    'Please verify your email address to activate your Advocates Complaints Commission (ACC) Citizen Portal account.\n\n'
+                    f'Click this link (valid for 1 hour):\n{verify_link}\n\n'
+                    'If you did not create this account, you can safely ignore this email.'
+                ),
+                message_html=(
+                    f'<p>Hello <strong>{name}</strong>,</p>'
+                    '<p>Please verify your email address to activate your Advocates Complaints Commission (ACC) Citizen Portal account.</p>'
+                    '<p>Click the button below within <strong>1 hour</strong> to confirm your email address.</p>'
+                ),
+                portal_label='ACC Citizen Portal',
+                cta_url=verify_link,
+                cta_text='Verify Email Address',
+                background=True,
+            )
+        else:
+            dev_email_token = raw_email_token
+
+    if channel in ('both', 'phone') and not bool(user_doc.get('phoneVerified', False)):
+        phone_otp = _generate_six_digit_otp()
+        updates['phoneOtpHash'] = _hash_otp(phone_otp)
+        updates['otpExpiresAt'] = now_ts + 900  # 15 minutes
+        sms_status = get_sms_service_status()
+        phone_norm = normalize_kenyan_phone(phone) if phone else ''
+        if sms_status.get('configured') and len(phone_norm) >= 9:
+            dispatch_with_outbox(
+                channel='sms',
+                kind='sms_text',
+                recipient=phone_norm,
+                payload={
+                    'message': f'ACC Citizen Portal phone verification OTP: {phone_otp}. Expires in 15 minutes.'
+                },
+                background=True,
+            )
+        else:
+            dev_phone_otp = phone_otp
+
+    db.citizen_users.update_one({'user_id': user_doc['user_id']}, {'$set': updates})
+    return {
+        'devEmailToken': dev_email_token,
+        'devPhoneOtp': dev_phone_otp,
+    }
+
+
 @csrf_exempt
 def citizen_register_view(request):
     if request.method != 'POST':
@@ -1368,6 +1659,9 @@ def citizen_register_view(request):
         return JsonResponse({'error': 'Please enter your full name.'}, status=400)
     if not email or not EMAIL_REGEX.match(email):
         return JsonResponse({'error': 'Please enter a valid email address.'}, status=400)
+    phone_digits = re.sub(r'\D', '', phone)
+    if len(phone_digits) < 9:
+        return JsonResponse({'error': 'Please enter a valid mobile phone number for SMS OTP verification.'}, status=400)
     pwd_err = _validate_citizen_password(password)
     if pwd_err:
         return JsonResponse({'error': pwd_err}, status=400)
@@ -1387,33 +1681,217 @@ def citizen_register_view(request):
         'county': county,
         'role': 'Citizen Complainant',
         'password_hash': hash_password(password),
+        'emailVerified': False,
+        'phoneVerified': False,
         'createdAt': now,
         'updatedAt': now,
     }
     db.citizen_users.insert_one(user_doc)
 
-    # Create or seed linked CitizenProfile
+    # Create linked CitizenProfile isolated to this user_id
     base_profile = dict(INITIAL_CITIZEN_PROFILE)
     base_profile.update({
         'user_id': user_id,
         'name': name,
         'email': email,
-        'phone': phone or base_profile.get('phone', ''),
+        'phone': phone,
         'national_id': national_id,
         'county': county,
     })
     db.profiles.update_one({'user_id': user_id}, {'$set': base_profile}, upsert=True)
 
-    public_user = _sanitize_citizen_user(user_doc)
-    token = create_commission_jwt({**public_user, 'id': user_id, 'portal': 'citizen'})
+    otp_meta = _issue_and_send_citizen_otps(db, user_doc, channel='both')
 
     _record_audit(
         actor=name,
         portal='citizen',
         action='CITIZEN_REGISTER',
-        summary=f'{name} ({email}) registered a Citizen Portal account.',
+        summary=f'{name} ({email}) registered a Citizen Portal account (pending Email link & SMS OTP verification).',
     )
-    return JsonResponse({'token': token, 'user': public_user, 'profile': base_profile}, status=201)
+    resp = {
+        'requiresVerification': True,
+        'email': email,
+        'phone': phone,
+        'emailVerified': False,
+        'phoneVerified': False,
+        'message': 'Account created. Please verify your email via the link sent to your inbox and verify your phone using the 6-digit SMS OTP.',
+    }
+    if otp_meta.get('devEmailToken'):
+        resp['devEmailToken'] = otp_meta['devEmailToken']
+    if otp_meta.get('devPhoneOtp'):
+        resp['devPhoneOtp'] = otp_meta['devPhoneOtp']
+    return JsonResponse(resp, status=201)
+
+
+@csrf_exempt
+def citizen_verify_email_link_view(request):
+    """Verify citizen email address using the link token emailed to them."""
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+    body = _json_body(request)
+    email = (body.get('email') or '').strip().lower()
+    raw_token = (body.get('token') or body.get('emailToken') or '').strip()
+    if not email or not raw_token:
+        return JsonResponse({'error': 'Email address and verification link token are required.'}, status=400)
+
+    db = get_db()
+    user_doc = strip_mongo_id(db.citizen_users.find_one({'email': email}))
+    if not user_doc:
+        return JsonResponse({'error': 'Account not found.'}, status=404)
+
+    if not bool(user_doc.get('emailVerified', False)):
+        now_ts = int(time.time())
+        if int(user_doc.get('emailVerifyExpiresAt') or 0) < now_ts:
+            return JsonResponse({'error': 'Email verification link has expired. Please request a new link.'}, status=400)
+        if not hmac.compare_digest(_hash_otp(raw_token), str(user_doc.get('emailVerifyTokenHash') or '')):
+            return JsonResponse({'error': 'Invalid email verification link.'}, status=400)
+        db.citizen_users.update_one(
+            {'user_id': user_doc['user_id']},
+            {
+                '$set': {'emailVerified': True, 'updatedAt': _now_iso()},
+                '$unset': {'emailVerifyTokenHash': '', 'emailVerifyExpiresAt': ''},
+            },
+        )
+        user_doc['emailVerified'] = True
+
+    phone_verified = bool(user_doc.get('phoneVerified', False))
+    public_user = _sanitize_citizen_user(user_doc)
+
+    if phone_verified:
+        token = create_commission_jwt({**public_user, 'id': public_user['user_id'], 'portal': 'citizen'})
+        prof = strip_mongo_id(db.profiles.find_one({'user_id': public_user['user_id']})) or {
+            **INITIAL_CITIZEN_PROFILE,
+            **public_user,
+        }
+        return JsonResponse({
+            'verified': True,
+            'emailVerified': True,
+            'phoneVerified': True,
+            'token': token,
+            'user': public_user,
+            'profile': prof,
+            'message': 'Email and phone verified! Signing you in.',
+        })
+
+    return JsonResponse({
+        'verified': False,
+        'emailVerified': True,
+        'phoneVerified': False,
+        'email': public_user['email'],
+        'phone': public_user['phone'],
+        'message': 'Email verified! Now enter your 6-digit Phone SMS OTP to complete verification.',
+    })
+
+
+@csrf_exempt
+def citizen_verify_otp_view(request):
+    """Verify citizen phone number via 6-digit SMS OTP."""
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+    body = _json_body(request)
+    email = (body.get('email') or '').strip().lower()
+    phone_otp = (body.get('phoneOtp') or '').strip()
+
+    if not email:
+        return JsonResponse({'error': 'Email address is required.'}, status=400)
+
+    db = get_db()
+    user_doc = strip_mongo_id(db.citizen_users.find_one({'email': email}))
+    if not user_doc:
+        return JsonResponse({'error': 'Account not found.'}, status=404)
+
+    email_verified = bool(user_doc.get('emailVerified', False))
+    phone_verified = bool(user_doc.get('phoneVerified', False))
+
+    if not phone_verified:
+        now_ts = int(time.time())
+        if int(user_doc.get('otpExpiresAt') or 0) < now_ts:
+            return JsonResponse({'error': 'Phone SMS OTP has expired. Please request a new code.'}, status=400)
+        if not phone_otp:
+            return JsonResponse({'error': 'Please enter the 6-digit Phone SMS OTP code.'}, status=400)
+        if not hmac.compare_digest(_hash_otp(phone_otp), str(user_doc.get('phoneOtpHash') or '')):
+            return JsonResponse({'error': 'Invalid Phone SMS OTP code.'}, status=400)
+        db.citizen_users.update_one(
+            {'user_id': user_doc['user_id']},
+            {
+                '$set': {'phoneVerified': True, 'updatedAt': _now_iso()},
+                '$unset': {'phoneOtpHash': '', 'otpExpiresAt': ''},
+            },
+        )
+        user_doc['phoneVerified'] = True
+        phone_verified = True
+
+    public_user = _sanitize_citizen_user(user_doc)
+    if email_verified and phone_verified:
+        token = create_commission_jwt({**public_user, 'id': public_user['user_id'], 'portal': 'citizen'})
+        prof = strip_mongo_id(db.profiles.find_one({'user_id': public_user['user_id']})) or {
+            **INITIAL_CITIZEN_PROFILE,
+            **public_user,
+        }
+        _record_audit(
+            actor=public_user['name'],
+            portal='citizen',
+            action='CITIZEN_VERIFIED',
+            summary=f"{public_user['name']} completed Email link & Phone SMS OTP verification.",
+        )
+        return JsonResponse({
+            'verified': True,
+            'emailVerified': True,
+            'phoneVerified': True,
+            'token': token,
+            'user': public_user,
+            'profile': prof,
+            'message': 'Phone and email verified! Signing you in.',
+        })
+
+    return JsonResponse({
+        'verified': False,
+        'emailVerified': email_verified,
+        'phoneVerified': True,
+        'email': public_user['email'],
+        'phone': public_user['phone'],
+        'message': 'Phone number verified! Please click the verification link sent to your email to finish.',
+    })
+
+
+@csrf_exempt
+def citizen_resend_otp_view(request):
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+    body = _json_body(request)
+    email = (body.get('email') or '').strip().lower()
+    channel = (body.get('channel') or 'both').strip().lower()
+    if channel not in ('both', 'email', 'phone'):
+        channel = 'both'
+
+    if not email:
+        return JsonResponse({'error': 'Email address is required.'}, status=400)
+
+    db = get_db()
+    user_doc = strip_mongo_id(db.citizen_users.find_one({'email': email}))
+    if not user_doc:
+        return JsonResponse({'message': 'If an account exists, fresh verification instructions have been sent.'})
+
+    otp_meta = _issue_and_send_citizen_otps(db, user_doc, channel=channel)
+    resp = {
+        'message': (
+            'Fresh email verification link sent.'
+            if channel == 'email'
+            else 'Fresh SMS OTP sent to your phone.'
+            if channel == 'phone'
+            else 'Fresh email verification link and SMS OTP sent.'
+        ),
+        'emailVerified': bool(user_doc.get('emailVerified', False)),
+        'phoneVerified': bool(user_doc.get('phoneVerified', False)),
+    }
+    if otp_meta.get('devEmailToken'):
+        resp['devEmailToken'] = otp_meta['devEmailToken']
+    if otp_meta.get('devPhoneOtp'):
+        resp['devPhoneOtp'] = otp_meta['devPhoneOtp']
+    return JsonResponse(resp)
 
 
 @csrf_exempt
@@ -1434,6 +1912,24 @@ def citizen_login_view(request):
     user_doc = strip_mongo_id(db.citizen_users.find_one({'email': email}))
     if not user_doc or not verify_password(password, user_doc.get('password_hash', '')):
         return JsonResponse({'error': 'Invalid email address or password.'}, status=401)
+
+    email_verified = bool(user_doc.get('emailVerified', False))
+    phone_verified = bool(user_doc.get('phoneVerified', False))
+    if not email_verified or not phone_verified:
+        otp_meta = _issue_and_send_citizen_otps(db, user_doc, channel='both')
+        resp = {
+            'error': 'Please verify your email address (via link) and phone number (via SMS OTP) before continuing.',
+            'requiresVerification': True,
+            'email': user_doc.get('email', email),
+            'phone': user_doc.get('phone', ''),
+            'emailVerified': email_verified,
+            'phoneVerified': phone_verified,
+        }
+        if otp_meta.get('devEmailToken'):
+            resp['devEmailToken'] = otp_meta['devEmailToken']
+        if otp_meta.get('devPhoneOtp'):
+            resp['devPhoneOtp'] = otp_meta['devPhoneOtp']
+        return JsonResponse(resp, status=403)
 
     public_user = _sanitize_citizen_user(user_doc)
     token = create_commission_jwt({**public_user, 'id': public_user['user_id'], 'portal': 'citizen'})
@@ -1583,6 +2079,19 @@ def citizen_profile_view(request):
         body = _json_body(request)
         body['user_id'] = target_uid
         db.profiles.update_one({'user_id': target_uid}, {'$set': body}, upsert=True)
+        if authed:
+            user_sync = {}
+            if body.get('name'):
+                user_sync['name'] = str(body['name']).strip()
+            if body.get('phone') is not None:
+                user_sync['phone'] = str(body['phone']).strip()
+            if body.get('national_id') is not None:
+                user_sync['national_id'] = str(body['national_id']).strip()
+            if body.get('county'):
+                user_sync['county'] = str(body['county']).strip()
+            if user_sync:
+                user_sync['updatedAt'] = _now_iso()
+                db.citizen_users.update_one({'user_id': target_uid}, {'$set': user_sync})
         prof = strip_mongo_id(db.profiles.find_one({'user_id': target_uid}))
         return JsonResponse({'profile': prof})
 
@@ -2168,6 +2677,32 @@ def commission_analytics_view(request):
 # ==============================================================================
 # 6B. CERTIFICATES OF GOOD STANDING (AUTOMATED & VERIFIABLE)
 # ==============================================================================
+def _notify_commission_staff_for_certificate(
+    title: str,
+    message: str,
+    notif_type: str = 'info',
+    cert_id: str = '',
+) -> None:
+    """Create In-App staff notifications for active Commission staff handling Good Standing / Advocates."""
+    try:
+        comm_db = get_commission_db()
+        for s in comm_db.staff.find({}):
+            if s.get('status', 'active') != 'active':
+                continue
+            is_main = bool(s.get('is_main_admin')) or s.get('id') == 'staff-root-admin'
+            perms = s.get('permissions') or []
+            if is_main or s.get('access_level') == 'full' or 'advocates' in perms:
+                _create_staff_notification(
+                    recipient_id=s.get('id', ''),
+                    title=title,
+                    message=message,
+                    notif_type=notif_type,
+                    case_id=cert_id,
+                )
+    except Exception:
+        pass
+
+
 @csrf_exempt
 def certificates_collection_view(request):
     db = get_db()
@@ -2187,15 +2722,80 @@ def certificates_collection_view(request):
         if not advocate_name or not lsk_number:
             return JsonResponse({'error': 'Advocate name and LSK / P.105 number are required.'}, status=400)
 
-        # Automated ACC screening against active complaints & Tribunal sanctions
         complaints = [strip_mongo_id(c) for c in db.complaints.find({})]
-        lsk_low = lsk_number.lower()
-        name_low = advocate_name.replace('Adv.', '').strip().lower()
-        matching_cases = [
-            c for c in complaints
-            if (str(c.get('advocateLskNumber') or '').strip().lower() == lsk_low)
-            or (name_low and name_low in str(c.get('advocateName') or '').lower())
-        ]
+
+        # 1. Live LSK curl check for canonical advocate information (P.105, practice no, law firm, status)
+        lsk_info = _lookup_advocate_via_lsk_curl(advocate_name, lsk_number, complaints=complaints)
+        if lsk_info.get('verified'):
+            if not law_firm and lsk_info.get('lawFirm'):
+                law_firm = lsk_info['lawFirm']
+
+        # Build canonical identifiers for strict duplicate-lawyer prevention
+        candidate_lsks = {
+            _normalize_lsk_code(lsk_number),
+            _normalize_lsk_code(lsk_info.get('p105Number', '')),
+            _normalize_lsk_code(lsk_info.get('practiceNumber', '')),
+            _normalize_lsk_code(lsk_info.get('lskNumber', '')),
+        }
+        candidate_lsks.discard('')
+        candidate_names = {
+            _normalize_advocate_name(advocate_name),
+            _normalize_advocate_name(lsk_info.get('matchedName', '')),
+        }
+        candidate_names.discard('')
+
+        # 2. Prevent duplicate Pending / Approved submissions for the same lawyer
+        existing_certs = [strip_mongo_id(x) for x in db.certificates.find({})]
+        for ex in existing_certs:
+            ex_status = str(ex.get('status') or '')
+            if ex_status not in ('Pending', 'Approved'):
+                continue
+            ex_lsk_meta = ex.get('lskVerification') or {}
+            ex_lsks = {
+                _normalize_lsk_code(ex.get('lskNumber', '')),
+                _normalize_lsk_code(ex_lsk_meta.get('p105Number', '')),
+                _normalize_lsk_code(ex_lsk_meta.get('practiceNumber', '')),
+                _normalize_lsk_code(ex_lsk_meta.get('lskNumber', '')),
+            }
+            ex_lsks.discard('')
+            ex_names = {
+                _normalize_advocate_name(ex.get('advocateName', '')),
+                _normalize_advocate_name(ex_lsk_meta.get('matchedName', '')),
+            }
+            ex_names.discard('')
+
+            same_lsk = bool(candidate_lsks and ex_lsks and (candidate_lsks & ex_lsks))
+            same_name = bool(candidate_names and ex_names and (candidate_names & ex_names))
+            if same_lsk or same_name:
+                return JsonResponse(
+                    {
+                        'error': (
+                            f"Duplicate submission blocked: A {ex_status} Certificate of Good Standing "
+                            f"({ex.get('id')}, Verification Code: {ex.get('verificationCode')}) already exists for "
+                            f"{ex.get('advocateName')} ({ex.get('lskNumber')})."
+                        ),
+                        'duplicateCertificate': ex,
+                        'lskVerification': lsk_info,
+                    },
+                    status=409,
+                )
+
+        # 3. Automated ACC screening against active complaints & Tribunal sanctions (using both submitted + LSK canonical IDs)
+        matching_cases = []
+        for c in complaints:
+            c_lsk_meta = c.get('lskVerification') or {}
+            c_lsks = {
+                _normalize_lsk_code(c.get('advocateLskNumber', '')),
+                _normalize_lsk_code(c_lsk_meta.get('p105Number', '')),
+                _normalize_lsk_code(c_lsk_meta.get('practiceNumber', '')),
+            }
+            c_lsks.discard('')
+            c_name = _normalize_advocate_name(c.get('advocateName', ''))
+            if (candidate_lsks and c_lsks and (candidate_lsks & c_lsks)) or (
+                c_name and any(cn and (cn in c_name or c_name in cn) for cn in candidate_names)
+            ):
+                matching_cases.append(c)
+
         active_complaints = [c for c in matching_cases if int(c.get('stageIndex') or 0) < 4]
         sanctioned = [
             c for c in matching_cases
@@ -2204,17 +2804,27 @@ def certificates_collection_view(request):
         ]
 
         clearance_eligible = len(active_complaints) == 0 and len(sanctioned) == 0
+        lsk_firm = (lsk_info.get('lawFirm') or '').strip()
+        lsk_firm_suffix = f' • {lsk_firm}' if lsk_firm else ''
+        lsk_status_note = (
+            f" LSK Live Roll: {lsk_info.get('practicingStatus')} ({lsk_info.get('practicingYear') or 'current'}){lsk_firm_suffix}."
+            if lsk_info.get('verified')
+            else ' LSK Live Roll: No direct match returned; verify practising status manually.'
+        )
         screening_note = (
-            'Clear: No pending ACC complaints or active Disciplinary Tribunal sanctions on record.'
+            'Clear: No pending ACC complaints or active Disciplinary Tribunal sanctions on record.' + lsk_status_note
             if clearance_eligible
-            else f'Hold for Counsel Review: {len(active_complaints)} active complaint(s) and {len(sanctioned)} Tribunal sanction(s) found.'
+            else f'Hold for Counsel Review: {len(active_complaints)} active complaint(s) and {len(sanctioned)} Tribunal sanction(s) found.' + lsk_status_note
         )
 
         now = _now_iso()
         cert_id = f"CGS-2026-{int(time.time()) % 9000 + 1000}"
         verification_code = f"ACC-CGS-2026-{uuid.uuid4().hex[:6].upper()}"
+        authed_citizen = _extract_citizen_user(request)
+        cert_owner_uid = authed_citizen['user_id'] if authed_citizen else ''
         cert_doc = {
             'id': cert_id,
+            'ownerUserId': cert_owner_uid,
             'verificationCode': verification_code,
             'advocateName': advocate_name,
             'lskNumber': lsk_number,
@@ -2227,6 +2837,7 @@ def certificates_collection_view(request):
             'autoScreeningNote': screening_note,
             'activeComplaintsCount': len(active_complaints),
             'activeCaseIds': [c.get('id') for c in active_complaints],
+            'lskVerification': lsk_info,
             'requestedAt': now,
             'updatedAt': now,
             'issuedAt': None,
@@ -2234,13 +2845,57 @@ def certificates_collection_view(request):
             'reviewNote': '',
         }
         db.certificates.insert_one(cert_doc)
+
+        # 4. Wire In-App (User + Commission), Email, and SMS notifications
+        profile_uid = cert_owner_uid or 'dejury_portal_guest'
+        profile = strip_mongo_id(db.profiles.find_one({'user_id': profile_uid})) or INITIAL_CITIZEN_PROFILE
+
+        notif_id = f'notif-cgs-{int(time.time() * 1000)}'
+        dispatch_res = dispatch_certificate_requested_notifications(
+            cert=cert_doc,
+            profile=profile,
+            notification_id=notif_id,
+        )
+        channels_dispatched = dispatch_res.get('channelsDispatched') or ['In-App']
+
+        user_notif = {
+            'id': notif_id,
+            'recipientUserId': cert_owner_uid,
+            'title': f'Certificate of Good Standing Requested — {cert_id}',
+            'message': (
+                f'Request for {advocate_name} ({lsk_number}) received. '
+                f'Verification Code: {verification_code}. {screening_note}'
+            ),
+            'time': now,
+            'type': 'info' if clearance_eligible else 'warning',
+            'read': False,
+            'caseId': cert_id,
+            'channelsDispatched': channels_dispatched,
+        }
+        db.notifications.insert_one(user_notif)
+
+        _notify_commission_staff_for_certificate(
+            title=f'New Good Standing Request: {cert_id}',
+            message=f'{advocate_name} ({lsk_number}) requested a Certificate of Good Standing. {screening_note}',
+            notif_type='info' if clearance_eligible else 'warning',
+            cert_id=cert_id,
+        )
+
         _record_audit(
             actor=advocate_name,
             portal='citizen',
             action='GOOD_STANDING_REQUESTED',
             summary=f'Requested Certificate of Good Standing ({cert_id}) for {advocate_name} ({lsk_number}). {screening_note}',
         )
-        return JsonResponse({'certificate': strip_mongo_id(cert_doc)}, status=201)
+        return JsonResponse(
+            {
+                'certificate': strip_mongo_id(cert_doc),
+                'notification': strip_mongo_id(user_notif),
+                'channelsDispatched': channels_dispatched,
+                'lskVerification': lsk_info,
+            },
+            status=201,
+        )
 
     return JsonResponse({'error': 'Method not allowed'}, status=405)
 
@@ -2273,13 +2928,54 @@ def certificate_detail_view(request, cert_id: str):
             updates['issuedAt'] = now
         db.certificates.update_one({'id': cert_id}, {'$set': updates})
         updated = strip_mongo_id(db.certificates.find_one({'id': cert_id}))
+
+        # Wire In-App (User + Commission), Email, and SMS notifications on Approved / Declined
+        cert_owner_uid = existing.get('ownerUserId') or ''
+        profile = strip_mongo_id(db.profiles.find_one({'user_id': cert_owner_uid or 'dejury_portal_guest'})) or INITIAL_CITIZEN_PROFILE
+        notif_id = f'notif-cgs-dec-{int(time.time() * 1000)}'
+        dispatch_res = dispatch_certificate_decision_notifications(
+            cert=updated,
+            reviewer=reviewer,
+            profile=profile,
+            notification_id=notif_id,
+        )
+        channels_dispatched = dispatch_res.get('channelsDispatched') or ['In-App']
+
+        user_notif = {
+            'id': notif_id,
+            'recipientUserId': cert_owner_uid,
+            'title': f'Certificate of Good Standing {status} — {cert_id}',
+            'message': (
+                f'Your Certificate of Good Standing for {updated.get("advocateName")} ({updated.get("lskNumber")}) '
+                f'has been {status} by {reviewer}. '
+                f'{("Verification Code: " + str(updated.get("verificationCode")) + ". ") if status == "Approved" else ""}'
+                f'{updated.get("reviewNote") or ""}'
+            ).strip(),
+            'time': now,
+            'type': 'success' if status == 'Approved' else 'warning',
+            'read': False,
+            'caseId': cert_id,
+            'channelsDispatched': channels_dispatched,
+        }
+        db.notifications.insert_one(user_notif)
+
+        _notify_commission_staff_for_certificate(
+            title=f'Good Standing {status}: {cert_id}',
+            message=f'{reviewer} marked {updated.get("advocateName")} ({updated.get("lskNumber")}) as {status}.',
+            notif_type='success' if status == 'Approved' else 'warning',
+            cert_id=cert_id,
+        )
+
         _record_audit(
             actor=reviewer,
             portal='commission',
             action=f'GOOD_STANDING_{status.upper()}',
             summary=f'{reviewer} marked Certificate {cert_id} ({updated.get("advocateName")}) as {status}.',
         )
-        return JsonResponse({'certificate': updated})
+        return JsonResponse({
+            'certificate': updated,
+            'channelsDispatched': channels_dispatched,
+        })
 
     return JsonResponse({'error': 'Method not allowed'}, status=405)
 

@@ -248,25 +248,39 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
 
   // =========================================================================
   // STEP 1: PERSONAL DETAILS (PDF Section One: Q1–Q7)
+  // Auto-filled from registered Citizen Profile (fully editable by user)
   // =========================================================================
+  const isRealCitizen = Boolean(user?.user_id && user.user_id !== 'dejury_portal_guest');
+  const parsedUserName = (() => {
+    if (!isRealCitizen || !user?.name) return { firstName: '', otherNames: '', surname: '' };
+    const parts = user.name.trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 1) return { firstName: parts[0], otherNames: '', surname: '' };
+    if (parts.length === 2) return { firstName: parts[0], otherNames: '', surname: parts[1] };
+    return {
+      firstName: parts[0],
+      otherNames: parts.slice(1, -1).join(' '),
+      surname: parts[parts.length - 1]
+    };
+  })();
+
   const [titlePrefix, setTitlePrefix] = useState<string>(d.titlePrefix || 'Mr');
   const [titleOtherText, setTitleOtherText] = useState<string>(d.titleOtherText || '');
-  const [surname, setSurname] = useState<string>(d.surname || '');
-  const [firstName, setFirstName] = useState<string>(d.firstName || '');
-  const [otherNames, setOtherNames] = useState<string>(d.otherNames || '');
-  const [idNumber, setIdNumber] = useState<string>(d.idNumber || '');
+  const [surname, setSurname] = useState<string>(d.surname ?? parsedUserName.surname);
+  const [firstName, setFirstName] = useState<string>(d.firstName ?? parsedUserName.firstName);
+  const [otherNames, setOtherNames] = useState<string>(d.otherNames ?? parsedUserName.otherNames);
+  const [idNumber, setIdNumber] = useState<string>(d.idNumber ?? (isRealCitizen ? user.national_id || '' : ''));
   const [postalAddress, setPostalAddress] = useState<string>(d.postalAddress || d.address || '');
   const [physicalAddress, setPhysicalAddress] = useState<string>(d.physicalAddress || '');
   const [town, setTown] = useState<string>(d.town || '');
-  const [county, setCounty] = useState<string>(d.county || '');
+  const [county, setCounty] = useState<string>(d.county ?? (isRealCitizen ? user.county || '' : ''));
   const [subCounty, setSubCounty] = useState<string>(d.subCounty || '');
   const [division, setDivision] = useState<string>(d.division || '');
   const [location, setLocation] = useState<string>(d.location || '');
   const [subLocation, setSubLocation] = useState<string>(d.subLocation || '');
-  const [mobilePhone, setMobilePhone] = useState<string>(d.mobilePhone || '');
+  const [mobilePhone, setMobilePhone] = useState<string>(d.mobilePhone ?? (isRealCitizen ? user.phone || '' : ''));
   const [officePhone, setOfficePhone] = useState<string>(d.officePhone || '');
   const [homePhone, setHomePhone] = useState<string>(d.homePhone || '');
-  const [email, setEmail] = useState<string>(d.email || '');
+  const [email, setEmail] = useState<string>(d.email ?? (isRealCitizen ? user.email || '' : ''));
   const [onBehalfOfAnother, setOnBehalfOfAnother] = useState<boolean>(Boolean(d.onBehalfOfAnother));
   const [representedPerson, setRepresentedPerson] = useState<string>(d.representedPerson || '');
   const [reasonOnBehalf, setReasonOnBehalf] = useState<string>(d.reasonOnBehalf || '');
@@ -1104,13 +1118,34 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
           issues.push({ step: 2, fieldId: 'field-law-firm', message: 'Please enter the Law Firm name.' });
         }
       } else {
-        if (!advocateSurname.trim() && !advocateFirstName.trim() && !lawFirmName.trim()) {
+        if (!advocateSurname.trim()) {
           issues.push({
             step: 2,
             fieldId: 'field-adv-surname',
-            message: 'Please enter the Respondent’s / Advocate’s name or Law Firm name.'
+            message: 'Advocate’s / Respondent’s Surname is required.'
           });
         }
+        if (!advocateFirstName.trim()) {
+          issues.push({
+            step: 2,
+            fieldId: 'field-adv-first-name',
+            message: 'Advocate’s / Respondent’s First Name is required.'
+          });
+        }
+      }
+      if (!advocateMobilePhone.trim() && !advocateOfficePhone.trim()) {
+        issues.push({
+          step: 2,
+          fieldId: 'field-adv-mobile-phone',
+          message: 'Please enter the Advocate’s Mobile or Office telephone number.'
+        });
+      }
+      if (!advocateEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(advocateEmail.trim())) {
+        issues.push({
+          step: 2,
+          fieldId: 'field-adv-email',
+          message: 'A valid Advocate’s / Law Firm Email Address is required (Q8g).'
+        });
       }
       if (relationshipToAdvocate === 'Other' && !relationshipOtherText.trim()) {
         issues.push({
@@ -1255,8 +1290,15 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
 
   const isStepComplete = (step: number) => collectStepIssues(step).length === 0;
 
-  // Keep Next, Back, and Step Jump completely non-blocking per user requirement
+  // Enforce sequential step completion: previous/current step must be filled before advancing
   const handleNext = () => {
+    const stepIssues = collectStepIssues(currentStep);
+    if (stepIssues.length > 0) {
+      setValidationIssues(stepIssues);
+      jumpToField(currentStep, stepIssues[0].fieldId);
+      return;
+    }
+    setValidationIssues([]);
     const next = Math.min(FORM_STEPS.length, currentStep + 1);
     if (next === 6 && !signatureName.trim() && (firstName.trim() || surname.trim())) {
       setSignatureName(`${firstName} ${otherNames} ${surname}`.replace(/\s+/g, ' ').trim().toUpperCase());
@@ -1266,11 +1308,23 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
   };
 
   const handleBack = () => {
+    setValidationIssues([]);
     setCurrentStep((prev) => Math.max(1, prev - 1));
     scrollTop();
   };
 
   const handleStepClick = (targetStep: number) => {
+    if (targetStep > currentStep) {
+      for (let s = 1; s < targetStep; s++) {
+        const issues = collectStepIssues(s);
+        if (issues.length > 0) {
+          setValidationIssues(issues);
+          jumpToField(s, issues[0].fieldId);
+          return;
+        }
+      }
+    }
+    setValidationIssues([]);
     if (targetStep === 6 && !signatureName.trim() && (firstName.trim() || surname.trim())) {
       setSignatureName(`${firstName} ${otherNames} ${surname}`.replace(/\s+/g, ' ').trim().toUpperCase());
     }
@@ -2837,23 +2891,32 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="form-label" htmlFor="field-adv-mobile-phone">{t('Mobile Telephone', 'Simu ya Mkono')}</label>
+                      <label className="form-label" htmlFor="field-adv-mobile-phone">{t('Mobile Telephone *', 'Simu ya Mkono *')}</label>
                       <input
                         id="field-adv-mobile-phone"
                         type="tel"
                         className="form-input"
+                        placeholder="e.g., +254712345678"
                         value={advocateMobilePhone}
-                        onChange={(e) => setAdvocateMobilePhone(e.target.value)}
+                        onChange={(e) => {
+                          setAdvocateMobilePhone(e.target.value);
+                          clearFieldError('field-adv-mobile-phone');
+                        }}
                       />
                     </div>
                     <div>
-                      <label className="form-label" htmlFor="field-adv-email">{t('Q8(g). Advocate’s Email Address', 'S8(g). Anwani ya Barua Pepe ya Wakili')}</label>
+                      <label className="form-label" htmlFor="field-adv-email">{t('Q8(g). Advocate’s Email Address *', 'S8(g). Anwani ya Barua Pepe ya Wakili *')}</label>
                       <input
                         id="field-adv-email"
                         type="email"
+                        required
                         className="form-input"
+                        placeholder="e.g., advocate@lawfirm.co.ke"
                         value={advocateEmail}
-                        onChange={(e) => setAdvocateEmail(e.target.value)}
+                        onChange={(e) => {
+                          setAdvocateEmail(e.target.value);
+                          clearFieldError('field-adv-email');
+                        }}
                       />
                     </div>
                   </div>

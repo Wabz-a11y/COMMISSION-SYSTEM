@@ -460,8 +460,223 @@ def dispatch_official_notice_sync(
     }
 
 
+def dispatch_certificate_requested_notifications(
+    cert: Dict[str, Any],
+    profile: Optional[Dict[str, Any]] = None,
+    notification_id: str = "",
+) -> Dict[str, Any]:
+    """Dispatch In-App + Email + SMS notifications when a Certificate of Good Standing is requested."""
+    report: Dict[str, Any] = {"in_app": {"success": True}}
+    channels_used: List[str] = ["In-App"]
+
+    cert_id = cert.get("id") or ""
+    verif_code = cert.get("verificationCode") or ""
+    adv_name = cert.get("advocateName") or "Advocate"
+    lsk_no = cert.get("lskNumber") or ""
+    screening = cert.get("autoScreeningNote") or ""
+    lsk_info = cert.get("lskVerification") or {}
+    lsk_summary = (
+        f"LSK Live Check: {lsk_info.get('practicingStatus', 'Verified')} ({lsk_info.get('practicingYear', '')})"
+        if lsk_info.get("verified")
+        else "LSK Live Check: Pending manual confirmation"
+    )
+
+    prof = profile or {}
+    target_email = (cert.get("email") or prof.get("email") or "").strip()
+    target_phone = (cert.get("phone") or prof.get("phone") or "").strip()
+    frontend_url = (os.getenv("FRONTEND_URL") or "http://localhost:5173").strip().rstrip("/")
+    commission_url = (os.getenv("COMMISSION_URL") or "http://localhost:5174").strip().rstrip("/")
+
+    if target_email and "@" in target_email:
+        res = dispatch_with_outbox(
+            channel="email",
+            kind="generic",
+            recipient=target_email,
+            payload={
+                "subject": f"ACC Certificate of Good Standing Request Received — {cert_id}",
+                "message_text": (
+                    f"Dear {adv_name},\n\n"
+                    f"Your request for an Advocates Complaints Commission (ACC) Certificate of Good Standing has been received.\n\n"
+                    f"Request Reference: {cert_id}\n"
+                    f"Verification Code: {verif_code}\n"
+                    f"LSK / P.105 No: {lsk_no}\n"
+                    f"Purpose: {cert.get('purpose') or 'General Standing'}\n"
+                    f"ACC Screening: {screening}\n"
+                    f"{lsk_summary}\n\n"
+                    f"You will be notified via Email, SMS, and In-App once Commission Counsel completes review."
+                ),
+                "portal_label": "ACC Citizen & Advocate Portal",
+                "cta_url": frontend_url,
+                "cta_text": "Open ACC Portal",
+            },
+            notification_id=notification_id,
+            case_id=cert_id,
+            background=True,
+        )
+        report["email"] = res
+        channels_used.append("Email")
+
+    if target_phone:
+        phone_norm = normalize_kenyan_phone(target_phone)
+        if len(phone_norm) >= 9:
+            sms_msg = (
+                f"ACC Good Standing ({cert_id}): Request received for {adv_name} ({lsk_no}). "
+                f"Verification Code: {verif_code}. Status: Pending Counsel review."
+            )
+            res = dispatch_with_outbox(
+                channel="sms",
+                kind="sms_text",
+                recipient=phone_norm,
+                payload={"message": sms_msg},
+                notification_id=notification_id,
+                case_id=cert_id,
+                background=True,
+            )
+            report["sms"] = res
+            channels_used.append("SMS")
+
+    # Notify Commission admin/duty channels if configured
+    admin_email = (os.getenv("COMMISSION_ADMIN_EMAIL") or "").strip()
+    if admin_email and "@" in admin_email:
+        report["commission_email"] = dispatch_with_outbox(
+            channel="email",
+            kind="generic",
+            recipient=admin_email,
+            payload={
+                "subject": f"[ACC Desk] New Good Standing Request — {cert_id} ({adv_name})",
+                "message_text": (
+                    f"A new Certificate of Good Standing request requires review.\n\n"
+                    f"Request ID: {cert_id}\n"
+                    f"Advocate: {adv_name} ({lsk_no})\n"
+                    f"Law Firm: {cert.get('lawFirm') or 'N/A'}\n"
+                    f"ACC Auto-Screen: {screening}\n"
+                    f"{lsk_summary}\n"
+                ),
+                "portal_label": "ACC Commission Operations Console",
+                "cta_url": commission_url,
+                "cta_text": "Review in Good Standing Desk",
+            },
+            case_id=cert_id,
+            background=True,
+        )
+
+    admin_phone = (
+        os.getenv("COMMISSION_ADMIN_PHONE")
+        or os.getenv("ACC_SUPPORT_PHONE")
+        or ""
+    ).strip()
+    if admin_phone:
+        admin_norm = normalize_kenyan_phone(admin_phone)
+        if len(admin_norm) >= 9:
+            report["commission_sms"] = dispatch_with_outbox(
+                channel="sms",
+                kind="sms_text",
+                recipient=admin_norm,
+                payload={
+                    "message": f"ACC Desk: New Good Standing request {cert_id} for {adv_name} ({lsk_no}). {screening[:110]}"
+                },
+                case_id=cert_id,
+                background=True,
+            )
+
+    return {"channelsDispatched": channels_used, "deliveryReport": report}
+
+
+def dispatch_certificate_decision_notifications(
+    cert: Dict[str, Any],
+    reviewer: str,
+    profile: Optional[Dict[str, Any]] = None,
+    notification_id: str = "",
+) -> Dict[str, Any]:
+    """Dispatch In-App + Email + SMS notifications when a Certificate of Good Standing is Approved or Declined."""
+    report: Dict[str, Any] = {"in_app": {"success": True}}
+    channels_used: List[str] = ["In-App"]
+
+    cert_id = cert.get("id") or ""
+    verif_code = cert.get("verificationCode") or ""
+    adv_name = cert.get("advocateName") or "Advocate"
+    lsk_no = cert.get("lskNumber") or ""
+    status = cert.get("status") or "Updated"
+    review_note = (cert.get("reviewNote") or "").strip()
+
+    prof = profile or {}
+    target_email = (cert.get("email") or prof.get("email") or "").strip()
+    target_phone = (cert.get("phone") or prof.get("phone") or "").strip()
+    frontend_url = (os.getenv("FRONTEND_URL") or "http://localhost:5173").strip().rstrip("/")
+
+    if target_email and "@" in target_email:
+        if status == "Approved":
+            subject = f"APPROVED: ACC Certificate of Good Standing Issued — {verif_code}"
+            body_text = (
+                f"Dear {adv_name},\n\n"
+                f"Your ACC Certificate of Good Standing has been APPROVED and issued.\n\n"
+                f"Certificate Ref: {cert_id}\n"
+                f"Public Verification Code: {verif_code}\n"
+                f"LSK / P.105 No: {lsk_no}\n"
+                f"Authorized By: {reviewer}\n"
+                f"Note: {review_note or 'Cleared against ACC complaints docket.'}\n\n"
+                f"Anyone can verify this certificate online using code {verif_code}."
+            )
+        else:
+            subject = f"ACC Certificate of Good Standing Update ({status}) — {cert_id}"
+            body_text = (
+                f"Dear {adv_name},\n\n"
+                f"Your ACC Certificate of Good Standing request ({cert_id}) has been marked as {status}.\n\n"
+                f"LSK / P.105 No: {lsk_no}\n"
+                f"Reviewed By: {reviewer}\n"
+                f"Reason / Note: {review_note or cert.get('autoScreeningNote') or 'Contact ACC Registry for details.'}\n"
+            )
+        res = dispatch_with_outbox(
+            channel="email",
+            kind="generic",
+            recipient=target_email,
+            payload={
+                "subject": subject,
+                "message_text": body_text,
+                "portal_label": "ACC Citizen & Advocate Portal",
+                "cta_url": frontend_url,
+                "cta_text": "Verify / View on ACC Portal",
+            },
+            notification_id=notification_id,
+            case_id=cert_id,
+            background=True,
+        )
+        report["email"] = res
+        channels_used.append("Email")
+
+    if target_phone:
+        phone_norm = normalize_kenyan_phone(target_phone)
+        if len(phone_norm) >= 9:
+            if status == "Approved":
+                sms_msg = (
+                    f"ACC Good Standing APPROVED ({cert_id}): Certificate issued for {adv_name} ({lsk_no}). "
+                    f"Public Verification Code: {verif_code}."
+                )
+            else:
+                short_reason = (review_note or cert.get("autoScreeningNote") or "Pending active docket matters")[:120]
+                sms_msg = (
+                    f"ACC Good Standing {status.upper()} ({cert_id}) for {adv_name} ({lsk_no}). "
+                    f"Note: {short_reason}"
+                )
+            res = dispatch_with_outbox(
+                channel="sms",
+                kind="sms_text",
+                recipient=phone_norm,
+                payload={"message": sms_msg},
+                notification_id=notification_id,
+                case_id=cert_id,
+                background=True,
+            )
+            report["sms"] = res
+            channels_used.append("SMS")
+
+    return {"channelsDispatched": channels_used, "deliveryReport": report}
+
+
 __all__ = [
     "dispatch_case_updated_notifications",
+    "dispatch_certificate_decision_notifications",
+    "dispatch_certificate_requested_notifications",
     "dispatch_complaint_filed_notifications",
     "dispatch_official_notice_sync",
     "dispatch_staff_welcome_notification",

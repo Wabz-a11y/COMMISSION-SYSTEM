@@ -15,6 +15,7 @@ import {
   CITIZEN_TOKEN_STORAGE_KEY,
   CITIZEN_USER_STORAGE_KEY,
   citizenMeApi,
+  citizenResendOtpApi,
   clearAllNotificationsApi,
   createComplaintApi,
   deleteNotificationApi,
@@ -32,9 +33,11 @@ import { DashboardPage } from './pages/DashboardPage';
 import { SubmitComplaintPage } from './pages/SubmitComplaintPage';
 import { MyComplaintsPage } from './pages/MyComplaintsPage';
 import { AdvocateVerifyPage } from './pages/AdvocateVerifyPage';
+import { ProfilePage } from './pages/ProfilePage';
 import { HomePage, PublicAuthView } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
+import { VerifyAccountPage, VerifyAccountParams } from './pages/VerifyAccountPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import './styles/globals.css';
@@ -43,28 +46,33 @@ function resolveInitialPublicRoute(): {
   view: PublicAuthView;
   resetToken: string;
   resetEmail: string;
+  emailVerifyToken: string;
 } {
   try {
     const params = new URLSearchParams(window.location.search);
     const qView = (params.get('view') || '').toLowerCase();
     const path = (window.location.pathname || '').replace(/\/+$/, '').toLowerCase();
     const token = params.get('token') || '';
+    const emailToken = params.get('emailToken') || '';
     const email = params.get('email') || '';
 
+    if (qView === 'verify-account' || path === '/verify-account' || emailToken) {
+      return { view: 'verify-account', resetToken: '', resetEmail: email, emailVerifyToken: emailToken };
+    }
     if (qView === 'reset-password' || path === '/reset-password') {
-      return { view: 'reset-password', resetToken: token, resetEmail: email };
+      return { view: 'reset-password', resetToken: token, resetEmail: email, emailVerifyToken: '' };
     }
     if (qView === 'forgot-password' || path === '/forgot-password') {
-      return { view: 'forgot-password', resetToken: '', resetEmail: '' };
+      return { view: 'forgot-password', resetToken: '', resetEmail: '', emailVerifyToken: '' };
     }
     if (qView === 'register' || path === '/register') {
-      return { view: 'register', resetToken: '', resetEmail: '' };
+      return { view: 'register', resetToken: '', resetEmail: '', emailVerifyToken: '' };
     }
     if (qView === 'login' || path === '/login') {
-      return { view: 'login', resetToken: '', resetEmail: '' };
+      return { view: 'login', resetToken: '', resetEmail: '', emailVerifyToken: '' };
     }
   } catch {}
-  return { view: 'home', resetToken: '', resetEmail: '' };
+  return { view: 'home', resetToken: '', resetEmail: '', emailVerifyToken: '' };
 }
 
 export const App: React.FC = () => {
@@ -72,6 +80,9 @@ export const App: React.FC = () => {
 
   const [authToken, setAuthToken] = useState<string | null>(() => {
     try {
+      if (initialRoute.view === 'verify-account' && initialRoute.emailVerifyToken) {
+        return null;
+      }
       return localStorage.getItem(CITIZEN_TOKEN_STORAGE_KEY);
     } catch {
       return null;
@@ -82,11 +93,19 @@ export const App: React.FC = () => {
     token: initialRoute.resetToken,
     email: initialRoute.resetEmail
   });
+  const [verifyParams, setVerifyParams] = useState<VerifyAccountParams>({
+    email: initialRoute.resetEmail,
+    emailToken: initialRoute.emailVerifyToken
+  });
+  const [verificationState, setVerificationState] = useState<{
+    emailVerified: boolean;
+    phoneVerified: boolean;
+  }>({ emailVerified: true, phoneVerified: true });
 
   const [currentTab, setCurrentTab] = useState<NavTab>(() => {
     try {
       const saved = localStorage.getItem('jurisync_active_tab') as string | null;
-      if (saved && ['dashboard', 'submit', 'cases', 'advocates'].includes(saved)) {
+      if (saved && ['dashboard', 'submit', 'cases', 'advocates', 'profile'].includes(saved)) {
         return saved as NavTab;
       }
     } catch {}
@@ -138,26 +157,37 @@ export const App: React.FC = () => {
   const [selectedCase, setSelectedCase] = useState<ComplaintCase | null>(null);
   const [selectedCaseEditMode, setSelectedCaseEditMode] = useState(false);
   const [preselectedAdvocate, setPreselectedAdvocate] = useState<AdvocateRecord | null>(null);
-  const [drafts, setDrafts] = useState<ComplaintDraft[]>(() => {
-    try {
-      const raw = localStorage.getItem('acc_complaint_drafts_v1');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch {}
-    return [];
-  });
+  const [drafts, setDrafts] = useState<ComplaintDraft[]>([]);
   const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
   const [submitFormKey, setSubmitFormKey] = useState<number>(1);
   const [pendingJuriPrompt, setPendingJuriPrompt] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  // Load drafts strictly scoped to the currently authenticated user_id
   useEffect(() => {
+    if (!authToken || !user.user_id || user.user_id === 'dejury_portal_guest') {
+      setDrafts([]);
+      return;
+    }
     try {
-      localStorage.setItem('acc_complaint_drafts_v1', JSON.stringify(drafts));
+      const raw = localStorage.getItem(`acc_complaint_drafts_v1_${user.user_id}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        setDrafts(Array.isArray(parsed) ? parsed : []);
+      } else {
+        setDrafts([]);
+      }
+    } catch {
+      setDrafts([]);
+    }
+  }, [authToken, user.user_id]);
+
+  useEffect(() => {
+    if (!authToken || !user.user_id || user.user_id === 'dejury_portal_guest') return;
+    try {
+      localStorage.setItem(`acc_complaint_drafts_v1_${user.user_id}`, JSON.stringify(drafts));
     } catch {}
-  }, [drafts]);
+  }, [authToken, user.user_id, drafts]);
 
   const handleSaveDraft = useCallback((draft: ComplaintDraft) => {
     setDrafts((prev) => {
@@ -204,25 +234,42 @@ export const App: React.FC = () => {
     []
   );
 
+  const handleRequireVerification = useCallback((params: VerifyAccountParams) => {
+    setVerifyParams(params);
+    setPublicView('verify-account');
+    try {
+      window.history.replaceState(null, '', '/?view=verify-account');
+    } catch {}
+  }, []);
+
   const handleCitizenAuthenticated = useCallback(
     (token: string, authedUser: AuthCitizenUser, profile: CitizenProfile) => {
+      // Clear any previous session data immediately before hydrating the new user
+      setComplaints([]);
+      setNotifications([]);
+      setSelectedCase(null);
+      setActiveDraftId(null);
+      setPreselectedAdvocate(null);
+      setSubmitFormKey((k) => k + 1);
+
+      try {
+        localStorage.setItem(CITIZEN_TOKEN_STORAGE_KEY, token);
+        localStorage.setItem(CITIZEN_USER_STORAGE_KEY, JSON.stringify(authedUser));
+        window.history.replaceState(null, '', '/');
+      } catch {}
+
       setAuthToken(token);
-      setUser((prev) => ({
-        ...prev,
+      setUser({
+        ...INITIAL_CITIZEN_PROFILE,
         ...profile,
         user_id: authedUser.user_id,
         name: authedUser.name || profile.name,
         email: authedUser.email || profile.email,
         phone: authedUser.phone || profile.phone,
         county: authedUser.county || profile.county,
-        notification_settings: profile.notification_settings || prev.notification_settings
-      }));
+        notification_settings: profile.notification_settings || INITIAL_CITIZEN_PROFILE.notification_settings
+      });
       setCurrentTab('dashboard');
-      try {
-        localStorage.setItem(CITIZEN_TOKEN_STORAGE_KEY, token);
-        localStorage.setItem(CITIZEN_USER_STORAGE_KEY, JSON.stringify(authedUser));
-        window.history.replaceState(null, '', '/');
-      } catch {}
       showToast(`Welcome, ${authedUser.name}!`);
     },
     []
@@ -230,8 +277,14 @@ export const App: React.FC = () => {
 
   const handleLogout = useCallback(() => {
     setAuthToken(null);
+    setComplaints([]);
+    setNotifications([]);
+    setDrafts([]);
     setSelectedCase(null);
+    setActiveDraftId(null);
+    setPreselectedAdvocate(null);
     setIsJuriChatOpen(false);
+    setUser(INITIAL_CITIZEN_PROFILE);
     setPublicView('home');
     try {
       localStorage.removeItem(CITIZEN_TOKEN_STORAGE_KEY);
@@ -245,6 +298,40 @@ export const App: React.FC = () => {
     if (!authToken) return;
     citizenMeApi(authToken)
       .then((res) => {
+        const isEmailOk = Boolean(res.user.emailVerified);
+        const isPhoneOk = Boolean(res.user.phoneVerified);
+        setVerificationState({ emailVerified: isEmailOk, phoneVerified: isPhoneOk });
+
+        // Enforce Email link & Phone OTP verification even for already logged-in sessions
+        if (!isEmailOk || !isPhoneOk) {
+          setAuthToken(null);
+          setComplaints([]);
+          setNotifications([]);
+          try {
+            localStorage.removeItem(CITIZEN_TOKEN_STORAGE_KEY);
+          } catch {}
+          citizenResendOtpApi(res.user.email, 'both')
+            .then((otpRes) => {
+              handleRequireVerification({
+                email: res.user.email,
+                phone: res.user.phone,
+                emailVerified: isEmailOk,
+                phoneVerified: isPhoneOk,
+                devEmailToken: otpRes.devEmailToken,
+                devPhoneOtp: otpRes.devPhoneOtp
+              });
+            })
+            .catch(() => {
+              handleRequireVerification({
+                email: res.user.email,
+                phone: res.user.phone,
+                emailVerified: isEmailOk,
+                phoneVerified: isPhoneOk
+              });
+            });
+          return;
+        }
+
         setUser((prev) => ({
           ...prev,
           ...res.profile,
@@ -252,6 +339,7 @@ export const App: React.FC = () => {
           name: res.user.name || res.profile.name,
           email: res.user.email || res.profile.email,
           phone: res.user.phone || res.profile.phone,
+          national_id: res.user.national_id || res.profile.national_id,
           county: res.user.county || res.profile.county,
           notification_settings: res.profile.notification_settings || prev.notification_settings
         }));
@@ -261,7 +349,7 @@ export const App: React.FC = () => {
           handleLogout();
         }
       });
-  }, [authToken, handleLogout]);
+  }, [authToken, handleLogout, handleRequireVerification]);
 
   // Live End-to-End Synchronization with Shared Django + MongoDB Backend
   const syncFromBackend = useCallback(async () => {
@@ -493,12 +581,22 @@ export const App: React.FC = () => {
         {publicView === 'login' && (
           <LoginPage
             onAuthenticated={handleCitizenAuthenticated}
+            onRequireVerification={handleRequireVerification}
             onNavigate={handleNavigatePublic}
           />
         )}
 
         {publicView === 'register' && (
           <RegisterPage
+            onAuthenticated={handleCitizenAuthenticated}
+            onRequireVerification={handleRequireVerification}
+            onNavigate={handleNavigatePublic}
+          />
+        )}
+
+        {publicView === 'verify-account' && (
+          <VerifyAccountPage
+            params={verifyParams}
             onAuthenticated={handleCitizenAuthenticated}
             onNavigate={handleNavigatePublic}
           />
@@ -656,6 +754,21 @@ export const App: React.FC = () => {
                   setSubmitFormKey((k) => k + 1);
                   handleNavigateTab('submit');
                 }}
+              />
+            )}
+
+            {currentTab === 'profile' && (
+              <ProfilePage
+                user={user}
+                emailVerified={verificationState.emailVerified}
+                phoneVerified={verificationState.phoneVerified}
+                complaintsCount={complaints.length}
+                onSaveProfile={async (updated) => {
+                  const saved = await updateCitizenProfileApi(updated);
+                  setUser(saved);
+                  showToast('Your ACC Citizen Profile has been updated.');
+                }}
+                onLogout={handleLogout}
               />
             )}
           </main>

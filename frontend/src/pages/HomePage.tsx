@@ -13,7 +13,13 @@ import {
 import { AccLogo } from '../components/AccLogo';
 import '../styles/AuthAndHome.css';
 
-export type PublicAuthView = 'home' | 'login' | 'register' | 'forgot-password' | 'reset-password';
+export type PublicAuthView =
+  | 'home'
+  | 'login'
+  | 'register'
+  | 'verify-account'
+  | 'forgot-password'
+  | 'reset-password';
 
 interface HomePageProps {
   theme: 'light' | 'dark';

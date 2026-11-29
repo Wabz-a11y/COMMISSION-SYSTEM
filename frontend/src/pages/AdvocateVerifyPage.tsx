@@ -32,7 +32,8 @@ const getStatusBadgeClass = (status: string): string => {
 
 export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
   language = 'English',
-  onSelectAdvocateForComplaint
+  onSelectAdvocateForComplaint,
+  onRefreshRegistry
 }) => {
   const [query, setQuery] = useState('');
   const [submittedQuery, setSubmittedQuery] = useState('');
@@ -59,9 +60,11 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
   const [reqLsk, setReqLsk] = useState('');
   const [reqFirm, setReqFirm] = useState('');
   const [reqEmail, setReqEmail] = useState('');
+  const [reqPhone, setReqPhone] = useState('');
   const [reqPurpose, setReqPurpose] = useState('Practising Certificate Renewal / General Standing');
   const [reqSubmitting, setReqSubmitting] = useState(false);
   const [reqCreated, setReqCreated] = useState<CertificateRequestRecord | null>(null);
+  const [reqChannels, setReqChannels] = useState<string[]>([]);
   const [reqError, setReqError] = useState<string | null>(null);
 
   const handleVerifyCertCode = async (e: React.FormEvent) => {
@@ -88,19 +91,24 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
     setReqSubmitting(true);
     setReqError(null);
     setReqCreated(null);
+    setReqChannels([]);
     try {
       const res = await requestCertificateApi({
         advocateName: reqName.trim(),
         lskNumber: reqLsk.trim(),
         lawFirm: reqFirm.trim(),
         email: reqEmail.trim(),
+        phone: reqPhone.trim(),
         purpose: reqPurpose.trim()
       });
       setReqCreated(res.certificate);
+      setReqChannels(res.channelsDispatched || ['In-App']);
       setReqName('');
       setReqLsk('');
       setReqFirm('');
       setReqEmail('');
+      setReqPhone('');
+      onRefreshRegistry?.();
     } catch (err: any) {
       setReqError(err?.message || 'Could not submit Certificate of Good Standing request.');
     } finally {
@@ -811,26 +819,50 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
                 />
               </div>
               <div>
-                <label className="form-label">{tr(language, 'Email Address', 'Anwani ya Barua Pepe')}</label>
+                <label className="form-label">{tr(language, 'Email Address (for Email alerts)', 'Barua Pepe (kwa taarifa)')}</label>
                 <input
                   type="email"
                   className="form-input"
+                  placeholder="advocate@firm.co.ke"
                   value={reqEmail}
                   onChange={(e) => setReqEmail(e.target.value)}
                 />
               </div>
-            </div>
-            <div>
-              <label className="form-label">{tr(language, 'Purpose of Certificate', 'Madhumuni ya Cheti')}</label>
-              <input
-                type="text"
-                className="form-input"
-                value={reqPurpose}
-                onChange={(e) => setReqPurpose(e.target.value)}
-              />
+              <div>
+                <label className="form-label">{tr(language, 'Mobile Phone (for SMS alerts)', 'Nambari ya Simu (kwa SMS)')}</label>
+                <input
+                  type="tel"
+                  className="form-input"
+                  placeholder="+254712345678"
+                  value={reqPhone}
+                  onChange={(e) => setReqPhone(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="form-label">{tr(language, 'Purpose of Certificate', 'Madhumuni ya Cheti')}</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={reqPurpose}
+                  onChange={(e) => setReqPurpose(e.target.value)}
+                />
+              </div>
             </div>
             {reqError && (
-              <div style={{ color: 'var(--acc-red-text)', fontSize: '0.8rem', fontWeight: 700 }}>{reqError}</div>
+              <div
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: '10px',
+                  background: 'var(--acc-red-soft)',
+                  border: '1px solid var(--acc-red-border)',
+                  color: 'var(--acc-red-text)',
+                  fontSize: '0.8rem',
+                  fontWeight: 700
+                }}
+              >
+                <i className="fa-solid fa-triangle-exclamation" style={{ marginRight: '6px' }}></i>
+                {reqError}
+              </div>
             )}
             {reqCreated && (
               <div
@@ -849,6 +881,13 @@ export const AdvocateVerifyPage: React.FC<AdvocateVerifyPageProps> = ({
                 {tr(language, 'Verification Code:', 'Nambari ya Uhakiki:')}{' '}
                 <span style={{ fontFamily: 'JetBrains Mono', fontWeight: 800 }}>{reqCreated.verificationCode}</span>
                 <div style={{ marginTop: '4px', color: 'var(--text-main)' }}>{reqCreated.autoScreeningNote}</div>
+                {reqChannels.length > 0 && (
+                  <div style={{ marginTop: '5px', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                    <i className="fa-solid fa-bell" style={{ color: 'var(--acc-accent)', marginRight: '5px' }}></i>
+                    {tr(language, 'Notifications dispatched via:', 'Taarifa zimetumwa kupitia:')}{' '}
+                    <strong>{reqChannels.join(' • ')}</strong>
+                  </div>
+                )}
               </div>
             )}
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>

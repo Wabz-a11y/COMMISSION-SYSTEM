@@ -12,10 +12,12 @@ import { AuthCitizenUser, citizenRegisterApi } from '../api/client';
 import { CitizenProfile } from '../types';
 import { AccLogo } from '../components/AccLogo';
 import { PublicAuthView } from './HomePage';
+import { VerifyAccountParams } from './VerifyAccountPage';
 import '../styles/AuthAndHome.css';
 
 interface RegisterPageProps {
   onAuthenticated: (token: string, user: AuthCitizenUser, profile: CitizenProfile) => void;
+  onRequireVerification: (params: VerifyAccountParams) => void;
   onNavigate: (view: PublicAuthView) => void;
 }
 
@@ -29,7 +31,11 @@ const KENYA_COUNTIES = [
   'Turkana', 'Uasin Gishu', 'Vihiga', 'Wajir', 'West Pokot'
 ];
 
-export const RegisterPage: React.FC<RegisterPageProps> = ({ onAuthenticated, onNavigate }) => {
+export const RegisterPage: React.FC<RegisterPageProps> = ({
+  onAuthenticated,
+  onRequireVerification,
+  onNavigate
+}) => {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
@@ -37,6 +43,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onAuthenticated, onN
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -50,8 +57,12 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onAuthenticated, onN
     e.preventDefault();
     setError('');
 
-    if (!fullName.trim() || !email.trim() || !password) {
-      setError('Please fill in all required fields.');
+    if (!fullName.trim() || !email.trim() || !phoneNumber.trim() || !password) {
+      setError('Please fill in all required fields, including your mobile phone number.');
+      return;
+    }
+    if (phoneNumber.replace(/\D/g, '').length < 9) {
+      setError('Please enter a valid mobile phone number for SMS OTP verification.');
       return;
     }
     if (!isPasswordValid) {
@@ -72,11 +83,22 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onAuthenticated, onN
       const res = await citizenRegisterApi({
         fullName: fullName.trim(),
         email: email.trim(),
-        phoneNumber: phoneNumber.trim() || undefined,
+        phoneNumber: phoneNumber.trim(),
         county: county.trim() || 'Nairobi',
         password
       });
-      onAuthenticated(res.token, res.user, res.profile);
+      if (res.requiresVerification) {
+        onRequireVerification({
+          email: res.email || email.trim(),
+          phone: res.phone || phoneNumber.trim(),
+          emailVerified: res.emailVerified,
+          phoneVerified: res.phoneVerified,
+          devEmailToken: res.devEmailToken,
+          devPhoneOtp: res.devPhoneOtp
+        });
+      } else if (res.token && res.user && res.profile) {
+        onAuthenticated(res.token, res.user, res.profile);
+      }
     } catch (err: any) {
       setError(err?.message || 'Could not create your account. Please try again.');
     } finally {
@@ -144,11 +166,12 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onAuthenticated, onN
             <div className="auth-field-grid">
               <div className="auth-field">
                 <label className="auth-label" htmlFor="citizen-reg-phone">
-                  Phone Number <span className="auth-optional">(Optional)</span>
+                  Phone Number <span className="auth-required">*</span>
                 </label>
                 <input
                   id="citizen-reg-phone"
                   type="tel"
+                  required
                   placeholder="+254 712 345 678"
                   value={phoneNumber}
                   onChange={(e) => setPhoneNumber(e.target.value)}
@@ -222,16 +245,26 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onAuthenticated, onN
               <label className="auth-label" htmlFor="citizen-reg-confirm">
                 Confirm Password <span className="auth-required">*</span>
               </label>
-              <input
-                id="citizen-reg-confirm"
-                type={showPassword ? 'text' : 'password'}
-                required
-                placeholder="Re-enter your password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                className="auth-input"
-                autoComplete="new-password"
-              />
+              <div className="auth-input-wrap">
+                <input
+                  id="citizen-reg-confirm"
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  required
+                  placeholder="Re-enter your password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  className="auth-input auth-input--padded"
+                  autoComplete="new-password"
+                />
+                <button
+                  type="button"
+                  className="auth-eye-btn"
+                  onClick={() => setShowConfirmPassword((v) => !v)}
+                  aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                >
+                  {showConfirmPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                </button>
+              </div>
             </div>
 
             <label className="auth-consent">

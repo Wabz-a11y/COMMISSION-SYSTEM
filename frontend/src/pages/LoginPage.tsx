@@ -4,14 +4,20 @@ import { AuthCitizenUser, citizenLoginApi } from '../api/client';
 import { CitizenProfile } from '../types';
 import { AccLogo } from '../components/AccLogo';
 import { PublicAuthView } from './HomePage';
+import { VerifyAccountParams } from './VerifyAccountPage';
 import '../styles/AuthAndHome.css';
 
 interface LoginPageProps {
   onAuthenticated: (token: string, user: AuthCitizenUser, profile: CitizenProfile) => void;
+  onRequireVerification: (params: VerifyAccountParams) => void;
   onNavigate: (view: PublicAuthView) => void;
 }
 
-export const LoginPage: React.FC<LoginPageProps> = ({ onAuthenticated, onNavigate }) => {
+export const LoginPage: React.FC<LoginPageProps> = ({
+  onAuthenticated,
+  onRequireVerification,
+  onNavigate
+}) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -31,6 +37,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onAuthenticated, onNavigat
       const res = await citizenLoginApi({ email: email.trim(), password });
       onAuthenticated(res.token, res.user, res.profile);
     } catch (err: any) {
+      if (err?.data?.requiresVerification) {
+        onRequireVerification({
+          email: err.data.email || email.trim(),
+          phone: err.data.phone || '',
+          emailVerified: Boolean(err.data.emailVerified),
+          phoneVerified: Boolean(err.data.phoneVerified),
+          devEmailToken: err.data.devEmailToken,
+          devPhoneOtp: err.data.devPhoneOtp
+        });
+        return;
+      }
       setError(err?.message || 'Sign in failed. Please check your credentials.');
     } finally {
       setIsSubmitting(false);

@@ -103,6 +103,16 @@ export interface CertificateRequestRecord {
   autoScreeningNote: string;
   activeComplaintsCount: number;
   activeCaseIds?: string[];
+  lskVerification?: {
+    verified: boolean;
+    matchedName?: string;
+    p105Number?: string;
+    practiceNumber?: string;
+    lawFirm?: string;
+    town?: string;
+    practicingStatus?: string;
+    practicingYear?: string;
+  };
   requestedAt: string;
   issuedAt?: string | null;
   reviewedBy?: string | null;
@@ -374,8 +384,8 @@ export async function commissionUpdateCertificateApi(
   token: string,
   certId: string,
   payload: { status: 'Pending' | 'Approved' | 'Declined'; reviewedBy?: string; reviewNote?: string }
-): Promise<CertificateRequestRecord> {
-  const data = await requestJson<{ certificate: CertificateRequestRecord }>(
+): Promise<{ certificate: CertificateRequestRecord; channelsDispatched?: string[] }> {
+  const data = await requestJson<{ certificate: CertificateRequestRecord; channelsDispatched?: string[] }>(
     `/certificates/${encodeURIComponent(certId)}`,
     token,
     {
@@ -383,7 +393,10 @@ export async function commissionUpdateCertificateApi(
       body: JSON.stringify(payload)
     }
   );
-  return data.certificate;
+  return {
+    certificate: data.certificate,
+    channelsDispatched: data.channelsDispatched || ['In-App']
+  };
 }
 
 export async function commissionUploadExhibitApi(

@@ -43,13 +43,15 @@ export const GoodStandingPage: React.FC<GoodStandingPageProps> = ({ token, staff
         : 'Cleared against ACC complaints docket and Disciplinary Tribunal records.';
     setUpdatingId(cert.id);
     try {
-      const updated = await commissionUpdateCertificateApi(token, cert.id, {
+      const res = await commissionUpdateCertificateApi(token, cert.id, {
         status,
         reviewedBy: `${staff.name} (${staff.role})`,
         reviewNote: note
       });
+      const updated = res.certificate;
+      const channels = (res.channelsDispatched || ['In-App']).join(', ');
       setCerts((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-      onNotify(`Certificate ${cert.id} (${cert.advocateName}) marked as ${status}.`);
+      onNotify(`Certificate ${cert.id} (${cert.advocateName}) marked as ${status}. Notified via ${channels}.`);
     } catch (err: any) {
       alert(err?.message || 'Failed to update certificate request.');
     } finally {
@@ -186,6 +188,13 @@ export const GoodStandingPage: React.FC<GoodStandingPageProps> = ({ token, staff
                     <span className={`pill-tag ${cert.autoScreeningEligible ? 'green' : 'danger'}`}>
                       {cert.autoScreeningEligible ? 'Auto-Check: Clear' : `Hold: ${cert.activeComplaintsCount} Active Case(s)`}
                     </span>
+                    {cert.lskVerification && (
+                      <span className={`pill-tag ${cert.lskVerification.verified ? 'bronze' : 'gold'}`}>
+                        {cert.lskVerification.verified
+                          ? `LSK Roll: ${cert.lskVerification.practicingStatus || 'Verified'} (${cert.lskVerification.practicingYear || 'Current'})`
+                          : 'LSK Roll: Manual Check'}
+                      </span>
+                    )}
                   </div>
                   <div style={{ textAlign: 'right', fontSize: '0.76rem', color: 'var(--text-muted)' }}>
                     <div style={{ fontFamily: 'JetBrains Mono', fontWeight: 700, color: 'var(--acc-accent)' }}>

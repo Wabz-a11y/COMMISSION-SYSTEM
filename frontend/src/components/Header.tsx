@@ -600,28 +600,55 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           {onLogout && (
-            <button
-              type="button"
-              onClick={onLogout}
-              title={userName ? `Sign out (${userName})` : 'Sign out'}
-              style={{
-                height: '38px',
-                padding: '0 12px',
-                borderRadius: '10px',
-                background: 'var(--header-btn-bg)',
-                border: '1px solid var(--header-btn-border)',
-                color: 'var(--text-main)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '7px',
-                cursor: 'pointer',
-                fontWeight: 700,
-                fontSize: '0.78rem'
-              }}
-            >
-              <i className="fa-solid fa-right-from-bracket" style={{ color: 'var(--acc-red-text)' }}></i>
-              <span className="acc-utility-hide-mobile">Sign Out</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => handleNavSelect('profile')}
+                title={userName ? `My Profile (${userName})` : 'My Profile'}
+                style={{
+                  height: '38px',
+                  padding: '0 12px',
+                  borderRadius: '10px',
+                  background: currentTab === 'profile' ? 'var(--acc-accent-soft)' : 'var(--header-btn-bg)',
+                  border: `1px solid ${currentTab === 'profile' ? 'var(--acc-accent-border)' : 'var(--header-btn-border)'}`,
+                  color: currentTab === 'profile' ? 'var(--acc-accent)' : 'var(--text-main)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '7px',
+                  cursor: 'pointer',
+                  fontWeight: 700,
+                  fontSize: '0.78rem'
+                }}
+              >
+                <i className="fa-solid fa-user-circle" style={{ color: 'var(--acc-accent)' }}></i>
+                <span className="acc-utility-hide-mobile">
+                  {userName ? userName.split(' ')[0] : 'Profile'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onLogout}
+                title={userName ? `Sign out (${userName})` : 'Sign out'}
+                style={{
+                  height: '38px',
+                  padding: '0 12px',
+                  borderRadius: '10px',
+                  background: 'var(--header-btn-bg)',
+                  border: '1px solid var(--header-btn-border)',
+                  color: 'var(--text-main)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '7px',
+                  cursor: 'pointer',
+                  fontWeight: 700,
+                  fontSize: '0.78rem'
+                }}
+              >
+                <i className="fa-solid fa-right-from-bracket" style={{ color: 'var(--acc-red-text)' }}></i>
+                <span className="acc-utility-hide-mobile">Sign Out</span>
+              </button>
+            </>
           )}
         </div>
       </div>

@@ -2,7 +2,8 @@ export type NavTab =
   | 'dashboard'
   | 'submit'
   | 'cases'
-  | 'advocates';
+  | 'advocates'
+  | 'profile';
 
 export type MisconductCategory =
   | 'Withholding Client Funds'

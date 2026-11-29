@@ -24,6 +24,8 @@ export interface AuthCitizenUser {
   national_id: string;
   county: string;
   role: string;
+  emailVerified?: boolean;
+  phoneVerified?: boolean;
   createdAt?: string;
 }
 
@@ -55,22 +57,87 @@ async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
   }
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({}));
-    throw new Error(errBody.error || `API request failed (${res.status})`);
+    const err: any = new Error(errBody.error || `API request failed (${res.status})`);
+    err.status = res.status;
+    err.data = errBody;
+    throw err;
   }
   return res.json();
+}
+
+export interface CitizenRegisterResponse {
+  requiresVerification: boolean;
+  email: string;
+  phone: string;
+  emailVerified: boolean;
+  phoneVerified: boolean;
+  message: string;
+  devEmailToken?: string;
+  devPhoneOtp?: string;
+  token?: string;
+  user?: AuthCitizenUser;
+  profile?: CitizenProfile;
 }
 
 export async function citizenRegisterApi(payload: {
   fullName: string;
   email: string;
-  phoneNumber?: string;
+  phoneNumber: string;
   nationalId?: string;
   county?: string;
   password: string;
-}): Promise<{ token: string; user: AuthCitizenUser; profile: CitizenProfile }> {
+}): Promise<CitizenRegisterResponse> {
   return requestJson('/citizen/auth/register', {
     method: 'POST',
     body: JSON.stringify(payload)
+  });
+}
+
+export interface CitizenVerifyStepResponse {
+  verified: boolean;
+  emailVerified: boolean;
+  phoneVerified: boolean;
+  email?: string;
+  phone?: string;
+  message?: string;
+  token?: string;
+  user?: AuthCitizenUser;
+  profile?: CitizenProfile;
+}
+
+export async function citizenVerifyEmailLinkApi(
+  email: string,
+  token: string
+): Promise<CitizenVerifyStepResponse> {
+  return requestJson('/citizen/auth/verify-email-link', {
+    method: 'POST',
+    body: JSON.stringify({ email, token })
+  });
+}
+
+export async function citizenVerifyOtpApi(payload: {
+  email: string;
+  phoneOtp: string;
+}): Promise<CitizenVerifyStepResponse> {
+  return requestJson('/citizen/auth/verify', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function citizenResendOtpApi(
+  email: string,
+  channel: 'both' | 'email' | 'phone' = 'both'
+): Promise<{
+  message: string;
+  emailVerified?: boolean;
+  phoneVerified?: boolean;
+  devEmailToken?: string;
+  devPhoneOtp?: string;
+}> {
+  return requestJson('/citizen/auth/resend-otp', {
+    method: 'POST',
+    body: JSON.stringify({ email, channel })
   });
 }
 
@@ -307,6 +374,21 @@ export async function searchLskAdvocatesApi(
   return requestJson<LskLiveSearchResponse>(`/advocates/lsk-search?${params.toString()}`);
 }
 
+export interface LskVerificationMeta {
+  verified: boolean;
+  source?: string;
+  matchedName?: string;
+  p105Number?: string;
+  practiceNumber?: string;
+  lskNumber?: string;
+  lawFirm?: string;
+  town?: string;
+  practicingStatus?: string;
+  practicingYear?: string;
+  specialties?: string[];
+  checkedAt?: string;
+}
+
 export interface CertificateRequestRecord {
   id: string;
   verificationCode: string;
@@ -321,6 +403,7 @@ export interface CertificateRequestRecord {
   autoScreeningNote: string;
   activeComplaintsCount: number;
   activeCaseIds?: string[];
+  lskVerification?: LskVerificationMeta;
   requestedAt: string;
   issuedAt?: string | null;
   reviewedBy?: string | null;
@@ -331,7 +414,11 @@ export async function checkDuplicateComplaintApi(payload: {
   complainantIdNumber: string;
   advocateLskNumber?: string;
   advocateName?: string;
-}): Promise<{ isDuplicate: boolean; duplicateWarning: { possibleDuplicateOf: string; reason: string } | null }> {
+}): Promise<{
+  isDuplicate: boolean;
+  duplicateWarning: { possibleDuplicateOf: string; reason: string } | null;
+  lskVerification?: LskVerificationMeta;
+}> {
   return requestJson('/complaints/check-duplicate', {
     method: 'POST',
     body: JSON.stringify(payload)
@@ -345,7 +432,11 @@ export async function requestCertificateApi(payload: {
   email?: string;
   phone?: string;
   purpose?: string;
-}): Promise<{ certificate: CertificateRequestRecord }> {
+}): Promise<{
+  certificate: CertificateRequestRecord;
+  channelsDispatched?: string[];
+  lskVerification?: LskVerificationMeta;
+}> {
   return requestJson('/certificates', {
     method: 'POST',
     body: JSON.stringify(payload)
