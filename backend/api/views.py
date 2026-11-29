@@ -1908,7 +1908,7 @@ def citizen_register_view(request):
         'phone': phone,
         'emailVerified': False,
         'phoneVerified': False,
-        'message': 'Account created. Please verify your email via the link sent to your inbox and verify your phone using the 6-digit SMS OTP.',
+        'message': 'Account created. Please verify either your email via the link sent to your inbox or your phone using the 6-digit SMS OTP.',
     }
     if otp_meta.get('devEmailToken'):
         resp['devEmailToken'] = otp_meta['devEmailToken']
@@ -1951,30 +1951,25 @@ def citizen_verify_email_link_view(request):
 
     phone_verified = bool(user_doc.get('phoneVerified', False))
     public_user = _sanitize_citizen_user(user_doc)
-
-    if phone_verified:
-        token = create_commission_jwt({**public_user, 'id': public_user['user_id'], 'portal': 'citizen'})
-        prof = strip_mongo_id(db.profiles.find_one({'user_id': public_user['user_id']})) or {
-            **INITIAL_CITIZEN_PROFILE,
-            **public_user,
-        }
-        return JsonResponse({
-            'verified': True,
-            'emailVerified': True,
-            'phoneVerified': True,
-            'token': token,
-            'user': public_user,
-            'profile': prof,
-            'message': 'Email and phone verified! Signing you in.',
-        })
-
+    token = create_commission_jwt({**public_user, 'id': public_user['user_id'], 'portal': 'citizen'})
+    prof = strip_mongo_id(db.profiles.find_one({'user_id': public_user['user_id']})) or {
+        **INITIAL_CITIZEN_PROFILE,
+        **public_user,
+    }
+    _record_audit(
+        actor=public_user['name'],
+        portal='citizen',
+        action='CITIZEN_VERIFIED',
+        summary=f"{public_user['name']} verified account via Email link.",
+    )
     return JsonResponse({
-        'verified': False,
+        'verified': True,
         'emailVerified': True,
-        'phoneVerified': False,
-        'email': public_user['email'],
-        'phone': public_user['phone'],
-        'message': 'Email verified! Now enter your 6-digit Phone SMS OTP to complete verification.',
+        'phoneVerified': phone_verified,
+        'token': token,
+        'user': public_user,
+        'profile': prof,
+        'message': 'Email verified! Signing you in.',
     })
 
 
@@ -2018,35 +2013,25 @@ def citizen_verify_otp_view(request):
         phone_verified = True
 
     public_user = _sanitize_citizen_user(user_doc)
-    if email_verified and phone_verified:
-        token = create_commission_jwt({**public_user, 'id': public_user['user_id'], 'portal': 'citizen'})
-        prof = strip_mongo_id(db.profiles.find_one({'user_id': public_user['user_id']})) or {
-            **INITIAL_CITIZEN_PROFILE,
-            **public_user,
-        }
-        _record_audit(
-            actor=public_user['name'],
-            portal='citizen',
-            action='CITIZEN_VERIFIED',
-            summary=f"{public_user['name']} completed Email link & Phone SMS OTP verification.",
-        )
-        return JsonResponse({
-            'verified': True,
-            'emailVerified': True,
-            'phoneVerified': True,
-            'token': token,
-            'user': public_user,
-            'profile': prof,
-            'message': 'Phone and email verified! Signing you in.',
-        })
-
+    token = create_commission_jwt({**public_user, 'id': public_user['user_id'], 'portal': 'citizen'})
+    prof = strip_mongo_id(db.profiles.find_one({'user_id': public_user['user_id']})) or {
+        **INITIAL_CITIZEN_PROFILE,
+        **public_user,
+    }
+    _record_audit(
+        actor=public_user['name'],
+        portal='citizen',
+        action='CITIZEN_VERIFIED',
+        summary=f"{public_user['name']} verified account via Phone SMS OTP.",
+    )
     return JsonResponse({
-        'verified': False,
+        'verified': True,
         'emailVerified': email_verified,
         'phoneVerified': True,
-        'email': public_user['email'],
-        'phone': public_user['phone'],
-        'message': 'Phone number verified! Please click the verification link sent to your email to finish.',
+        'token': token,
+        'user': public_user,
+        'profile': prof,
+        'message': 'Phone number verified! Signing you in.',
     })
 
 
@@ -2109,10 +2094,10 @@ def citizen_login_view(request):
 
     email_verified = bool(user_doc.get('emailVerified', False))
     phone_verified = bool(user_doc.get('phoneVerified', False))
-    if not email_verified or not phone_verified:
+    if not (email_verified or phone_verified):
         otp_meta = _issue_and_send_citizen_otps(db, user_doc, channel='both')
         resp = {
-            'error': 'Please verify your email address (via link) and phone number (via SMS OTP) before continuing.',
+            'error': 'Please verify either your email address (via link) or your phone number (via SMS OTP) before continuing.',
             'requiresVerification': True,
             'email': user_doc.get('email', email),
             'phone': user_doc.get('phone', ''),

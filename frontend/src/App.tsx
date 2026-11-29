@@ -309,8 +309,8 @@ export const App: React.FC = () => {
         const isEmailOk = Boolean(res.user.emailVerified);
         const isPhoneOk = Boolean(res.user.phoneVerified);
 
-        // Enforce Email link & Phone OTP verification even for already logged-in sessions
-        if (!isEmailOk || !isPhoneOk) {
+        // Enforce Email link OR Phone OTP verification even for already logged-in sessions
+        if (!isEmailOk && !isPhoneOk) {
           setAuthToken(null);
           setComplaints([]);
           setNotifications([]);

@@ -126,7 +126,7 @@ const ONLINE_PROCESS_STEPS = [
   {
     num: 'STEP 01',
     title: 'Create & Verify Your Citizen Account',
-    desc: 'Register with your email and mobile number, then complete email link and SMS OTP verification to activate your isolated account.'
+    desc: 'Register with your email and mobile number, then complete email link or SMS OTP verification to activate your isolated account.'
   },
   {
     num: 'STEP 02',

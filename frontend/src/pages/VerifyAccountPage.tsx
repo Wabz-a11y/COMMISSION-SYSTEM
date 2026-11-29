@@ -163,9 +163,9 @@ export const VerifyAccountPage: React.FC<VerifyAccountPageProps> = ({
           </div>
 
           <div className="auth-header">
-            <h1 className="auth-title">Verify your Email &amp; Phone</h1>
+            <h1 className="auth-title">Verify Your Account</h1>
             <p className="auth-subtitle">
-              Complete both steps below before accessing the ACC Citizen Portal.
+              Verify either your email address or your phone number below to access the ACC Citizen Portal.
             </p>
           </div>
 
@@ -211,7 +211,7 @@ export const VerifyAccountPage: React.FC<VerifyAccountPageProps> = ({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 800, fontSize: '0.86rem', color: 'var(--text-main)' }}>
                 <Mail size={16} style={{ color: emailVerified ? 'var(--acc-green-text)' : 'var(--acc-accent)' }} />
-                <span>1. Email Verification Link</span>
+                <span>Option A: Email Verification Link</span>
               </div>
               <span className={`pill-tag ${emailVerified ? 'green' : 'gold'}`} style={{ fontSize: '0.68rem' }}>
                 {emailVerified ? 'Verified' : verifyingEmail ? 'Verifying...' : 'Pending'}
@@ -271,7 +271,7 @@ export const VerifyAccountPage: React.FC<VerifyAccountPageProps> = ({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 800, fontSize: '0.86rem', color: 'var(--text-main)' }}>
                 <Smartphone size={16} style={{ color: phoneVerified ? 'var(--acc-green-text)' : 'var(--acc-accent)' }} />
-                <span>2. Phone SMS OTP Verification</span>
+                <span>Option B: Phone SMS OTP Verification</span>
               </div>
               <span className={`pill-tag ${phoneVerified ? 'green' : 'gold'}`} style={{ fontSize: '0.68rem' }}>
                 {phoneVerified ? 'Verified' : 'Pending'}
