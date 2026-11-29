@@ -97,10 +97,6 @@ export const App: React.FC = () => {
     email: initialRoute.resetEmail,
     emailToken: initialRoute.emailVerifyToken
   });
-  const [verificationState, setVerificationState] = useState<{
-    emailVerified: boolean;
-    phoneVerified: boolean;
-  }>({ emailVerified: true, phoneVerified: true });
 
   const [currentTab, setCurrentTab] = useState<NavTab>(() => {
     try {
@@ -300,7 +296,6 @@ export const App: React.FC = () => {
       .then((res) => {
         const isEmailOk = Boolean(res.user.emailVerified);
         const isPhoneOk = Boolean(res.user.phoneVerified);
-        setVerificationState({ emailVerified: isEmailOk, phoneVerified: isPhoneOk });
 
         // Enforce Email link & Phone OTP verification even for already logged-in sessions
         if (!isEmailOk || !isPhoneOk) {
@@ -760,15 +755,11 @@ export const App: React.FC = () => {
             {currentTab === 'profile' && (
               <ProfilePage
                 user={user}
-                emailVerified={verificationState.emailVerified}
-                phoneVerified={verificationState.phoneVerified}
-                complaintsCount={complaints.length}
                 onSaveProfile={async (updated) => {
                   const saved = await updateCitizenProfileApi(updated);
                   setUser(saved);
                   showToast('Your ACC Citizen Profile has been updated.');
                 }}
-                onLogout={handleLogout}
               />
             )}
           </main>

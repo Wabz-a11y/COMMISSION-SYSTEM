@@ -230,7 +230,8 @@ export async function uploadEvidenceFileApi(
     body: formData
   });
   if (!res.ok) {
-    throw new Error('Failed to upload evidence exhibit to backend');
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error(errBody.error || 'Failed to upload evidence exhibit to backend');
   }
   const data = await res.json();
   return data.attachment as EvidenceAttachment;

@@ -349,6 +349,11 @@ def complaints_collection_view(request):
         advocate_lsk = (body.get('advocateLskNumber') or 'LSK/PENDING').strip()
         matter_type = body.get('legalMatterType') or 'Conveyancing / Land Sale Proceeds'
         evidence = body.get('evidence') or []
+        if len(evidence) > MAX_ATTACHMENTS_PER_COMPLAINT:
+            return JsonResponse(
+                {'error': f'Maximum of {MAX_ATTACHMENTS_PER_COMPLAINT} attachments allowed per complaint.'},
+                status=400,
+            )
 
         triage = run_juri_triage(
             narrative=narrative,
@@ -1008,6 +1013,10 @@ def dispatch_complaint_notice_view(request, case_id: str):
 # ==============================================================================
 # 3. PERSISTENT EVIDENCE FILE UPLOAD & MEDIA SERVING (STORED IN MONGODB)
 # ==============================================================================
+MAX_ATTACHMENT_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB per file
+MAX_ATTACHMENTS_PER_COMPLAINT = 10
+
+
 @csrf_exempt
 def upload_evidence_view(request):
     if request.method != 'POST':
@@ -1018,16 +1027,34 @@ def upload_evidence_view(request):
         return JsonResponse({'error': 'No file uploaded'}, status=400)
 
     doc_category = request.POST.get('documentCategory', 'Supporting Exhibit')
-    mime = uploaded.content_type or 'application/octet-stream'
-    fname = uploaded.name
+    mime = (uploaded.content_type or '').lower()
+    fname = uploaded.name or ''
+    fname_low = fname.lower()
 
-    file_type = 'pdf'
-    if mime.startswith('image/') or fname.lower().endswith(('.png', '.jpg', '.jpeg', '.webp', '.gif')):
-        file_type = 'image'
-    elif mime.startswith('video/') or fname.lower().endswith(('.mp4', '.webm', '.mov')):
-        file_type = 'video'
+    is_pdf = fname_low.endswith('.pdf') or mime == 'application/pdf'
+    is_png = fname_low.endswith('.png') or mime == 'image/png'
+    if not is_pdf and not is_png:
+        return JsonResponse(
+            {'error': 'Only PDF documents (.pdf) and PNG images (.png) are permitted.'},
+            status=400,
+        )
 
     raw_bytes = uploaded.read()
+    if len(raw_bytes) > MAX_ATTACHMENT_SIZE_BYTES:
+        return JsonResponse(
+            {'error': 'File exceeds the maximum allowed size of 5 MB.'},
+            status=400,
+        )
+
+    # Verify file signature magic bytes to prevent renamed unsupported files
+    if is_pdf and not raw_bytes.startswith(b'%PDF-'):
+        return JsonResponse({'error': 'Invalid PDF file. Please upload a valid .pdf document.'}, status=400)
+    if is_png and not raw_bytes.startswith(b'\x89PNG\r\n\x1a\n'):
+        return JsonResponse({'error': 'Invalid PNG image. Please upload a valid .png image.'}, status=400)
+
+    file_type = 'image' if is_png else 'pdf'
+    canonical_mime = 'image/png' if is_png else 'application/pdf'
+
     media_id = f'media-{int(time.time() * 1000)}-{uuid.uuid4().hex[:6]}'
     now = _now_iso()
 
@@ -1035,7 +1062,7 @@ def upload_evidence_view(request):
     db.media_files.insert_one({
         'id': media_id,
         'name': fname,
-        'mimeType': mime,
+        'mimeType': canonical_mime,
         'sizeBytes': len(raw_bytes),
         'data_b64': base64.b64encode(raw_bytes).decode('ascii'),
         'uploadedAt': now,
@@ -1048,7 +1075,7 @@ def upload_evidence_view(request):
         'id': f'ev-{media_id}',
         'name': fname,
         'type': file_type,
-        'mimeType': mime,
+        'mimeType': canonical_mime,
         'sizeBytes': len(raw_bytes),
         'uploadedAt': now,
         'url': media_url,
@@ -2078,11 +2105,20 @@ def citizen_profile_view(request):
     if request.method in ('PUT', 'PATCH'):
         body = _json_body(request)
         body['user_id'] = target_uid
-        db.profiles.update_one({'user_id': target_uid}, {'$set': body}, upsert=True)
         if authed:
+            new_email = (body.get('email') or '').strip().lower()
+            if new_email and new_email != (authed.get('email') or '').lower():
+                if not EMAIL_REGEX.match(new_email):
+                    return JsonResponse({'error': 'Please enter a valid email address.'}, status=400)
+                conflict = db.citizen_users.find_one({'email': new_email, 'user_id': {'$ne': target_uid}})
+                if conflict:
+                    return JsonResponse({'error': 'Another account is already using that email address.'}, status=409)
             user_sync = {}
             if body.get('name'):
                 user_sync['name'] = str(body['name']).strip()
+            if new_email:
+                user_sync['email'] = new_email
+                body['email'] = new_email
             if body.get('phone') is not None:
                 user_sync['phone'] = str(body['phone']).strip()
             if body.get('national_id') is not None:
@@ -2092,6 +2128,7 @@ def citizen_profile_view(request):
             if user_sync:
                 user_sync['updatedAt'] = _now_iso()
                 db.citizen_users.update_one({'user_id': target_uid}, {'$set': user_sync})
+        db.profiles.update_one({'user_id': target_uid}, {'$set': body}, upsert=True)
         prof = strip_mongo_id(db.profiles.find_one({'user_id': target_uid}))
         return JsonResponse({'profile': prof})
 

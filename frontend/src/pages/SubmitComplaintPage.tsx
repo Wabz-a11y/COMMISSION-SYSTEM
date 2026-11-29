@@ -86,12 +86,17 @@ const DOC_CATEGORIES: DocumentExhibitCategory[] = [
   'Demand Letter / Court Order',
   'Fee Agreement',
   'Sworn Affidavit',
-  'Video / Audio Recording',
   'Supporting Exhibit',
   'Other'
 ];
 
-type UploadMediaKind = 'document' | 'image' | 'video';
+const MAX_ATTACHMENT_COUNT = 10;
+const MAX_ATTACHMENT_SIZE_MB = 5;
+const MAX_ATTACHMENT_SIZE_BYTES = MAX_ATTACHMENT_SIZE_MB * 1024 * 1024;
+const MAX_TOTAL_ATTACHMENTS_MB = 25;
+const MAX_TOTAL_ATTACHMENTS_BYTES = MAX_TOTAL_ATTACHMENTS_MB * 1024 * 1024;
+
+type UploadMediaKind = 'document' | 'image';
 
 const UPLOAD_MEDIA_OPTIONS: {
   id: UploadMediaKind;
@@ -103,27 +108,19 @@ const UPLOAD_MEDIA_OPTIONS: {
 }[] = [
   {
     id: 'document',
-    label: 'Document / File',
-    sublabel: 'PDF, DOC, DOCX, TXT',
+    label: 'PDF Document',
+    sublabel: 'PDF only (.pdf) • Max 5 MB',
     icon: 'fa-file-pdf',
-    accept: '.pdf,.doc,.docx,.txt',
-    buttonLabel: 'Select Document File(s)'
+    accept: '.pdf,application/pdf',
+    buttonLabel: 'Select PDF File(s)'
   },
   {
     id: 'image',
-    label: 'Image / Photo',
-    sublabel: 'JPG, PNG, WEBP, GIF',
+    label: 'PNG Image',
+    sublabel: 'PNG only (.png) • Max 5 MB',
     icon: 'fa-file-image',
-    accept: 'image/*',
-    buttonLabel: 'Select Image(s)'
-  },
-  {
-    id: 'video',
-    label: 'Video Clip',
-    sublabel: 'MP4, WEBM, MOV',
-    icon: 'fa-film',
-    accept: 'video/*',
-    buttonLabel: 'Select Video Clip(s)'
+    accept: '.png,image/png',
+    buttonLabel: 'Select PNG Image(s)'
   }
 ];
 
@@ -245,6 +242,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
   const [submittedReceipt, setSubmittedReceipt] = useState<ComplaintCase | null>(null);
   const [uploadingCategory, setUploadingCategory] = useState<DocumentExhibitCategory | null>(null);
   const [uploadingCount, setUploadingCount] = useState<number>(0);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   // =========================================================================
   // STEP 1: PERSONAL DETAILS (PDF Section One: Q1–Q7)
@@ -852,7 +850,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
   };
 
   const triggerInlineUpload = (docCat: DocumentExhibitCategory) => {
-    openFilePickerSync('.pdf,.doc,.docx,.txt,image/*,video/*', docCat);
+    openFilePickerSync('.pdf,.png,application/pdf,image/png', docCat);
   };
 
   const handleFilesSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -866,56 +864,86 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
     const activeCat = inlineFileCategoryRef.current || resolvedSelectedCat;
     inlineFileCategoryRef.current = null;
     if (fileInputRef.current) fileInputRef.current.value = '';
+    setUploadError(null);
+
+    const remainingSlots = MAX_ATTACHMENT_COUNT - evidenceList.length;
+    if (remainingSlots <= 0) {
+      setUploadError(
+        `Maximum of ${MAX_ATTACHMENT_COUNT} attachments reached. Remove an existing file to upload another.`
+      );
+      return;
+    }
+
+    const currentTotalBytes = evidenceList.reduce((acc, item) => acc + (item.sizeBytes || 0), 0);
+    let runningBytes = currentTotalBytes;
+    const validFiles: File[] = [];
+    const rejectedReasons: string[] = [];
+
+    for (const file of selectedFiles) {
+      const lowerName = (file.name || '').toLowerCase();
+      const mime = (file.type || '').toLowerCase();
+      const isPdf = lowerName.endsWith('.pdf') || mime === 'application/pdf';
+      const isPng = lowerName.endsWith('.png') || mime === 'image/png';
+
+      if (!isPdf && !isPng) {
+        rejectedReasons.push(`"${file.name}" skipped (only PDF documents and PNG images are allowed).`);
+        continue;
+      }
+      if (file.size > MAX_ATTACHMENT_SIZE_BYTES) {
+        rejectedReasons.push(`"${file.name}" exceeds the ${MAX_ATTACHMENT_SIZE_MB} MB per-file limit.`);
+        continue;
+      }
+      if (validFiles.length >= remainingSlots) {
+        rejectedReasons.push(`"${file.name}" skipped (maximum of ${MAX_ATTACHMENT_COUNT} attachments per complaint).`);
+        continue;
+      }
+      if (runningBytes + file.size > MAX_TOTAL_ATTACHMENTS_BYTES) {
+        rejectedReasons.push(`"${file.name}" exceeds the ${MAX_TOTAL_ATTACHMENTS_MB} MB total attachment limit.`);
+        continue;
+      }
+      runningBytes += file.size;
+      validFiles.push(file);
+    }
+
+    if (rejectedReasons.length > 0) {
+      setUploadError(rejectedReasons.join(' '));
+    }
+    if (validFiles.length === 0) return;
 
     setUploadingCategory(activeCat);
-    setUploadingCount(selectedFiles.length);
+    setUploadingCount(validFiles.length);
 
     try {
-      const added: EvidenceAttachment[] = await Promise.all(
-        selectedFiles.map(async (file) => {
-          const localPreviewUrl = URL.createObjectURL(file);
-          const mime = file.type || '';
-          let inferredType: 'pdf' | 'image' | 'video' = 'pdf';
-          if (mime.startsWith('image/') || file.name.match(/\.(jpg|jpeg|png|webp|gif)$/i)) {
-            inferredType = 'image';
-          } else if (mime.startsWith('video/') || file.name.match(/\.(mp4|webm|mov|avi)$/i)) {
-            inferredType = 'video';
-          }
-          try {
-            const uploaded = await uploadEvidenceFileApi(file, activeCat);
-            return {
-              ...uploaded,
-              type: uploaded.type || inferredType,
-              url: uploaded.url && uploaded.url !== '#' ? uploaded.url : localPreviewUrl
-            };
-          } catch {
-            return {
-              id: `ev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-              name: file.name,
-              type: inferredType,
-              mimeType: mime || 'application/octet-stream',
-              sizeBytes: file.size,
-              uploadedAt: new Date().toISOString(),
-              url: localPreviewUrl,
-              documentCategory: activeCat,
-              ocrVerified: true,
-              ocrExtractedSummary: `Verified Copy (${activeCat})`
-            };
-          }
-        })
-      );
+      const added: EvidenceAttachment[] = [];
+      for (const file of validFiles) {
+        const localPreviewUrl = URL.createObjectURL(file);
+        const isPng = file.name.toLowerCase().endsWith('.png') || file.type === 'image/png';
+        const inferredType: 'pdf' | 'image' = isPng ? 'image' : 'pdf';
+        try {
+          const uploaded = await uploadEvidenceFileApi(file, activeCat);
+          added.push({
+            ...uploaded,
+            type: uploaded.type || inferredType,
+            url: uploaded.url && uploaded.url !== '#' ? uploaded.url : localPreviewUrl
+          });
+        } catch (err: any) {
+          setUploadError((prev) =>
+            prev ? `${prev} ${err?.message || `Failed to upload ${file.name}.`}` : err?.message || `Failed to upload ${file.name}.`
+          );
+        }
+      }
 
-      setEvidenceList((prev) => {
-        const next = [...prev, ...added];
-        // Auto-sync enclosed status indicators when inline uploads happen
-        if (activeCat === 'Correspondence Copy') setCorrespondenceStatus('Enclosed');
-        if (activeCat === 'Demand Letter / Court Order') setCourtDocsEnclosed('Enclosed');
-        if (activeCat === 'Police Abstract') setPoliceAbstractEnclosed('Enclosed');
-        // Auto-append to list of attached documents
-        const addedLines = added.map((a) => `- ${a.name} (${a.documentCategory})`).join('\n');
-        setAttachedDocumentsList((curr) => (curr.trim() ? `${curr.trim()}\n${addedLines}` : addedLines));
-        return next;
-      });
+      if (added.length > 0) {
+        setEvidenceList((prev) => {
+          const next = [...prev, ...added];
+          if (activeCat === 'Correspondence Copy') setCorrespondenceStatus('Enclosed');
+          if (activeCat === 'Demand Letter / Court Order') setCourtDocsEnclosed('Enclosed');
+          if (activeCat === 'Police Abstract') setPoliceAbstractEnclosed('Enclosed');
+          const addedLines = added.map((a) => `- ${a.name} (${a.documentCategory})`).join('\n');
+          setAttachedDocumentsList((curr) => (curr.trim() ? `${curr.trim()}\n${addedLines}` : addedLines));
+          return next;
+        });
+      }
     } finally {
       setUploadingCategory(null);
       setUploadingCount(0);
@@ -4314,9 +4342,6 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                               onClick={() => {
                                 setUploadMediaKind(opt.id);
                                 setActiveFileAccept(opt.accept);
-                                if (opt.id === 'video') {
-                                  setSelectedDocCategory('Video / Audio Recording');
-                                }
                               }}
                               style={{
                                 display: 'flex',
@@ -4387,7 +4412,7 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         <button
                           type="button"
                           className="action-btn-primary"
-                          disabled={uploadingCategory !== null}
+                          disabled={uploadingCategory !== null || evidenceList.length >= MAX_ATTACHMENT_COUNT}
                           onClick={() => {
                             if (selectedDocCategory === 'Other' && !docCategoryOtherText.trim()) {
                               setFieldErrors((prev) => ({
@@ -4423,6 +4448,33 @@ export const SubmitComplaintPage: React.FC<SubmitComplaintPageProps> = ({
                         </button>
                       </div>
                     </div>
+
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                      <span>
+                        Allowed: <strong>PDF</strong> documents &amp; <strong>PNG</strong> images only • Max <strong>{MAX_ATTACHMENT_SIZE_MB} MB</strong> per file • Max <strong>{MAX_TOTAL_ATTACHMENTS_MB} MB</strong> total
+                      </span>
+                      <span style={{ fontWeight: 700, color: evidenceList.length >= MAX_ATTACHMENT_COUNT ? 'var(--acc-red-text)' : 'var(--acc-accent)' }}>
+                        {evidenceList.length} / {MAX_ATTACHMENT_COUNT} attachments
+                      </span>
+                    </div>
+
+                    {uploadError && (
+                      <div
+                        role="alert"
+                        style={{
+                          padding: '9px 12px',
+                          borderRadius: '8px',
+                          background: 'var(--acc-red-soft)',
+                          border: '1px solid var(--acc-red-border)',
+                          color: 'var(--acc-red-text)',
+                          fontSize: '0.78rem',
+                          fontWeight: 600
+                        }}
+                      >
+                        <i className="fa-solid fa-triangle-exclamation" style={{ marginRight: '6px' }}></i>
+                        {uploadError}
+                      </div>
+                    )}
 
                     {selectedDocCategory === 'Other' && (
                       <div>
