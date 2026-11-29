@@ -700,7 +700,12 @@ def abandon_complaint_view(request, case_id: str):
         return JsonResponse({'error': 'Closed complaints cannot be abandoned.'}, status=400)
 
     body = _json_body(request)
-    reason = (body.get('reason') or '').strip() or 'Withdrawn / abandoned by complainant.'
+    reason = (body.get('reason') or '').strip()
+    if len(reason) < 5:
+        return JsonResponse(
+            {'error': 'Please provide a clear reason (at least 5 characters) for abandoning this complaint.'},
+            status=400,
+        )
     now = _now_iso()
     actor = (authed_citizen.get('name') if authed_citizen else existing.get('complainantName')) or 'Complainant'
 

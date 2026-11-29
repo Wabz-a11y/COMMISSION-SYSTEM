@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Mail } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2 } from 'lucide-react';
 import { citizenRequestPasswordResetApi } from '../api/client';
 import { AccLogo } from '../components/AccLogo';
 import { PublicAuthView } from './HomePage';
@@ -109,10 +109,6 @@ export const ForgotPasswordPage: React.FC<ForgotPasswordPageProps> = ({ onNaviga
           ) : (
             <>
               <div className="auth-header">
-                <div className="auth-badge">
-                  <Mail size={13} />
-                  <span>Password Reset</span>
-                </div>
                 <h1 className="auth-title">Forgot your password?</h1>
                 <p className="auth-subtitle">
                   Enter your registered email address and we&apos;ll send you a secure link to reset your password.

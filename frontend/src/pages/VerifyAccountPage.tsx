@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   Mail,
   RefreshCw,
-  ShieldCheck,
   Smartphone
 } from 'lucide-react';
 import {
@@ -164,10 +163,6 @@ export const VerifyAccountPage: React.FC<VerifyAccountPageProps> = ({
           </div>
 
           <div className="auth-header">
-            <div className="auth-badge">
-              <ShieldCheck size={13} />
-              <span>Account Verification Required</span>
-            </div>
             <h1 className="auth-title">Verify your Email &amp; Phone</h1>
             <p className="auth-subtitle">
               Complete both steps below before accessing the ACC Citizen Portal.

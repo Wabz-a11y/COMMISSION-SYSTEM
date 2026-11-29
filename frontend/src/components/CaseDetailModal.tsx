@@ -527,13 +527,23 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
               <div style={{ fontSize: '0.8rem', color: 'var(--text-main)', lineHeight: 1.5 }}>
                 Once abandoned, this complaint will immediately close and the Advocates Complaints Commission (ACC) will be notified not to proceed further.
               </div>
-              <textarea
-                rows={2}
-                className="form-textarea"
-                placeholder="Optional reason for abandoning / withdrawing this complaint (e.g., matter settled privately)..."
-                value={abandonReason}
-                onChange={(e) => setAbandonReason(e.target.value)}
-              />
+              <div>
+                <label className="form-label" htmlFor="abandon-case-reason" style={{ color: 'var(--acc-red-text)' }}>
+                  Reason for Abandoning / Withdrawing Complaint *
+                </label>
+                <textarea
+                  id="abandon-case-reason"
+                  rows={2}
+                  required
+                  className="form-textarea"
+                  placeholder="Please state why you are abandoning / withdrawing this complaint (e.g., matter settled privately with the advocate)..."
+                  value={abandonReason}
+                  onChange={(e) => {
+                    setAbandonReason(e.target.value);
+                    if (abandonError) setAbandonError('');
+                  }}
+                />
+              </div>
               {abandonError && (
                 <div style={{ fontSize: '0.78rem', color: 'var(--acc-red-text)', fontWeight: 700 }}>{abandonError}</div>
               )}
@@ -554,10 +564,16 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
                   type="button"
                   disabled={abandoning}
                   onClick={async () => {
+                    const trimmedReason = abandonReason.trim();
+                    if (trimmedReason.length < 5) {
+                      setAbandonError('Please provide a reason (at least 5 characters) for abandoning this complaint.');
+                      document.getElementById('abandon-case-reason')?.focus();
+                      return;
+                    }
                     setAbandoning(true);
                     setAbandonError('');
                     try {
-                      const res = await abandonComplaintApi(complaint.id, abandonReason.trim());
+                      const res = await abandonComplaintApi(complaint.id, trimmedReason);
                       setShowAbandonBox(false);
                       setAbandonReason('');
                       setIsEditing(false);
