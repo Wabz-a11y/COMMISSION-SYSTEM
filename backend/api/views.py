@@ -679,6 +679,146 @@ def _has_commission_acted(case_doc: dict) -> bool:
 
 
 @csrf_exempt
+def abandon_complaint_view(request, case_id: str):
+    """Allow a complainant to formally abandon / withdraw their active complaint so it does not proceed."""
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+    db = get_db()
+    existing = strip_mongo_id(db.complaints.find_one({'id': case_id}))
+    if not existing:
+        return JsonResponse({'error': f'Complaint {case_id} not found'}, status=404)
+
+    authed_citizen = _extract_citizen_user(request)
+    owner_uid = existing.get('ownerUserId') or ''
+    if authed_citizen and owner_uid and owner_uid != authed_citizen['user_id']:
+        return JsonResponse({'error': 'You are not authorized to abandon this complaint.'}, status=403)
+
+    if existing.get('abandonedByComplainant'):
+        return JsonResponse({'error': 'This complaint has already been abandoned.'}, status=400)
+    if int(existing.get('stageIndex') or 0) >= 4:
+        return JsonResponse({'error': 'Closed complaints cannot be abandoned.'}, status=400)
+
+    body = _json_body(request)
+    reason = (body.get('reason') or '').strip() or 'Withdrawn / abandoned by complainant.'
+    now = _now_iso()
+    actor = (authed_citizen.get('name') if authed_citizen else existing.get('complainantName')) or 'Complainant'
+
+    tribunal = dict(existing.get('tribunalRecord') or {})
+    tribunal['disposition'] = 'Withdrawn'
+
+    timeline_event = {
+        'id': f'tl-abn-{int(time.time() * 1000)}',
+        'stageIndex': 4,
+        'title': 'Complaint Abandoned / Withdrawn by Complainant',
+        'description': f'{actor} formally abandoned this complaint so it will not proceed further. Reason: {reason}',
+        'timestamp': now,
+        'actor': actor,
+        'channelNotified': ['In-App', 'Email', 'SMS'],
+    }
+
+    updates = {
+        'stageIndex': 4,
+        'currentDivision': 'Closed / Archived',
+        'status': 'Abandoned / Withdrawn by Complainant',
+        'abandonedByComplainant': True,
+        'abandonedAt': now,
+        'abandonReason': reason,
+        'tribunalRecord': tribunal,
+        'updatedAt': now,
+    }
+    db.complaints.update_one(
+        {'id': case_id},
+        {'$set': updates, '$push': {'timeline': timeline_event}},
+    )
+    updated = strip_mongo_id(db.complaints.find_one({'id': case_id}))
+
+    # Decrement activeComplaintsCount on matched advocate if > 0
+    adv_lsk = (existing.get('advocateLskNumber') or '').strip().lower()
+    adv_name = (existing.get('advocateName') or '').strip().lower()
+    for adv in db.advocates.find({}):
+        if (adv_lsk and str(adv.get('lskNumber') or '').strip().lower() == adv_lsk) or (
+            adv_name and adv_name in str(adv.get('name') or '').lower()
+        ):
+            cur_active = int(adv.get('activeComplaintsCount') or 0)
+            if cur_active > 0:
+                db.advocates.update_one(
+                    {'id': adv['id']},
+                    {'$set': {'activeComplaintsCount': cur_active - 1}},
+                )
+            break
+
+    # Notify complainant (In-App + Email + SMS)
+    profile_uid = owner_uid or (authed_citizen['user_id'] if authed_citizen else 'dejury_portal_guest')
+    profile = strip_mongo_id(db.profiles.find_one({'user_id': profile_uid})) or INITIAL_CITIZEN_PROFILE
+    notif_id = f'notif-abn-{int(time.time() * 1000)}'
+    dispatch_res = dispatch_case_updated_notifications(
+        case=updated,
+        title=f'Complaint Abandoned / Withdrawn — {case_id}',
+        message=f'You have withdrawn complaint {case_id} against {existing.get("advocateName", "the advocate")}. The Commission has been notified and no further proceedings will occur.',
+        actor=actor,
+        profile=profile,
+        notification_id=notif_id,
+    )
+    channels = dispatch_res.get('channelsDispatched') or ['In-App']
+    user_notif = {
+        'id': notif_id,
+        'recipientUserId': owner_uid,
+        'title': f'Complaint Abandoned / Withdrawn — {case_id}',
+        'message': f'Your complaint {case_id} has been closed as Abandoned / Withdrawn. Reason: {reason}',
+        'time': now,
+        'type': 'warning',
+        'read': False,
+        'caseId': case_id,
+        'channelsDispatched': channels,
+    }
+    db.notifications.insert_one(user_notif)
+
+    # Notify assigned Commission State Counsel + Commission Admins immediately
+    try:
+        comm_db = get_commission_db()
+        notified_ids = set()
+        assigned_id = _find_staff_id_by_name(existing.get('assignedCounsel', ''))
+        if assigned_id:
+            _create_staff_notification(
+                recipient_id=assigned_id,
+                title=f'Case Abandoned by Complainant: {case_id}',
+                message=f'{actor} abandoned complaint {case_id} against {existing.get("advocateName", "Advocate")}. Reason: {reason}',
+                notif_type='warning',
+                case_id=case_id,
+            )
+            notified_ids.add(assigned_id)
+        for s in comm_db.staff.find({}):
+            sid = s.get('id', '')
+            if not sid or sid in notified_ids or s.get('status', 'active') != 'active':
+                continue
+            if bool(s.get('is_main_admin')) or s.get('access_level') == 'full':
+                _create_staff_notification(
+                    recipient_id=sid,
+                    title=f'Case Abandoned by Complainant: {case_id}',
+                    message=f'{actor} abandoned complaint {case_id} against {existing.get("advocateName", "Advocate")}. Reason: {reason}',
+                    notif_type='warning',
+                    case_id=case_id,
+                )
+    except Exception:
+        pass
+
+    _record_audit(
+        actor=actor,
+        portal='citizen',
+        action='COMPLAINT_ABANDONED',
+        case_id=case_id,
+        summary=f'{actor} abandoned/withdrew complaint {case_id} against {existing.get("advocateName", "Advocate")}. Reason: {reason}',
+    )
+
+    return JsonResponse({
+        'complaint': updated,
+        'notification': strip_mongo_id(user_notif),
+        'channelsDispatched': channels,
+    })
+
+
+@csrf_exempt
 def complaint_detail_view(request, case_id: str):
     db = get_db()
     existing = strip_mongo_id(db.complaints.find_one({'id': case_id}))
@@ -693,6 +833,12 @@ def complaint_detail_view(request, case_id: str):
         now = _now_iso()
         comm_user = extract_bearer_user(request)
         portal = body.get('portal') or ('commission' if comm_user else 'citizen')
+
+        if existing.get('abandonedByComplainant'):
+            return JsonResponse(
+                {'error': 'This complaint was abandoned/withdrawn by the complainant and cannot be progressed further.'},
+                status=400,
+            )
 
         # Citizens may only edit during Phase 1 (stageIndex == 0) AND before the Commission has acted
         if portal == 'citizen' and _has_commission_acted(existing):
@@ -2106,21 +2252,12 @@ def citizen_profile_view(request):
         body = _json_body(request)
         body['user_id'] = target_uid
         if authed:
-            new_email = (body.get('email') or '').strip().lower()
-            if new_email and new_email != (authed.get('email') or '').lower():
-                if not EMAIL_REGEX.match(new_email):
-                    return JsonResponse({'error': 'Please enter a valid email address.'}, status=400)
-                conflict = db.citizen_users.find_one({'email': new_email, 'user_id': {'$ne': target_uid}})
-                if conflict:
-                    return JsonResponse({'error': 'Another account is already using that email address.'}, status=409)
+            # Verified email and phone remain read-only on profile edits
+            body['email'] = authed.get('email', body.get('email', ''))
+            body['phone'] = authed.get('phone', body.get('phone', ''))
             user_sync = {}
             if body.get('name'):
                 user_sync['name'] = str(body['name']).strip()
-            if new_email:
-                user_sync['email'] = new_email
-                body['email'] = new_email
-            if body.get('phone') is not None:
-                user_sync['phone'] = str(body['phone']).strip()
             if body.get('national_id') is not None:
                 user_sync['national_id'] = str(body['national_id']).strip()
             if body.get('county'):

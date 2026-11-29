@@ -772,6 +772,12 @@ export const App: React.FC = () => {
         initialEditMode={selectedCaseEditMode}
         onClose={() => setSelectedCase(null)}
         onUpdateComplaint={handleUpdateComplaint}
+        onCaseAbandoned={(abandoned) => {
+          setComplaints((prev) => prev.map((c) => (c.id === abandoned.id ? abandoned : c)));
+          setSelectedCase(abandoned);
+          showToast(`Complaint ${abandoned.id} has been abandoned and the Commission has been notified.`);
+          syncFromBackend();
+        }}
       />
 
       <FloatingJuriChat

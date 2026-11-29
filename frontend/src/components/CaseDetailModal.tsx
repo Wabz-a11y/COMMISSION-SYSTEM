@@ -8,7 +8,7 @@ import {
 import { CASE_STAGES } from '../utils/accData';
 import { formatFileSize, formatKes, runJuriAITriage } from '../utils/triageEngine';
 import { PortalLanguage, tr } from '../utils/i18n';
-import { refreshComplaintBriefApi, uploadEvidenceFileApi } from '../api/client';
+import { abandonComplaintApi, refreshComplaintBriefApi, uploadEvidenceFileApi } from '../api/client';
 import { ConfirmDialog, ConfirmDialogState } from './ConfirmDialog';
 
 interface CaseDetailModalProps {
@@ -17,6 +17,7 @@ interface CaseDetailModalProps {
   initialEditMode?: boolean;
   onClose: () => void;
   onUpdateComplaint: (updated: ComplaintCase, notifyReason: string) => void;
+  onCaseAbandoned?: (abandoned: ComplaintCase) => void;
 }
 
 const MISCONDUCT_CATEGORIES: MisconductCategory[] = [
@@ -59,9 +60,14 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
   complaint,
   initialEditMode = false,
   onClose,
-  onUpdateComplaint
+  onUpdateComplaint,
+  onCaseAbandoned
 }) => {
   const [isEditing, setIsEditing] = useState(initialEditMode);
+  const [showAbandonBox, setShowAbandonBox] = useState(false);
+  const [abandonReason, setAbandonReason] = useState('');
+  const [abandoning, setAbandoning] = useState(false);
+  const [abandonError, setAbandonError] = useState('');
   const [title, setTitle] = useState('');
   const [advocateName, setAdvocateName] = useState('');
   const [advocateLskNumber, setAdvocateLskNumber] = useState('');
@@ -442,9 +448,34 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
                     <span>Edit Case</span>
                   </button>
                   <span className="pill-tag mahogany" title="Case editing is locked once Commission review begins">
-                    {complaint.stageIndex === 4 ? 'Case Closed' : 'Under Commission Review'}
+                    {complaint.abandonedByComplainant
+                      ? 'Abandoned / Withdrawn'
+                      : complaint.stageIndex === 4
+                        ? 'Case Closed'
+                        : 'Under Commission Review'}
                   </span>
                 </>
+              )}
+
+              {complaint.stageIndex < 4 && !complaint.abandonedByComplainant && (
+                <button
+                  type="button"
+                  className="action-btn-secondary"
+                  onClick={() => {
+                    setAbandonError('');
+                    setShowAbandonBox((v) => !v);
+                  }}
+                  style={{
+                    padding: '8px 13px',
+                    fontSize: '0.78rem',
+                    color: 'var(--acc-red-text)',
+                    borderColor: 'var(--acc-red-border)'
+                  }}
+                  title="Withdraw / abandon this complaint so it does not proceed further"
+                >
+                  <i className="fa-solid fa-ban"></i>
+                  <span>Abandon Case</span>
+                </button>
               )}
             </div>
           </div>
@@ -452,6 +483,110 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
 
         {/* Modal Body */}
         <div style={{ padding: '22px 24px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          {complaint.abandonedByComplainant && (
+            <div
+              style={{
+                padding: '13px 16px',
+                borderRadius: '12px',
+                background: 'var(--acc-red-soft)',
+                border: '1px solid var(--acc-red-border)',
+                color: 'var(--acc-red-text)',
+                fontSize: '0.84rem',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '4px'
+              }}
+            >
+              <strong>
+                <i className="fa-solid fa-ban" style={{ marginRight: '7px' }}></i>
+                Case Abandoned / Withdrawn by Complainant
+              </strong>
+              <span style={{ color: 'var(--text-main)' }}>
+                This complaint has been withdrawn and closed so it will not proceed further at the Commission.
+                {complaint.abandonReason ? ` Reason: ${complaint.abandonReason}` : ''}
+              </span>
+            </div>
+          )}
+
+          {showAbandonBox && complaint.stageIndex < 4 && !complaint.abandonedByComplainant && (
+            <div
+              style={{
+                padding: '16px',
+                borderRadius: '12px',
+                background: 'var(--acc-red-soft)',
+                border: '1px solid var(--acc-red-border)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px'
+              }}
+            >
+              <div style={{ fontWeight: 800, fontSize: '0.9rem', color: 'var(--acc-red-text)' }}>
+                <i className="fa-solid fa-triangle-exclamation" style={{ marginRight: '7px' }}></i>
+                Confirm Abandoning / Withdrawing Complaint {complaint.id}
+              </div>
+              <div style={{ fontSize: '0.8rem', color: 'var(--text-main)', lineHeight: 1.5 }}>
+                Once abandoned, this complaint will immediately close and the Advocates Complaints Commission (ACC) will be notified not to proceed further.
+              </div>
+              <textarea
+                rows={2}
+                className="form-textarea"
+                placeholder="Optional reason for abandoning / withdrawing this complaint (e.g., matter settled privately)..."
+                value={abandonReason}
+                onChange={(e) => setAbandonReason(e.target.value)}
+              />
+              {abandonError && (
+                <div style={{ fontSize: '0.78rem', color: 'var(--acc-red-text)', fontWeight: 700 }}>{abandonError}</div>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                <button
+                  type="button"
+                  className="action-btn-secondary"
+                  disabled={abandoning}
+                  onClick={() => {
+                    setShowAbandonBox(false);
+                    setAbandonReason('');
+                    setAbandonError('');
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={abandoning}
+                  onClick={async () => {
+                    setAbandoning(true);
+                    setAbandonError('');
+                    try {
+                      const res = await abandonComplaintApi(complaint.id, abandonReason.trim());
+                      setShowAbandonBox(false);
+                      setAbandonReason('');
+                      setIsEditing(false);
+                      onCaseAbandoned?.(res.complaint);
+                    } catch (err: any) {
+                      setAbandonError(err?.message || 'Failed to abandon complaint.');
+                    } finally {
+                      setAbandoning(false);
+                    }
+                  }}
+                  style={{
+                    padding: '8px 16px',
+                    borderRadius: '10px',
+                    background: '#b91c1c',
+                    color: '#ffffff',
+                    fontWeight: 800,
+                    fontSize: '0.8rem',
+                    cursor: abandoning ? 'wait' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  <i className={`fa-solid ${abandoning ? 'fa-spinner fa-spin' : 'fa-ban'}`}></i>
+                  <span>{abandoning ? 'Abandoning...' : 'Confirm Abandon Case'}</span>
+                </button>
+              </div>
+            </div>
+          )}
           {!isEditing ? (
             <>
               <div>

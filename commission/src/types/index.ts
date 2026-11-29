@@ -317,6 +317,9 @@ export interface ComplaintCase {
   juriCitizenAssessment?: JuriCitizenAssessment;
   juriCounselBrief?: JuriCounselBrief;
   commissionActed?: boolean;
+  abandonedByComplainant?: boolean;
+  abandonedAt?: string;
+  abandonReason?: string;
   intakeChannel?: 'Online' | 'Walk-In' | 'Email' | 'Outreach';
   duplicateWarning?: {
     possibleDuplicateOf: string;

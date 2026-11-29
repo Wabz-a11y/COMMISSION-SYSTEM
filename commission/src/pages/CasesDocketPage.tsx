@@ -524,10 +524,18 @@ export const CasesDocketPage: React.FC<CasesDocketPageProps> = ({
                       <div className="acc-submission-id">{c.id}</div>
                       <div className="acc-stage-split-badge">
                         <span className="acc-stage-split-left">STAGE</span>
-                        <span className={`acc-stage-split-right ${c.stageIndex < 4 ? 'in-progress' : ''}`}>
-                          {getShortStageBadge(c.stageIndex)}
+                        <span
+                          className={`acc-stage-split-right ${c.stageIndex < 4 && !c.abandonedByComplainant ? 'in-progress' : ''}`}
+                          style={c.abandonedByComplainant ? { background: '#b91c1c' } : undefined}
+                        >
+                          {c.abandonedByComplainant ? 'ABANDONED' : getShortStageBadge(c.stageIndex)}
                         </span>
                       </div>
+                      {c.abandonedByComplainant && (
+                        <span className="pill-tag danger" title={c.abandonReason || 'Withdrawn by complainant'}>
+                          Abandoned by Complainant
+                        </span>
+                      )}
                       {c.currentDivision && (
                         <span className="pill-tag mahogany" style={{ fontSize: '0.7rem' }}>
                           {c.currentDivision}

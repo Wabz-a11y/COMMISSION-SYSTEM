@@ -625,7 +625,7 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
               <span className={`pill-tag ${complaint.urgency === 'Critical' ? 'danger' : complaint.urgency === 'High' ? 'gold' : 'bronze'}`}>
                 {complaint.urgency} Priority
               </span>
-              <span className={`pill-tag ${complaint.stageIndex === 4 ? 'green' : 'mahogany'}`}>
+              <span className={`pill-tag ${complaint.abandonedByComplainant ? 'danger' : complaint.stageIndex === 4 ? 'green' : 'mahogany'}`}>
                 {complaint.status}
               </span>
             </div>
@@ -643,7 +643,7 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            {complaint.stageIndex < 4 && (
+            {complaint.stageIndex < 4 && !complaint.abandonedByComplainant && (
               <button
                 type="button"
                 className="action-btn-primary"
@@ -686,6 +686,33 @@ export const CommissionCaseModal: React.FC<CommissionCaseModalProps> = ({
             </button>
           </div>
         </div>
+
+        {complaint.abandonedByComplainant && (
+          <div
+            style={{
+              margin: '14px 24px 0',
+              padding: '12px 16px',
+              borderRadius: '12px',
+              background: 'var(--acc-red-soft)',
+              border: '1px solid var(--acc-red-border)',
+              color: 'var(--acc-red-text)',
+              fontSize: '0.83rem',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '3px'
+            }}
+          >
+            <strong>
+              <i className="fa-solid fa-ban" style={{ marginRight: '7px' }}></i>
+              Case Abandoned / Withdrawn by Complainant
+              {complaint.abandonedAt ? ` (${formatDateTime(complaint.abandonedAt)})` : ''}
+            </strong>
+            <span style={{ color: 'var(--text-main)' }}>
+              The complainant formally withdrew this matter so it must not proceed further.
+              {complaint.abandonReason ? ` Reason: ${complaint.abandonReason}` : ''}
+            </span>
+          </div>
+        )}
 
         {/* 5-Stage Animated Stepper */}
         <div style={{ padding: '14px 24px 6px' }}>

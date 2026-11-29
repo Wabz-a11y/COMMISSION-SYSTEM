@@ -12,6 +12,7 @@ urlpatterns = [
     path('complaints/extract-signature', views.extract_signature_view),
     path('complaints/<str:case_id>/refresh-brief', views.refresh_complaint_brief_view),
     path('complaints/<str:case_id>/dispatch-notice', views.dispatch_complaint_notice_view),
+    path('complaints/<str:case_id>/abandon', views.abandon_complaint_view),
     path('complaints/<str:case_id>', views.complaint_detail_view),
     path('certificates', views.certificates_collection_view),
     path('certificates/verify/<str:code>', views.verify_certificate_view),

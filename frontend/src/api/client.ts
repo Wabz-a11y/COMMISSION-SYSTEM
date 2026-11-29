@@ -217,6 +217,16 @@ export async function updateComplaintApi(
   });
 }
 
+export async function abandonComplaintApi(
+  caseId: string,
+  reason?: string
+): Promise<{ complaint: ComplaintCase; notification: SystemNotification; channelsDispatched?: string[] }> {
+  return requestJson(`/complaints/${encodeURIComponent(caseId)}/abandon`, {
+    method: 'POST',
+    body: JSON.stringify({ reason: reason || '' })
+  });
+}
+
 export async function uploadEvidenceFileApi(
   file: File,
   documentCategory: DocumentExhibitCategory

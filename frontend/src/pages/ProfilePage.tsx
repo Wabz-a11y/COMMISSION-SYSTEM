@@ -69,24 +69,16 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
       setError('Full name is required.');
       return;
     }
-    if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      setError('Please enter a valid email address.');
-      return;
-    }
     setSaving(true);
     try {
       const updated: CitizenProfile = {
         ...user,
         name: name.trim(),
-        email: email.trim().toLowerCase(),
         national_id: nationalId.trim(),
-        phone: phone.trim(),
         county: county.trim() || 'Nairobi',
         notification_settings: {
           ...user.notification_settings,
           language,
-          phone_number: phone.trim() || user.notification_settings.phone_number,
-          custom_email: email.trim().toLowerCase(),
           channels: {
             ...user.notification_settings.channels,
             in_app: inAppEnabled,
@@ -202,13 +194,13 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               />
             </div>
             <div>
-              <label className="form-label">Email Address *</label>
+              <label className="form-label">Email Address</label>
               <input
                 type="email"
                 className="form-input"
-                required
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                disabled
+                style={{ opacity: 0.72, cursor: 'not-allowed' }}
               />
             </div>
             <div>
@@ -216,9 +208,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               <input
                 type="tel"
                 className="form-input"
-                placeholder="+254712345678"
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                disabled
+                style={{ opacity: 0.72, cursor: 'not-allowed' }}
               />
             </div>
             <div>
