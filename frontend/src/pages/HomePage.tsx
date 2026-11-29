@@ -1,20 +1,23 @@
 import React from 'react';
 import {
   ArrowRight,
-  CheckCircle2,
   FileText,
   Gavel,
   Lock,
   MessageSquare,
   Scale,
-  Search,
-  XCircle
+  Search
 } from 'lucide-react';
-import { AccLogo } from '../components/AccLogo';
+import { PublicLayout } from '../components/PublicLayout';
 import '../styles/AuthAndHome.css';
 
 export type PublicAuthView =
   | 'home'
+  | 'about'
+  | 'service-charter'
+  | 'mandate'
+  | 'faqs'
+  | 'contact'
   | 'login'
   | 'register'
   | 'verify-account'
@@ -26,11 +29,10 @@ interface HomePageProps {
   onToggleTheme: () => void;
   onNavigate: (view: PublicAuthView) => void;
 }
-
 const FEATURES = [
   {
     icon: <FileText size={20} />,
-    title: 'Official ACC Help Form Filing',
+    title: 'Online ACC Complaint Filing',
     description:
       'Complete, e-sign, and lodge your statutory complaint against an advocate or law firm online — 100% free of charge.'
   },
@@ -48,15 +50,15 @@ const FEATURES = [
   },
   {
     icon: <Scale size={20} />,
-    title: 'Early ADR & Reconciliation (IHADR)',
+    title: 'In-House ADR Reconciliation (IHADR)',
     description:
-      'Resolve fee disputes, withholding of documents, or client funds faster through Commission-facilitated mediation.'
+      'Resolve fee disputes, withholding of documents, or client funds amicably through Commission-facilitated mediation within 90 days.'
   },
   {
     icon: <Lock size={20} />,
     title: 'Secure Evidence & Exhibit Vault',
     description:
-      'Upload copies of fee agreements, bank/M-Pesa receipts, demand letters, and court records under Kenya Data Protection Act safeguards.'
+      'Upload PDF documents and PNG scans of fee agreements, receipts, demand letters, and court records under Kenya Data Protection Act safeguards.'
   },
   {
     icon: <MessageSquare size={20} />,
@@ -66,137 +68,13 @@ const FEATURES = [
   }
 ];
 
-const STAGES = [
-  {
-    num: 'STAGE 01',
-    title: 'Registry Intake',
-    desc: 'Submit your signed Help Form & receive an official ACC file and tracking number.'
-  },
-  {
-    num: 'STAGE 02',
-    title: 'Review & Investigation',
-    desc: 'State Counsel assesses jurisdiction and serves a 21-day inquiry notice on the advocate.'
-  },
-  {
-    num: 'STAGE 03',
-    title: 'IHADR / ADR Mediation',
-    desc: 'Eligible matters are routed for facilitated reconciliation and swift restitution.'
-  },
-  {
-    num: 'STAGE 04',
-    title: 'Tribunal Prosecution',
-    desc: 'Serious misconduct is prosecuted before the Advocates Disciplinary Tribunal.'
-  },
-  {
-    num: 'STAGE 05',
-    title: 'Ruling & Compliance',
-    desc: 'Binding orders, funds recovery, or disciplinary sanctions are enforced and logged.'
-  }
-];
-
-const ACC_HANDLES = [
-  'Withholding client funds (insurance payouts, conveyancing proceeds, estate funds)',
-  'Failure to account for client money or issue proper statements',
-  'Failure to render professional services or neglect of client instructions',
-  'Withholding client documents, title deeds, or case files unlawfully',
-  'Dishonoring professional undertakings or issuing dishonoured cheques',
-  'Acting without instructions, conflict of interest, or overcharging'
-];
-
-const ACC_LIMITS = [
-  'Complaints against Judges or Magistrates — handled by the Judicial Service Commission (JSC)',
-  'Complaints against Police Officers — handled by IPOA',
-  'Matters where the advocate has already sued you for unpaid fees (Help Form Q11i)',
-  'Disputes already pending before a Court of Law or Tribunal (sub judice)',
-  'Civil compensation or general damages claims — only Courts can award damages',
-  'Original documents should never be sent — submit clear copies only'
-];
-
 export const HomePage: React.FC<HomePageProps> = ({
   theme,
   onToggleTheme,
   onNavigate
 }) => {
   return (
-    <div className="acc-public-shell">
-      {/* Top Utility Bar */}
-      <div className="acc-utility-bar">
-        <div className="acc-utility-group">
-          <span className="acc-utility-item">
-            <i className="fa-solid fa-building-columns"></i>
-            <span>Office of the Attorney General • Advocates Complaints Commission</span>
-          </span>
-          <a href="mailto:acc@ag.go.ke" className="acc-utility-item">
-            <i className="fa-solid fa-envelope"></i>
-            <span>acc@ag.go.ke</span>
-          </a>
-        </div>
-        <div className="acc-utility-group acc-utility-hide-mobile">
-          <span className="acc-utility-item">
-            <i className="fa-regular fa-clock"></i>
-            <span>Mon–Fri 8:00 AM – 5:00 PM</span>
-          </span>
-          <span className="acc-utility-item">
-            <i className="fa-solid fa-location-dot"></i>
-            <span>Coop Bank Hse, 20th Flr, Nairobi</span>
-          </span>
-        </div>
-      </div>
-
-      {/* Public Navbar */}
-      <header className="acc-public-nav">
-        <div className="acc-public-nav-inner">
-          <AccLogo size="md" onClick={() => onNavigate('home')} />
-
-          <nav className="acc-public-nav-links" aria-label="Homepage sections">
-            <a href="#services" className="acc-public-nav-link">Services</a>
-            <a href="#how-it-works" className="acc-public-nav-link">How It Works</a>
-            <a href="#mandate" className="acc-public-nav-link">Mandate &amp; Limits</a>
-            <a href="#contact" className="acc-public-nav-link">Contact</a>
-          </nav>
-
-          <div className="acc-public-nav-actions">
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              aria-label="Toggle light/dark theme"
-              style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '10px',
-                background: 'var(--header-btn-bg)',
-                border: '1px solid var(--header-btn-border)',
-                color: 'var(--text-main)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer'
-              }}
-            >
-              <i className={`fa-solid ${theme === 'dark' ? 'fa-sun' : 'fa-moon'}`} style={{ color: 'var(--acc-accent)' }}></i>
-            </button>
-            <button
-              type="button"
-              className="action-btn-secondary"
-              onClick={() => onNavigate('login')}
-              style={{ height: '38px', padding: '0 14px', fontSize: '0.82rem' }}
-            >
-              Sign In
-            </button>
-            <button
-              type="button"
-              className="action-btn-primary"
-              onClick={() => onNavigate('register')}
-              style={{ height: '38px', padding: '0 16px', fontSize: '0.82rem' }}
-            >
-              <span>Create Account</span>
-              <ArrowRight size={15} />
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {/* Hero Section */}
+    <PublicLayout activeView="home" theme={theme} onToggleTheme={onToggleTheme} onNavigate={onNavigate}>
       <section className="acc-hero-section">
         <div className="acc-home-container">
           <div className="acc-hero-grid">
@@ -209,9 +87,9 @@ export const HomePage: React.FC<HomePageProps> = ({
                 File complaints online. Verify advocates via LSK. Track your case in real time.
               </p>
               <p className="acc-hero-desc">
-                The Advocates Complaints Commission (ACC) Citizen Portal lets members of the public lodge
-                professional misconduct complaints against advocates or law firms across Kenya, attach
-                supporting evidence, and follow every statutory stage — completely free of charge.
+                The Advocates Complaints Commission (ACC) — a statutory department under the Office of the
+                Attorney General &amp; Department of Justice — protects the public from professional misconduct
+                by advocates and preserves public confidence in Kenya’s legal profession.
               </p>
               <div className="acc-hero-actions">
                 <button
@@ -264,12 +142,12 @@ export const HomePage: React.FC<HomePageProps> = ({
                   <div className="acc-hero-stat-label">Statutory filing fee (Free)</div>
                 </div>
                 <div className="acc-hero-stat-item">
-                  <div className="acc-hero-stat-value">47 Counties</div>
-                  <div className="acc-hero-stat-label">Nationwide online access</div>
+                  <div className="acc-hero-stat-value">7 / 30 / 90d</div>
+                  <div className="acc-hero-stat-label">Official Service Charter SLAs</div>
                 </div>
                 <div className="acc-hero-stat-item">
-                  <div className="acc-hero-stat-value">5 Stages</div>
-                  <div className="acc-hero-stat-label">Transparent live tracking</div>
+                  <div className="acc-hero-stat-value">47 Counties</div>
+                  <div className="acc-hero-stat-label">Nationwide online access</div>
                 </div>
                 <div className="acc-hero-stat-item">
                   <div className="acc-hero-stat-value">EN &amp; SW</div>
@@ -288,7 +166,7 @@ export const HomePage: React.FC<HomePageProps> = ({
       </section>
 
       {/* Portal Capabilities */}
-      <section id="services" className="acc-home-section">
+      <section id="services" className="acc-home-section" style={{ borderBottom: 'none' }}>
         <div className="acc-home-container">
           <div className="acc-section-heading-wrap">
             <h2 className="acc-section-title">Everything You Need to Lodge &amp; Track a Complaint</h2>
@@ -308,88 +186,6 @@ export const HomePage: React.FC<HomePageProps> = ({
           </div>
         </div>
       </section>
-
-      {/* How It Works */}
-      <section id="how-it-works" className="acc-home-section">
-        <div className="acc-home-container">
-          <div className="acc-section-heading-wrap">
-            <h2 className="acc-section-title">How ACC Processes Your Complaint</h2>
-            <p className="acc-section-desc">
-              Every complaint follows a structured 5-stage statutory pipeline under Section 53(1) of the Advocates Act.
-            </p>
-          </div>
-          <div className="acc-process-grid">
-            {STAGES.map((st) => (
-              <div key={st.num} className="acc-process-step">
-                <span className="acc-process-num">{st.num}</span>
-                <h4>{st.title}</h4>
-                <p>{st.desc}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Mandate & Statutory Limits */}
-      <section id="mandate" className="acc-home-section">
-        <div className="acc-home-container">
-          <div className="acc-section-heading-wrap">
-            <h2 className="acc-section-title">What ACC Can &amp; Cannot Handle</h2>
-            <p className="acc-section-desc">
-              Before lodging a complaint, review our statutory mandate so your matter reaches the right authority.
-            </p>
-          </div>
-          <div className="acc-mandate-grid">
-            <div className="acc-mandate-card" style={{ borderTop: '3px solid #15803d' }}>
-              <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 800, color: 'var(--acc-green-text)' }}>
-                Within ACC Mandate (Advocates &amp; Law Firms)
-              </h3>
-              <ul className="acc-mandate-list">
-                {ACC_HANDLES.map((item) => (
-                  <li key={item}>
-                    <CheckCircle2 size={16} style={{ color: 'var(--acc-green-text)', flexShrink: 0, marginTop: '2px' }} />
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="acc-mandate-card" style={{ borderTop: '3px solid #b91c1c' }}>
-              <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 800, color: 'var(--acc-red-text)' }}>
-                Outside ACC Mandate (Referrals &amp; Limits)
-              </h3>
-              <ul className="acc-mandate-list">
-                {ACC_LIMITS.map((item) => (
-                  <li key={item}>
-                    <XCircle size={16} style={{ color: 'var(--acc-red-text)', flexShrink: 0, marginTop: '2px' }} />
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Clean Minimal Footer */}
-      <footer id="contact" className="acc-public-footer">
-        <div className="acc-home-container acc-public-footer-inner">
-          <div style={{ maxWidth: '420px' }}>
-            <AccLogo size="md" onClick={() => onNavigate('home')} />
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '10px', lineHeight: 1.6 }}>
-              Advocates Complaints Commission (ACC), Office of the Attorney General &amp; Department of Justice,
-              20th Floor, Cooperative Bank House, Haile Selassie Avenue, Nairobi.
-            </p>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-            <strong style={{ color: 'var(--acc-brand-heading)', fontSize: '0.86rem' }}>Secretariat Contacts</strong>
-            <span>Email: acc@ag.go.ke</span>
-            <span>Hours: Monday – Friday, 8:00 AM – 5:00 PM EAT</span>
-            <span>Service Fee: Free of Charge (Statutory Public Service)</span>
-          </div>
-        </div>
-      </footer>
-    </div>
+    </PublicLayout>
   );
 };

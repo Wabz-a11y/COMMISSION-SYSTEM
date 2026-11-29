@@ -35,6 +35,13 @@ import { MyComplaintsPage } from './pages/MyComplaintsPage';
 import { AdvocateVerifyPage } from './pages/AdvocateVerifyPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { HomePage, PublicAuthView } from './pages/HomePage';
+import {
+  AboutAccPage,
+  ContactUsPage,
+  FaqsPage,
+  MandateLimitsPage,
+  ServiceCharterPage
+} from './pages/PublicInfoPages';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { VerifyAccountPage, VerifyAccountParams } from './pages/VerifyAccountPage';
@@ -70,6 +77,11 @@ function resolveInitialPublicRoute(): {
     }
     if (qView === 'login' || path === '/login') {
       return { view: 'login', resetToken: '', resetEmail: '', emailVerifyToken: '' };
+    }
+    const infoViews: PublicAuthView[] = ['about', 'service-charter', 'mandate', 'faqs', 'contact'];
+    const infoMatch = infoViews.find((v) => qView === v || path === `/${v}`);
+    if (infoMatch) {
+      return { view: infoMatch, resetToken: '', resetEmail: '', emailVerifyToken: '' };
     }
   } catch {}
   return { view: 'home', resetToken: '', resetEmail: '', emailVerifyToken: '' };
@@ -567,6 +579,46 @@ export const App: React.FC = () => {
 
         {publicView === 'home' && (
           <HomePage
+            theme={theme}
+            onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+            onNavigate={handleNavigatePublic}
+          />
+        )}
+
+        {publicView === 'about' && (
+          <AboutAccPage
+            theme={theme}
+            onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+            onNavigate={handleNavigatePublic}
+          />
+        )}
+
+        {publicView === 'service-charter' && (
+          <ServiceCharterPage
+            theme={theme}
+            onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+            onNavigate={handleNavigatePublic}
+          />
+        )}
+
+        {publicView === 'mandate' && (
+          <MandateLimitsPage
+            theme={theme}
+            onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+            onNavigate={handleNavigatePublic}
+          />
+        )}
+
+        {publicView === 'faqs' && (
+          <FaqsPage
+            theme={theme}
+            onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+            onNavigate={handleNavigatePublic}
+          />
+        )}
+
+        {publicView === 'contact' && (
+          <ContactUsPage
             theme={theme}
             onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
             onNavigate={handleNavigatePublic}
