@@ -1,0 +1,632 @@
+/* ==========================================================================
+   ACC CITIZEN PORTAL — PUBLIC HOMEPAGE & AUTHENTICATION PAGES
+   Modeled on MAVUNO-TRUST's clean card & landing structure, tailored to the
+   Advocates Complaints Commission (ACC) Bronze (#94510d) & Mahogany (#5c3a28)
+   ========================================================================== */
+
+.acc-public-shell {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── Public Top Navigation Bar ── */
+.acc-public-nav {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: var(--header-bg);
+  border-bottom: 1px solid var(--header-border);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.acc-public-nav-inner {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 12px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.acc-public-nav-links {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+
+.acc-public-nav-link {
+  color: var(--text-muted);
+  text-decoration: none;
+  font-size: 0.86rem;
+  font-weight: 600;
+  transition: color 0.16s ease;
+  cursor: pointer;
+  background: transparent;
+}
+
+.acc-public-nav-link:hover {
+  color: var(--acc-accent);
+}
+
+.acc-public-nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+/* ── Landing / Homepage Sections ── */
+.acc-home-container {
+  max-width: 1180px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+.acc-hero-section {
+  position: relative;
+  padding: 64px 0 56px;
+  border-bottom: 1px solid var(--subtle-border);
+  background:
+    radial-gradient(circle at 88% 18%, rgba(148, 81, 13, 0.14) 0%, transparent 45%),
+    radial-gradient(circle at 10% 85%, rgba(92, 58, 40, 0.12) 0%, transparent 45%);
+}
+
+.acc-hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(300px, 0.9fr);
+  gap: 36px;
+  align-items: center;
+}
+
+.acc-hero-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: var(--acc-accent-soft);
+  border: 1px solid var(--acc-accent-border);
+  color: var(--acc-accent);
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin-bottom: 16px;
+}
+
+.acc-hero-title {
+  font-family: var(--font-headline);
+  font-size: clamp(2rem, 4vw, 3rem);
+  font-weight: 800;
+  line-height: 1.12;
+  color: var(--acc-brand-heading);
+  margin: 0 0 14px;
+  letter-spacing: -0.02em;
+}
+
+.acc-hero-title span {
+  color: var(--acc-accent);
+}
+
+.acc-hero-subtitle {
+  font-size: 1.04rem;
+  font-weight: 600;
+  color: var(--text-main);
+  margin: 0 0 12px;
+}
+
+.acc-hero-desc {
+  font-size: 0.94rem;
+  color: var(--text-muted);
+  line-height: 1.65;
+  max-width: 600px;
+  margin: 0 0 26px;
+}
+
+.acc-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.acc-hero-stats-card {
+  padding: 24px;
+  border-radius: 18px;
+  background: var(--glass-bg);
+  border: 1px solid var(--acc-accent-border);
+  border-top: 4px solid #94510d;
+  box-shadow: var(--glass-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.acc-hero-stat-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.acc-hero-stat-item {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--subtle-surface);
+  border: 1px solid var(--subtle-border);
+}
+
+.acc-hero-stat-value {
+  font-family: var(--font-headline);
+  font-size: 1.18rem;
+  font-weight: 800;
+  color: var(--acc-accent);
+}
+
+.acc-hero-stat-label {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.acc-home-section {
+  padding: 56px 0;
+  border-bottom: 1px solid var(--subtle-border);
+}
+
+.acc-section-heading-wrap {
+  max-width: 680px;
+  margin-bottom: 28px;
+}
+
+.acc-section-kicker {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--acc-accent);
+  margin-bottom: 6px;
+}
+
+.acc-section-title {
+  font-family: var(--font-headline);
+  font-size: clamp(1.4rem, 2.4vw, 1.85rem);
+  font-weight: 800;
+  color: var(--acc-brand-heading);
+  margin: 0 0 8px;
+}
+
+.acc-section-desc {
+  font-size: 0.92rem;
+  color: var(--text-muted);
+  line-height: 1.6;
+  margin: 0;
+}
+
+.acc-features-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 18px;
+}
+
+.acc-feature-card {
+  padding: 22px;
+  border-radius: 16px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: transform 0.18s ease, border-color 0.18s ease;
+}
+
+.acc-feature-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--acc-accent-border);
+}
+
+.acc-feature-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--acc-accent-soft);
+  border: 1px solid var(--acc-accent-border);
+  color: var(--acc-accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.acc-feature-card h3 {
+  font-family: var(--font-headline);
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--acc-brand-heading);
+  margin: 0;
+}
+
+.acc-feature-card p {
+  font-size: 0.86rem;
+  color: var(--text-muted);
+  line-height: 1.55;
+  margin: 0;
+}
+
+.acc-process-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 14px;
+}
+
+.acc-process-step {
+  padding: 18px;
+  border-radius: 14px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.acc-process-num {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--acc-accent);
+}
+
+.acc-process-step h4 {
+  font-family: var(--font-headline);
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--text-main);
+  margin: 0;
+}
+
+.acc-process-step p {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  line-height: 1.5;
+  margin: 0;
+}
+
+.acc-mandate-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  gap: 20px;
+}
+
+.acc-mandate-card {
+  padding: 24px;
+  border-radius: 16px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.acc-mandate-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.acc-mandate-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 0.86rem;
+  color: var(--text-main);
+  line-height: 1.45;
+}
+
+.acc-public-footer {
+  padding: 36px 0 42px;
+  background: var(--bg-surface-low);
+  margin-top: auto;
+}
+
+.acc-public-footer-inner {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 24px;
+}
+
+/* ── Authentication Centered Viewport & Card (MAVUNO-TRUST pattern) ── */
+.acc-auth-viewport {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 36px 18px 56px;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 440px;
+  padding: 30px 30px 26px;
+  border-radius: 20px;
+  background: var(--glass-bg);
+  border: 1px solid var(--acc-accent-border);
+  border-top: 4px solid #94510d;
+  box-shadow: var(--glass-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.auth-card--wide {
+  max-width: 520px;
+}
+
+.auth-brand-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.auth-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.auth-back-link:hover {
+  color: var(--acc-accent);
+}
+
+.auth-header {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.auth-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--acc-accent-soft);
+  border: 1px solid var(--acc-accent-border);
+  color: var(--acc-accent);
+  font-size: 0.71rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.auth-title {
+  font-family: var(--font-headline);
+  font-size: 1.42rem;
+  font-weight: 800;
+  color: var(--acc-brand-heading);
+  margin: 2px 0 0;
+}
+
+.auth-subtitle {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin: 0;
+  line-height: 1.5;
+}
+
+.auth-error {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: var(--acc-red-soft);
+  border: 1px solid var(--acc-red-border);
+  color: var(--acc-red-text);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.auth-field-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.auth-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.auth-required {
+  color: var(--acc-red-text);
+}
+
+.auth-optional {
+  color: var(--text-dim);
+  font-weight: 500;
+  font-size: 0.74rem;
+}
+
+.auth-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.auth-input {
+  width: 100%;
+  height: 43px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--search-border);
+  background: var(--bg-surface-lowest);
+  color: var(--text-main);
+  font-size: 0.88rem;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.auth-input--padded {
+  padding-right: 42px;
+}
+
+.auth-input:focus {
+  outline: none;
+  border-color: var(--acc-accent);
+  box-shadow: 0 0 0 3px var(--acc-accent-soft);
+}
+
+.auth-eye-btn {
+  position: absolute;
+  right: 8px;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.auth-eye-btn:hover {
+  color: var(--acc-accent);
+  background: var(--subtle-surface);
+}
+
+.auth-pwd-rules {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.pwd-rule {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.73rem;
+  color: var(--text-dim);
+  font-weight: 600;
+}
+
+.pwd-rule--pass {
+  color: var(--acc-green-text);
+}
+
+.auth-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.auth-consent input {
+  margin-top: 3px;
+  accent-color: #94510d;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.auth-submit {
+  height: 44px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, #5c3a28 0%, #94510d 100%);
+  color: #ffffff;
+  font-family: var(--font-headline);
+  font-size: 0.9rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease;
+  box-shadow: 0 6px 18px rgba(148, 81, 13, 0.28);
+}
+
+.auth-submit:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px rgba(148, 81, 13, 0.36);
+}
+
+.auth-submit:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.auth-link {
+  color: var(--acc-accent);
+  font-weight: 700;
+  background: transparent;
+  cursor: pointer;
+  text-decoration: none;
+  padding: 0;
+}
+
+.auth-link:hover {
+  text-decoration: underline;
+}
+
+.auth-footer-text {
+  text-align: center;
+  font-size: 0.83rem;
+  color: var(--text-muted);
+  margin: 2px 0 0;
+}
+
+@media (max-width: 860px) {
+  .acc-hero-grid {
+    grid-template-columns: 1fr;
+  }
+  .acc-public-nav-links {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .auth-card {
+    padding: 22px 18px;
+  }
+  .auth-field-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -16,7 +16,14 @@ from typing import Any, Callable, Dict, List, Optional
 from api.constants import CASE_STAGES, STATUTORY_MANDATE
 from .a2a_bus import a2a_bus
 from .guardrails import check_input_guardrails, filter_output_guardrails
-from .llm_client import call_gemini, detect_kiswahili, get_active_model, get_runtime_context_block, list_available_models
+from .llm_client import (
+    call_gemini,
+    detect_kiswahili,
+    get_active_model,
+    get_runtime_context_block,
+    list_available_models,
+    wants_bilingual_reply,
+)
 from .rag import acc_rag
 from .tools import format_kes, scan_complaint_and_attachments
 
@@ -27,6 +34,28 @@ _GREETING_PHRASES = {
     'habari', 'habari yako', 'jambo', 'hujambo', 'mambo', 'sasa', 'niaje', 'shikamoo',
 }
 
+_CASUAL_PHRASES = {
+    'thanks', 'thank you', 'thank u', 'thx', 'ok', 'okay', 'alright', 'cool', 'great',
+    'got it', 'noted', 'sure', 'fine', 'good', 'nothing', 'nothing much', 'all good',
+    'just checking', 'just checking in', 'just saying hi', 'how are you', 'how r u',
+    'bye', 'goodbye', 'see you', 'later',
+    'asante', 'asante sana', 'shukrani', 'sawa', 'sawa sawa', 'poa', 'safi', 'salama',
+    'mzuri', 'vizuri', 'niko poa', 'niko sawa', 'niko salama', 'sijambo', 'hamna',
+    'hakuna', 'sina neno', 'sina shida', 'kwaheri', 'baadaye', 'tutaonana',
+}
+
+_CASUAL_SUBSTRINGS = (
+    'kukujulia hali',
+    'sina neno',
+    'just checking',
+    'just saying hi',
+    'nothing much',
+    'how are you',
+    'uko aje',
+    'uko vipi',
+    'unaendeleaje',
+)
+
 
 def _is_simple_greeting(q: str) -> bool:
     clean = re.sub(r'[^a-z\s]', '', (q or '').lower()).strip()
@@ -36,6 +65,18 @@ def _is_simple_greeting(q: str) -> bool:
         return True
     words = clean.split()
     return len(words) <= 3 and any(clean.startswith(p + ' ') for p in ('hi', 'hello', 'hey', 'habari', 'jambo', 'mambo'))
+
+
+def _is_casual_small_talk(q: str) -> bool:
+    clean = re.sub(r'[^a-z\s]', '', (q or '').lower()).strip()
+    if not clean:
+        return True
+    if clean in _CASUAL_PHRASES:
+        return True
+    words = clean.split()
+    if len(words) <= 8 and any(sub in clean for sub in _CASUAL_SUBSTRINGS):
+        return True
+    return False
 
 
 def _normalize_topic_tokens(text: str) -> set:
@@ -178,9 +219,8 @@ def handle_citizen_query(
 ) -> Dict[str, Any]:
     q = (query or '').strip()
     q_lower = q.lower()
-    pref_lang = ((user or {}).get('notification_settings') or {}).get('language', 'English')
-    is_bilingual = pref_lang == 'Bilingual (EN + SW)'
-    is_sw = True if pref_lang == 'Kiswahili' else detect_kiswahili(q, user)
+    is_bilingual = wants_bilingual_reply(q)
+    is_sw = detect_kiswahili(q, user, history=history)
     tools_used: List[Dict[str, Any]] = []
 
     def _sugs(ans: str) -> List[str]:
@@ -197,22 +237,22 @@ def handle_citizen_query(
             'suggestions': [],
         }
 
-    # 0B. Simple greeting — concise 1-2 sentence reply matching selected language
+    # 0B. Simple greeting — concise 1-sentence reply in the user's exact language
     if _is_simple_greeting(q):
         if is_bilingual:
             greeting_reply = (
-                '**English:** Hello! I am **Juri Citizen**. How can I help you today?\n\n'
-                '**Kiswahili:** Habari! Mimi ni **Juri Citizen**. Unahitaji taarifa au maelekezo gani leo?'
+                '**English:** Hi! I am **Juri Citizen**. How can I help you today?\n\n'
+                '**Kiswahili:** Habari! Mimi ni **Juri Citizen**. Naweza kukusaidiaje leo?'
             )
         elif is_sw:
-            greeting_reply = 'Habari! Mimi ni **Juri Citizen**. Unahitaji taarifa au maelekezo gani leo?'
+            greeting_reply = 'Habari! Mimi ni **Juri Citizen**. Naweza kukusaidiaje leo?'
         else:
-            greeting_reply = 'Hello! I am **Juri Citizen**. How can I help you today?'
+            greeting_reply = 'Hi! I am **Juri Citizen**. How can I help you today?'
         return {
             'agent': 'juri_citizen',
             'toolsUsed': [],
             'answer': greeting_reply,
-            'language': pref_lang if is_bilingual else ('Kiswahili' if is_sw else 'English'),
+            'language': 'Bilingual (EN + SW)' if is_bilingual else ('Kiswahili' if is_sw else 'English'),
             'suggestions': [],
         }
 
@@ -306,9 +346,10 @@ def handle_citizen_query(
             'suggestions': _sugs(answer),
         }
 
-    # 4. Retrieve Official ACC FAQ & Statutory Limits via RAG (acc.go.ke knowledge base)
-    rag_hits = acc_rag.retrieve(q, top_k=3)
-    rag_context = acc_rag.build_context_snippet(q, top_k=3)
+    # 4. Retrieve Official ACC FAQ & Statutory Limits via RAG (skip for casual small talk)
+    is_casual = _is_casual_small_talk(q)
+    rag_hits = [] if is_casual else acc_rag.retrieve(q, top_k=3)
+    rag_context = '' if is_casual else acc_rag.build_context_snippet(q, top_k=3)
     if rag_hits:
         tools_used.append({
             'toolName': 'search_acc_knowledge_base',
@@ -318,26 +359,29 @@ def handle_citizen_query(
 
     if is_bilingual:
         lang_rule = (
-            'Respond concisely in BOTH English and Kiswahili, using two clear short sections: '
-            '"**English:** ..." followed by "**Kiswahili:** ...".'
+            'The user explicitly requested both languages. Respond concisely in BOTH English and Kiswahili '
+            'using "**English:** ..." and "**Kiswahili:** ...".'
         )
     elif is_sw:
-        lang_rule = 'Respond 100% in Kiswahili ONLY. Do not mix English sentences.'
+        lang_rule = 'Respond 100% in natural Kiswahili ONLY. Do NOT include an English translation or dual-language blocks.'
     else:
-        lang_rule = 'Respond 100% in English ONLY. Do not mix Kiswahili words or greetings.'
+        lang_rule = 'Respond 100% in natural English ONLY. Do NOT include a Kiswahili translation or dual-language blocks.'
 
     system_prompt = (
-        'You are **Juri**, the official Information & Intake Assistant for the Advocates Complaints Commission (ACC) of Kenya.\n'
+        'You are **Juri Citizen**, the official Information & Intake Assistant for the Advocates Complaints Commission (ACC) of Kenya.\n'
         f'Statutory framework: {STATUTORY_MANDATE}.\n'
         f'{get_runtime_context_block("citizen")}'
-        'STRICT ROLE & RESPONSE RULES:\n'
+        'STRICT ROLE & CONVERSATIONAL PRECISION RULES:\n'
         f'1. LANGUAGE: {lang_rule}\n'
-        '2. ANSWER ONLY WHAT WAS ASKED: Keep replies proportional and direct. Never volunteer unrequested case counts, long statutory disclaimers, or feature lists unless directly relevant to the user’s question.\n'
-        '3. INFORMATION & PROCEDURAL DIRECTIVES ONLY (NO ADVICE): Provide ONLY factual ACC information and clear, neutral procedural directives. NEVER give legal advice, strategic advice, personal recommendations, or opinions on case merits.\n'
-        '4. If asked for legal advice or "what should I do?", state clearly that you provide official ACC information and procedural directives only, direct the user to an independent advocate or legal aid service (such as NLAS) for legal advice, and state the relevant ACC procedure.\n'
-        '5. When relevant to the user’s question, state ACC limits accurately: ACC handles Advocates/Law Firms/employees only (Judges/Magistrates -> JSC; Police -> IPOA; civil/land disputes -> Courts); ACC generally cannot handle complaints where the advocate has already sued for unpaid fees (Q11i) or matters already before a court/Tribunal; ACC cannot award court damages/compensation; services are free of charge; forms must be signed and copies only submitted.\n'
-        'Keep responses concise, neutral, factual, and well-formatted in Markdown.\n'
-        f'\nOFFICIAL ACC REFERENCE:\n{rag_context or "No specific match."}\n'
+        '2. DIRECT-FIRST & ADAPTIVE LENGTH:\n'
+        '   - Lead immediately with the direct answer — no stiff preambles, no repeating your full title or organization name on every turn, and no unrequested boilerplate.\n'
+        '   - For casual check-ins, greetings, thanks, or acknowledgments (e.g., "sina neno kukujulia hali tuh", "just checking in", "thanks", "sawa"), reply warmly and naturally in 1–2 short sentences. Do NOT recite ACC procedures or your job description.\n'
+        '   - For simple, single-fact, or yes/no questions, give a crisp 1–3 sentence direct answer.\n'
+        '   - When the user asks a multi-part, procedural, or in-depth question — or as the conversation goes deeper — scale your response naturally (short for quick follow-ups, thorough and well-structured with bullets/steps when deep detail is needed).\n'
+        '3. INFORMATION & PROCEDURAL DIRECTIVES ONLY (NO LEGAL ADVICE): Provide ONLY factual ACC information and neutral procedural directives. NEVER give legal advice, strategic recommendations, or opinions on case merits.\n'
+        '4. If asked for legal advice or "what should I do?", state briefly that you provide ACC information and procedures only, point them to an independent advocate or NLAS for legal advice, and give the relevant ACC procedure.\n'
+        '5. State ACC limits accurately ONLY when relevant to the question: ACC handles Advocates/Law Firms/employees only (Judges/Magistrates -> JSC; Police -> IPOA; civil/land disputes -> Courts); ACC generally cannot handle complaints where the advocate already sued for unpaid fees (Q11i) or matters already before a court/Tribunal; ACC cannot award court damages; services are free; forms must be signed and copies only submitted.\n'
+        f'\nOFFICIAL ACC REFERENCE:\n{rag_context or "None needed for this turn."}\n'
     )
 
     gemini_reply, used_model, failed_models = call_gemini(
@@ -345,6 +389,8 @@ def handle_citizen_query(
         query=q,
         requested_model=requested_model,
         history=history,
+        temperature=0.45 if is_casual else 0.3,
+        max_tokens=180 if is_casual else 1200,
         portal='citizen',
     )
     if gemini_reply:
@@ -358,23 +404,29 @@ def handle_citizen_query(
             'switched_from': failed_models,
             'available_models': list_available_models(),
             'language': 'Kiswahili' if is_sw else 'English',
-            'suggestions': _sugs(filtered_reply),
+            'suggestions': [] if is_casual else _sugs(filtered_reply),
         }
 
     # Clean offline fallback grounded in RAG
-    if any(k in q_lower for k in ('advice', 'advise me', 'what should i do', 'ushauri', 'nishauri', 'nifanye nini')):
+    if is_casual:
         answer = (
-            'Mimi ni **Juri Citizen** — natoa taarifa rasmi za ACC na maelekezo ya taratibu pekee, **sitoi ushauri wa kisheria**. Kwa ushauri wa kisheria, wasiliana na wakili huru au **NLAS**. Kuwasilisha malalamiko kwa ACC (bure), tumia sehemu ya **Submit Complaint**.'
+            'Asante sana, niko salama kabisa! Ukianza kuhitaji msaada wowote, niambie tu.'
             if is_sw
-            else 'I am **Juri Citizen** — I provide factual ACC information and procedural directives only, **not legal advice**. For legal advice, consult an independent advocate or the **National Legal Aid Service (NLAS)**. To lodge a complaint with ACC (free of charge), open **Submit Complaint**, complete and sign the Help Form, and attach copies only.'
+            else "I'm doing well, thank you for checking in! Just let me know whenever you need anything."
+        )
+    elif any(k in q_lower for k in ('advice', 'advise me', 'what should i do', 'ushauri', 'nishauri', 'nifanye nini')):
+        answer = (
+            'Natoa taarifa rasmi za ACC na maelekezo ya taratibu pekee, **sitoi ushauri wa kisheria**. Kwa ushauri wa kisheria, wasiliana na wakili huru au **NLAS**. Kuwasilisha malalamiko kwa ACC (bure), tumia sehemu ya **Submit Complaint**.'
+            if is_sw
+            else 'I provide factual ACC information and procedural directives only, **not legal advice**. For legal advice, consult an independent advocate or the **National Legal Aid Service (NLAS)**. To lodge a complaint with ACC (free of charge), open **Submit Complaint**, complete and sign the Help Form, and attach copies only.'
         )
     elif rag_hits:
         answer = f"### Official ACC Information ({rag_hits[0]['heading']})\n\n{rag_hits[0]['content']}"
     else:
         answer = (
-            'Habari! Mimi ni **Juri Citizen**, mtoa taarifa na maelekezo rasmi wa Tume ya Malalamiko ya Mawakili (ACC). Unahitaji taarifa au maelekezo gani leo?'
+            'Habari! Mimi ni **Juri Citizen**. Naweza kukusaidiaje leo?'
             if is_sw
-            else 'Hello! I am **Juri Citizen**, the official information and intake assistant for the Advocates Complaints Commission (ACC). What ACC procedure, statutory rule, or complaint status would you like information on?'
+            else 'Hi! I am **Juri Citizen**. How can I help you today?'
         )
 
     return {
@@ -382,7 +434,7 @@ def handle_citizen_query(
         'toolsUsed': tools_used,
         'answer': answer,
         'language': 'Kiswahili' if is_sw else 'English',
-        'suggestions': _sugs(answer),
+        'suggestions': [] if is_casual else _sugs(answer),
     }
 
 

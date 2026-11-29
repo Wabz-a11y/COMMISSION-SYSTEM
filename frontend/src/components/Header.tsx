@@ -21,6 +21,7 @@ interface HeaderProps {
   notifications: SystemNotification[];
   theme: 'light' | 'dark';
   language: PortalLanguage;
+  userName?: string;
   onToggleTheme: () => void;
   onLanguageChange: (lang: PortalLanguage) => void;
   onOpenCaseDetail: (c: ComplaintCase, editMode?: boolean) => void;
@@ -30,6 +31,7 @@ interface HeaderProps {
   onClearNotifications: () => void;
   onToggleNotificationRead: (id: string) => void;
   onDeleteNotification: (id: string) => void;
+  onLogout?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -39,6 +41,7 @@ export const Header: React.FC<HeaderProps> = ({
   notifications,
   theme,
   language,
+  userName,
   onToggleTheme,
   onLanguageChange,
   onOpenCaseDetail,
@@ -47,7 +50,8 @@ export const Header: React.FC<HeaderProps> = ({
   onMarkAllRead,
   onClearNotifications,
   onToggleNotificationRead,
-  onDeleteNotification
+  onDeleteNotification,
+  onLogout
 }) => {
   const [showNotifDropdown, setShowNotifDropdown] = useState(false);
   const [showLangDropdown, setShowLangDropdown] = useState(false);
@@ -594,6 +598,31 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
             )}
           </div>
+
+          {onLogout && (
+            <button
+              type="button"
+              onClick={onLogout}
+              title={userName ? `Sign out (${userName})` : 'Sign out'}
+              style={{
+                height: '38px',
+                padding: '0 12px',
+                borderRadius: '10px',
+                background: 'var(--header-btn-bg)',
+                border: '1px solid var(--header-btn-border)',
+                color: 'var(--text-main)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '7px',
+                cursor: 'pointer',
+                fontWeight: 700,
+                fontSize: '0.78rem'
+              }}
+            >
+              <i className="fa-solid fa-right-from-bracket" style={{ color: 'var(--acc-red-text)' }}></i>
+              <span className="acc-utility-hide-mobile">Sign Out</span>
+            </button>
+          )}
         </div>
       </div>
 

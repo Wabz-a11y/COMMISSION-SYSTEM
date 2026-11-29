@@ -13,19 +13,102 @@ export const API_BASE_URL = (
   ((import.meta as any).env?.VITE_API_URL as string) || 'http://localhost:8000/api'
 ).replace(/\/+$/, '');
 
+export const CITIZEN_TOKEN_STORAGE_KEY = 'acc_citizen_token_v1';
+export const CITIZEN_USER_STORAGE_KEY = 'acc_citizen_user_v1';
+
+export interface AuthCitizenUser {
+  user_id: string;
+  name: string;
+  email: string;
+  phone: string;
+  national_id: string;
+  county: string;
+  role: string;
+  createdAt?: string;
+}
+
+export function getStoredCitizenToken(): string | null {
+  try {
+    return localStorage.getItem(CITIZEN_TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
 async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(options?.headers || {})
-    }
-  });
+  const token = getStoredCitizenToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((options?.headers as Record<string, string>) || {})
+  };
+  if (token && !headers['Authorization']) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      headers
+    });
+  } catch {
+    throw new Error('Unable to reach the ACC backend server. Please ensure the server is running.');
+  }
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({}));
     throw new Error(errBody.error || `API request failed (${res.status})`);
   }
   return res.json();
+}
+
+export async function citizenRegisterApi(payload: {
+  fullName: string;
+  email: string;
+  phoneNumber?: string;
+  nationalId?: string;
+  county?: string;
+  password: string;
+}): Promise<{ token: string; user: AuthCitizenUser; profile: CitizenProfile }> {
+  return requestJson('/citizen/auth/register', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function citizenLoginApi(payload: {
+  email: string;
+  password: string;
+}): Promise<{ token: string; user: AuthCitizenUser; profile: CitizenProfile }> {
+  return requestJson('/citizen/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function citizenMeApi(
+  token: string
+): Promise<{ user: AuthCitizenUser; profile: CitizenProfile }> {
+  return requestJson('/citizen/auth/me', {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+}
+
+export async function citizenRequestPasswordResetApi(
+  email: string
+): Promise<{ message: string; devResetToken?: string }> {
+  return requestJson('/citizen/auth/password-reset/request', {
+    method: 'POST',
+    body: JSON.stringify({ email })
+  });
+}
+
+export async function citizenConfirmPasswordResetApi(
+  token: string,
+  newPassword: string
+): Promise<{ message: string }> {
+  return requestJson('/citizen/auth/password-reset/confirm', {
+    method: 'POST',
+    body: JSON.stringify({ token, newPassword })
+  });
 }
 
 export async function fetchAllPortalData(): Promise<{

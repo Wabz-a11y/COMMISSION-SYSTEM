@@ -24,25 +24,36 @@ from .guardrails import (
 
 _SWAHILI_MARKERS = {
     'habari', 'jambo', 'mambo', 'sasa', 'niaje', 'hujambo', 'sijambo', 'shikamoo',
-    'asante', 'tafadhali', 'nataka', 'naomba', 'malalamiko', 'lalamiko', 'wakili',
+    'asante', 'shukrani', 'tafadhali', 'nataka', 'naomba', 'malalamiko', 'lalamiko', 'wakili',
     'mawakili', 'kesi', 'hali', 'maendeleo', 'hatua', 'kusajili', 'kuwasilisha',
     'wasilisha', 'ushahidi', 'nyaraka', 'pesa', 'fedha', 'fomu', 'msaada', 'vipi',
     'nini', 'je', 'kuhusu', 'yangu', 'zangu', 'orodha', 'onyesha', 'hakiki', 'tume',
-    'sheria', 'notisi', 'muhtasari', 'sajili', 'ninawezaje', 'niko', 'wapi', 'kwa',
-    'ya', 'na', 'ni', 'za', 'hii', 'hiyo', 'gani', 'ndio', 'hapana', 'karibu',
+    'sheria', 'notisi', 'muhtasari', 'sajili', 'ninawezaje', 'niko', 'uko', 'wapi', 'kwa',
+    'ya', 'na', 'ni', 'za', 'hii', 'hiyo', 'gani', 'ndio', 'ndiyo', 'hapana', 'karibu',
     'ushauri', 'nishauri', 'nifanye', 'hakimu', 'jaji', 'polisi', 'fidia', 'bure',
+    'sina', 'neno', 'kukujulia', 'tu', 'tuh', 'poa', 'safi', 'sawa', 'salama',
+    'mzuri', 'vizuri', 'hamna', 'hakuna', 'kwaheri', 'baadaye', 'pole', 'samahani',
+    'haya', 'basi', 'mimi', 'wewe', 'leo', 'kesho', 'jana', 'unaweza', 'naweza',
+    'sijui', 'kwanini', 'lini', 'nani', 'hapa', 'pale', 'tena', 'sana', 'kabisa',
+    'panga', 'kipaumbele', 'andaa', 'wanaorudia', 'mara', 'nyingi',
 }
 
 _ENGLISH_MARKERS = {
-    'hello', 'hi', 'hey', 'how', 'what', 'where', 'check', 'status', 'progress',
-    'complaint', 'complaints', 'advocate', 'lawyer', 'verify', 'submit', 'file',
-    'list', 'show', 'draft', 'notice', 'brief', 'summary', 'summarize', 'help',
-    'documents', 'evidence', 'my', 'all', 'the', 'case', 'cases', 'rank', 'priority',
-    'repeat', 'frequency', 'scan', 'handoff',
+    'hello', 'hi', 'hey', 'how', 'what', 'where', 'when', 'why', 'who', 'check',
+    'status', 'progress', 'complaint', 'complaints', 'advocate', 'lawyer', 'verify',
+    'submit', 'file', 'list', 'show', 'draft', 'notice', 'brief', 'summary',
+    'summarize', 'help', 'documents', 'evidence', 'my', 'all', 'the', 'case',
+    'cases', 'rank', 'priority', 'repeat', 'frequency', 'scan', 'handoff',
+    'thanks', 'thank', 'okay', 'ok', 'good', 'fine', 'nothing', 'just', 'checking',
+    'please', 'can', 'could', 'would', 'explain', 'detail', 'tell', 'more', 'about',
 }
 
 
-def detect_kiswahili(query: str, user: Optional[Dict[str, Any]] = None) -> bool:
+def detect_kiswahili(
+    query: str,
+    user: Optional[Dict[str, Any]] = None,
+    history: Optional[List[Dict[str, str]]] = None,
+) -> bool:
     tokens = set(re.findall(r'[a-zA-Z]+', (query or '').lower()))
     sw_hits = len(tokens & _SWAHILI_MARKERS)
     en_hits = len(tokens & _ENGLISH_MARKERS)
@@ -50,8 +61,35 @@ def detect_kiswahili(query: str, user: Optional[Dict[str, Any]] = None) -> bool:
         return True
     if en_hits > 0 and sw_hits == 0:
         return False
+    # For very short/ambiguous follow-ups (e.g. "ok", "1"), check the most recent user turn
+    if history:
+        for turn in reversed(history[-4:]):
+            if isinstance(turn, dict) and (turn.get('sender') or turn.get('role')) == 'user':
+                prev_tokens = set(re.findall(r'[a-zA-Z]+', (turn.get('text') or '').lower()))
+                p_sw = len(prev_tokens & _SWAHILI_MARKERS)
+                p_en = len(prev_tokens & _ENGLISH_MARKERS)
+                if p_sw > 0 and p_sw >= p_en:
+                    return True
+                if p_en > 0 and p_sw == 0:
+                    return False
     pref_lang = ((user or {}).get('notification_settings') or {}).get('language', '')
     return pref_lang == 'Kiswahili'
+
+
+def wants_bilingual_reply(query: str) -> bool:
+    q = (query or '').lower()
+    return any(
+        phrase in q
+        for phrase in (
+            'both english and kiswahili',
+            'both english and swahili',
+            'english and kiswahili',
+            'english and swahili',
+            'bilingual',
+            'kwa kiingereza na kiswahili',
+            'kiswahili na kiingereza',
+        )
+    )
 
 
 def has_llm_api_key() -> bool:
@@ -93,7 +131,7 @@ def call_gemini(
     requested_model: Optional[str] = None,
     history: Optional[List[Dict[str, str]]] = None,
     temperature: float = 0.35,
-    max_tokens: int = 750,
+    max_tokens: int = 1200,
     portal: str = 'citizen',
 ) -> Tuple[Optional[str], str, List[str]]:
     """
@@ -134,6 +172,7 @@ def call_gemini(
 __all__ = [
     'call_gemini',
     'detect_kiswahili',
+    'wants_bilingual_reply',
     'get_active_model',
     'get_runtime_context_block',
     'has_llm_api_key',

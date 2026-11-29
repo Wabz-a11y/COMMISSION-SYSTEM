@@ -11,6 +11,10 @@ import {
 import { INITIAL_CITIZEN_PROFILE } from './utils/accData';
 import { LANGUAGE_STORAGE_KEY, PortalLanguage, tr } from './utils/i18n';
 import {
+  AuthCitizenUser,
+  CITIZEN_TOKEN_STORAGE_KEY,
+  CITIZEN_USER_STORAGE_KEY,
+  citizenMeApi,
   clearAllNotificationsApi,
   createComplaintApi,
   deleteNotificationApi,
@@ -28,9 +32,57 @@ import { DashboardPage } from './pages/DashboardPage';
 import { SubmitComplaintPage } from './pages/SubmitComplaintPage';
 import { MyComplaintsPage } from './pages/MyComplaintsPage';
 import { AdvocateVerifyPage } from './pages/AdvocateVerifyPage';
+import { HomePage, PublicAuthView } from './pages/HomePage';
+import { LoginPage } from './pages/LoginPage';
+import { RegisterPage } from './pages/RegisterPage';
+import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
+import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import './styles/globals.css';
 
+function resolveInitialPublicRoute(): {
+  view: PublicAuthView;
+  resetToken: string;
+  resetEmail: string;
+} {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const qView = (params.get('view') || '').toLowerCase();
+    const path = (window.location.pathname || '').replace(/\/+$/, '').toLowerCase();
+    const token = params.get('token') || '';
+    const email = params.get('email') || '';
+
+    if (qView === 'reset-password' || path === '/reset-password') {
+      return { view: 'reset-password', resetToken: token, resetEmail: email };
+    }
+    if (qView === 'forgot-password' || path === '/forgot-password') {
+      return { view: 'forgot-password', resetToken: '', resetEmail: '' };
+    }
+    if (qView === 'register' || path === '/register') {
+      return { view: 'register', resetToken: '', resetEmail: '' };
+    }
+    if (qView === 'login' || path === '/login') {
+      return { view: 'login', resetToken: '', resetEmail: '' };
+    }
+  } catch {}
+  return { view: 'home', resetToken: '', resetEmail: '' };
+}
+
 export const App: React.FC = () => {
+  const initialRoute = resolveInitialPublicRoute();
+
+  const [authToken, setAuthToken] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(CITIZEN_TOKEN_STORAGE_KEY);
+    } catch {
+      return null;
+    }
+  });
+  const [publicView, setPublicView] = useState<PublicAuthView>(initialRoute.view);
+  const [resetParams, setResetParams] = useState<{ token: string; email: string }>({
+    token: initialRoute.resetToken,
+    email: initialRoute.resetEmail
+  });
+
   const [currentTab, setCurrentTab] = useState<NavTab>(() => {
     try {
       const saved = localStorage.getItem('jurisync_active_tab') as string | null;
@@ -138,8 +190,82 @@ export const App: React.FC = () => {
     setTimeout(() => setToastMessage(null), 4500);
   };
 
+  const handleNavigatePublic = useCallback(
+    (view: PublicAuthView, params?: { token?: string; email?: string }) => {
+      setPublicView(view);
+      if (view === 'reset-password') {
+        setResetParams({ token: params?.token || '', email: params?.email || '' });
+      }
+      try {
+        const nextUrl = view === 'home' ? '/' : `/?view=${view}`;
+        window.history.replaceState(null, '', nextUrl);
+      } catch {}
+    },
+    []
+  );
+
+  const handleCitizenAuthenticated = useCallback(
+    (token: string, authedUser: AuthCitizenUser, profile: CitizenProfile) => {
+      setAuthToken(token);
+      setUser((prev) => ({
+        ...prev,
+        ...profile,
+        user_id: authedUser.user_id,
+        name: authedUser.name || profile.name,
+        email: authedUser.email || profile.email,
+        phone: authedUser.phone || profile.phone,
+        county: authedUser.county || profile.county,
+        notification_settings: profile.notification_settings || prev.notification_settings
+      }));
+      setCurrentTab('dashboard');
+      try {
+        localStorage.setItem(CITIZEN_TOKEN_STORAGE_KEY, token);
+        localStorage.setItem(CITIZEN_USER_STORAGE_KEY, JSON.stringify(authedUser));
+        window.history.replaceState(null, '', '/');
+      } catch {}
+      showToast(`Welcome, ${authedUser.name}!`);
+    },
+    []
+  );
+
+  const handleLogout = useCallback(() => {
+    setAuthToken(null);
+    setSelectedCase(null);
+    setIsJuriChatOpen(false);
+    setPublicView('home');
+    try {
+      localStorage.removeItem(CITIZEN_TOKEN_STORAGE_KEY);
+      localStorage.removeItem(CITIZEN_USER_STORAGE_KEY);
+      window.history.replaceState(null, '', '/');
+    } catch {}
+    showToast('You have signed out of the ACC Citizen Portal.');
+  }, []);
+
+  useEffect(() => {
+    if (!authToken) return;
+    citizenMeApi(authToken)
+      .then((res) => {
+        setUser((prev) => ({
+          ...prev,
+          ...res.profile,
+          user_id: res.user.user_id,
+          name: res.user.name || res.profile.name,
+          email: res.user.email || res.profile.email,
+          phone: res.user.phone || res.profile.phone,
+          county: res.user.county || res.profile.county,
+          notification_settings: res.profile.notification_settings || prev.notification_settings
+        }));
+      })
+      .catch((err) => {
+        if (String(err?.message || '').includes('401') || String(err?.message || '').toLowerCase().includes('unauthorized')) {
+          handleLogout();
+        }
+      });
+  }, [authToken, handleLogout]);
+
   // Live End-to-End Synchronization with Shared Django + MongoDB Backend
   const syncFromBackend = useCallback(async () => {
+    if (!authToken) return;
     try {
       const data = await fetchAllPortalData();
       setComplaints(data.complaints);
@@ -172,7 +298,7 @@ export const App: React.FC = () => {
     } catch {
       // Gracefully retain local state if backend is starting up
     }
-  }, []);
+  }, [authToken]);
 
   useEffect(() => {
     syncFromBackend();
@@ -321,7 +447,7 @@ export const App: React.FC = () => {
     const ro = new ResizeObserver(updateHeight);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [authToken]);
 
   useEffect(() => {
     if (!isHeaderHidden) return;
@@ -349,6 +475,76 @@ export const App: React.FC = () => {
     lastScrollTopRef.current = scrollTop;
   }, []);
 
+  if (!authToken) {
+    return (
+      <>
+        <AppBackground />
+        <div className="nebula-glow nebula-top-right"></div>
+        <div className="nebula-glow nebula-bottom-left"></div>
+
+        {publicView === 'home' && (
+          <HomePage
+            theme={theme}
+            onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+            onNavigate={handleNavigatePublic}
+          />
+        )}
+
+        {publicView === 'login' && (
+          <LoginPage
+            onAuthenticated={handleCitizenAuthenticated}
+            onNavigate={handleNavigatePublic}
+          />
+        )}
+
+        {publicView === 'register' && (
+          <RegisterPage
+            onAuthenticated={handleCitizenAuthenticated}
+            onNavigate={handleNavigatePublic}
+          />
+        )}
+
+        {publicView === 'forgot-password' && (
+          <ForgotPasswordPage onNavigate={handleNavigatePublic} />
+        )}
+
+        {publicView === 'reset-password' && (
+          <ResetPasswordPage
+            token={resetParams.token}
+            email={resetParams.email}
+            onNavigate={handleNavigatePublic}
+          />
+        )}
+
+        {toastMessage && (
+          <div
+            style={{
+              position: 'fixed',
+              bottom: '24px',
+              left: '24px',
+              zIndex: 9999,
+              background: 'var(--dropdown-bg)',
+              border: '1px solid var(--acc-accent)',
+              color: 'var(--text-main)',
+              padding: '12px 18px',
+              borderRadius: '12px',
+              boxShadow: 'var(--dropdown-shadow)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '10px',
+              fontSize: '0.86rem',
+              fontWeight: 600,
+              maxWidth: '460px'
+            }}
+          >
+            <i className="fa-solid fa-circle-check" style={{ color: 'var(--acc-accent)', fontSize: '1.1rem' }}></i>
+            <span>{toastMessage}</span>
+          </div>
+        )}
+      </>
+    );
+  }
+
   return (
     <>
       <AppBackground />
@@ -368,11 +564,13 @@ export const App: React.FC = () => {
               notifications={notifications}
               theme={theme}
               language={user.notification_settings.language}
+              userName={user.name}
               onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
               onLanguageChange={handleLanguageChange}
               onOpenCaseDetail={handleOpenCaseDetail}
               onOpenVoiceAgent={handleOpenJuriVoice}
               onNavigateTab={handleNavigateTab}
+              onLogout={handleLogout}
               onMarkAllRead={() => {
                 setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
                 markAllNotificationsReadApi().catch(() => {});

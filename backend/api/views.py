@@ -1,6 +1,9 @@
 import base64
+import hashlib
 import json
+import os
 import re
+import secrets
 import time
 import uuid
 from datetime import datetime, timezone
@@ -33,6 +36,7 @@ from .database import (
 )
 from .lsk_service import search_lsk_advocates_live
 from .constants import CASE_STAGES, INITIAL_CITIZEN_PROFILE
+from services.email_service import get_email_service_status, send_generic_email
 from services.notification_dispatcher import (
     dispatch_case_updated_notifications,
     dispatch_complaint_filed_notifications,
@@ -1312,17 +1316,274 @@ def notifications_test_view(request):
 
 
 @csrf_exempt
+def _sanitize_citizen_user(user_doc: dict) -> dict:
+    return {
+        'user_id': user_doc.get('user_id', ''),
+        'name': user_doc.get('name', ''),
+        'email': user_doc.get('email', ''),
+        'phone': user_doc.get('phone', ''),
+        'national_id': user_doc.get('national_id', ''),
+        'county': user_doc.get('county', 'Nairobi'),
+        'role': user_doc.get('role', 'Citizen Complainant'),
+        'createdAt': user_doc.get('createdAt', ''),
+    }
+
+
+def _extract_citizen_user(request):
+    claims = extract_bearer_user(request)
+    if not claims or claims.get('portal') != 'citizen':
+        return None
+    db = get_db()
+    uid = claims.get('user_id') or claims.get('id')
+    user_doc = strip_mongo_id(db.citizen_users.find_one({'user_id': uid})) if uid else None
+    if not user_doc and claims.get('email'):
+        user_doc = strip_mongo_id(db.citizen_users.find_one({'email': claims['email'].lower()}))
+    return user_doc
+
+
+def _validate_citizen_password(password: str) -> str:
+    if len(password) < 8:
+        return 'Password must be at least 8 characters long.'
+    if not re.search(r'[A-Z]', password):
+        return 'Password must contain at least one uppercase letter.'
+    if not re.search(r'[0-9]', password):
+        return 'Password must contain at least one number.'
+    return ''
+
+
+@csrf_exempt
+def citizen_register_view(request):
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+    body = _json_body(request)
+    name = (body.get('fullName') or body.get('name') or '').strip()
+    email = (body.get('email') or '').strip().lower()
+    phone = (body.get('phoneNumber') or body.get('phone') or '').strip()
+    national_id = (body.get('nationalId') or body.get('national_id') or '').strip()
+    county = (body.get('county') or 'Nairobi').strip() or 'Nairobi'
+    password = (body.get('password') or '').strip()
+
+    if len(name) < 2:
+        return JsonResponse({'error': 'Please enter your full name.'}, status=400)
+    if not email or not EMAIL_REGEX.match(email):
+        return JsonResponse({'error': 'Please enter a valid email address.'}, status=400)
+    pwd_err = _validate_citizen_password(password)
+    if pwd_err:
+        return JsonResponse({'error': pwd_err}, status=400)
+
+    db = get_db()
+    if db.citizen_users.find_one({'email': email}):
+        return JsonResponse({'error': 'An account with this email address already exists.'}, status=409)
+
+    now = _now_iso()
+    user_id = f'cit-{uuid.uuid4().hex[:10]}'
+    user_doc = {
+        'user_id': user_id,
+        'name': name,
+        'email': email,
+        'phone': phone,
+        'national_id': national_id,
+        'county': county,
+        'role': 'Citizen Complainant',
+        'password_hash': hash_password(password),
+        'createdAt': now,
+        'updatedAt': now,
+    }
+    db.citizen_users.insert_one(user_doc)
+
+    # Create or seed linked CitizenProfile
+    base_profile = dict(INITIAL_CITIZEN_PROFILE)
+    base_profile.update({
+        'user_id': user_id,
+        'name': name,
+        'email': email,
+        'phone': phone or base_profile.get('phone', ''),
+        'national_id': national_id,
+        'county': county,
+    })
+    db.profiles.update_one({'user_id': user_id}, {'$set': base_profile}, upsert=True)
+
+    public_user = _sanitize_citizen_user(user_doc)
+    token = create_commission_jwt({**public_user, 'id': user_id, 'portal': 'citizen'})
+
+    _record_audit(
+        actor=name,
+        portal='citizen',
+        action='CITIZEN_REGISTER',
+        summary=f'{name} ({email}) registered a Citizen Portal account.',
+    )
+    return JsonResponse({'token': token, 'user': public_user, 'profile': base_profile}, status=201)
+
+
+@csrf_exempt
+def citizen_login_view(request):
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+    body = _json_body(request)
+    email = (body.get('email') or '').strip().lower()
+    password = (body.get('password') or '').strip()
+
+    if not email or not EMAIL_REGEX.match(email):
+        return JsonResponse({'error': 'Please enter a valid email address.'}, status=400)
+    if not password:
+        return JsonResponse({'error': 'Password is required.'}, status=400)
+
+    db = get_db()
+    user_doc = strip_mongo_id(db.citizen_users.find_one({'email': email}))
+    if not user_doc or not verify_password(password, user_doc.get('password_hash', '')):
+        return JsonResponse({'error': 'Invalid email address or password.'}, status=401)
+
+    public_user = _sanitize_citizen_user(user_doc)
+    token = create_commission_jwt({**public_user, 'id': public_user['user_id'], 'portal': 'citizen'})
+
+    prof = strip_mongo_id(db.profiles.find_one({'user_id': public_user['user_id']}))
+    if not prof:
+        prof = {**INITIAL_CITIZEN_PROFILE, **public_user}
+        db.profiles.update_one({'user_id': public_user['user_id']}, {'$set': prof}, upsert=True)
+
+    _record_audit(
+        actor=public_user['name'],
+        portal='citizen',
+        action='CITIZEN_LOGIN',
+        summary=f"{public_user['name']} signed in to the ACC Citizen Portal.",
+    )
+    return JsonResponse({'token': token, 'user': public_user, 'profile': prof})
+
+
+def citizen_me_view(request):
+    if request.method != 'GET':
+        return JsonResponse({'error': 'Method not allowed'}, status=405)
+    user_doc = _extract_citizen_user(request)
+    if not user_doc:
+        return JsonResponse({'error': 'Unauthorized'}, status=401)
+    public_user = _sanitize_citizen_user(user_doc)
+    db = get_db()
+    prof = strip_mongo_id(db.profiles.find_one({'user_id': public_user['user_id']})) or {
+        **INITIAL_CITIZEN_PROFILE,
+        **public_user,
+    }
+    return JsonResponse({'user': public_user, 'profile': prof})
+
+
+@csrf_exempt
+def citizen_password_reset_request_view(request):
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+    body = _json_body(request)
+    email = (body.get('email') or '').strip().lower()
+    if not email or not EMAIL_REGEX.match(email):
+        return JsonResponse({'error': 'Please enter a valid email address.'}, status=400)
+
+    db = get_db()
+    user_doc = strip_mongo_id(db.citizen_users.find_one({'email': email}))
+    dev_reset_token = None
+
+    if user_doc:
+        raw_token = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(raw_token.encode('utf-8')).hexdigest()
+        expires_at = int(time.time()) + 3600  # 1 hour
+        db.password_resets.delete_many({'email': email})
+        db.password_resets.insert_one({
+            'email': email,
+            'user_id': user_doc['user_id'],
+            'token_hash': token_hash,
+            'expires_at': expires_at,
+            'createdAt': _now_iso(),
+        })
+
+        frontend_url = (os.getenv('FRONTEND_URL') or 'http://localhost:5173').strip().rstrip('/')
+        reset_link = f'{frontend_url}/?view=reset-password&token={raw_token}&email={email}'
+        email_status = get_email_service_status()
+        if email_status.get('configured'):
+            send_generic_email(
+                to_email=email,
+                subject='Reset Your ACC Citizen Portal Password',
+                message_text=(
+                    f"Hello {user_doc.get('name', 'Citizen')},\n\n"
+                    'We received a request to reset your Advocates Complaints Commission (ACC) Citizen Portal password.\n'
+                    f'Use this link within 1 hour to set a new password:\n{reset_link}\n\n'
+                    'If you did not request this reset, you can safely ignore this email.'
+                ),
+                message_html=(
+                    f"<p>Hello <strong>{user_doc.get('name', 'Citizen')}</strong>,</p>"
+                    '<p>We received a request to reset your Advocates Complaints Commission (ACC) Citizen Portal password.</p>'
+                    '<p>This secure reset link expires in <strong>1 hour</strong>. If you did not request a reset, you may safely ignore this email.</p>'
+                ),
+                portal_label='ACC Citizen Portal',
+                cta_url=reset_link,
+                cta_text='Reset Password',
+                background=True,
+            )
+        else:
+            dev_reset_token = raw_token
+
+    resp = {
+        'message': 'If an account exists for that email address, a password reset link has been sent.',
+    }
+    if dev_reset_token:
+        resp['devResetToken'] = dev_reset_token
+    return JsonResponse(resp)
+
+
+@csrf_exempt
+def citizen_password_reset_confirm_view(request):
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+    body = _json_body(request)
+    raw_token = (body.get('token') or '').strip()
+    new_password = (body.get('newPassword') or body.get('password') or '').strip()
+
+    if not raw_token:
+        return JsonResponse({'error': 'Reset token is required.'}, status=400)
+    pwd_err = _validate_citizen_password(new_password)
+    if pwd_err:
+        return JsonResponse({'error': pwd_err}, status=400)
+
+    token_hash = hashlib.sha256(raw_token.encode('utf-8')).hexdigest()
+    db = get_db()
+    reset_doc = strip_mongo_id(db.password_resets.find_one({'token_hash': token_hash}))
+    if not reset_doc or int(reset_doc.get('expires_at', 0)) < int(time.time()):
+        return JsonResponse(
+            {'error': 'Invalid or expired reset link. Please request a new password reset.'},
+            status=400,
+        )
+
+    db.citizen_users.update_one(
+        {'user_id': reset_doc['user_id']},
+        {'$set': {'password_hash': hash_password(new_password), 'updatedAt': _now_iso()}},
+    )
+    db.password_resets.delete_many({'user_id': reset_doc['user_id']})
+
+    _record_audit(
+        actor=reset_doc.get('email', 'Citizen'),
+        portal='citizen',
+        action='CITIZEN_PASSWORD_RESET',
+        summary=f"Password reset completed for {reset_doc.get('email', 'citizen account')}.",
+    )
+    return JsonResponse({'message': 'Your password has been updated successfully. You can now sign in.'})
+
+
+@csrf_exempt
 def citizen_profile_view(request):
     db = get_db()
+    authed = _extract_citizen_user(request)
+    target_uid = authed['user_id'] if authed else 'dejury_portal_guest'
+
     if request.method == 'GET':
-        prof = strip_mongo_id(db.profiles.find_one({'user_id': 'dejury_portal_guest'})) or INITIAL_CITIZEN_PROFILE
+        prof = strip_mongo_id(db.profiles.find_one({'user_id': target_uid}))
+        if not prof:
+            prof = {**INITIAL_CITIZEN_PROFILE, **(_sanitize_citizen_user(authed) if authed else {})}
         return JsonResponse({'profile': prof})
 
     if request.method in ('PUT', 'PATCH'):
         body = _json_body(request)
-        body['user_id'] = 'dejury_portal_guest'
-        db.profiles.update_one({'user_id': 'dejury_portal_guest'}, {'$set': body}, upsert=True)
-        prof = strip_mongo_id(db.profiles.find_one({'user_id': 'dejury_portal_guest'}))
+        body['user_id'] = target_uid
+        db.profiles.update_one({'user_id': target_uid}, {'$set': body}, upsert=True)
+        prof = strip_mongo_id(db.profiles.find_one({'user_id': target_uid}))
         return JsonResponse({'profile': prof})
 
     return JsonResponse({'error': 'Method not allowed'}, status=405)
